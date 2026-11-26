@@ -1918,6 +1918,137 @@ function runnerGridColunaTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Jornada que vira a meia-noite para um feriado.
+ *
+ * O chamado: jornada comecou quinta 19/11 21:40 e terminou sexta 20/11 19:41,
+ * feriado. Como a quinta TEM jornada prevista, o calculo caia no ramo em que
+ * todo o excedente e he50, e as mais de dez horas trabalhadas dentro do
+ * feriado foram pagas a 50%.
+ *
+ * Estes casos nao tocam o banco: exercitam as duas funcoes puras e o contrato
+ * do bloco no fonte.
+ */
+function runnerViradaFeriadoTests(array &$summary): void
+{
+    global $appDir;
+
+    $registrosDe = function (array $grupos): array {
+        /* Mesma forma que o organizarIntervalos() devolve. */
+        $r = [];
+        foreach (['jornada', 'refeicao', 'espera', 'descanso', 'repouso'] as $g) {
+            $r[$g . 'Completo'] = ['pares' => $grupos[$g] ?? []];
+        }
+        return $r;
+    };
+    $par = function (string $ini, string $fim): array {
+        return ['inicio' => $ini, 'fim' => $fim];
+    };
+
+    runnerRunCase('virada-feriado', 'horas depois da meia-noite descontam os intervalos', function () use ($registrosDe, $par): void {
+        $registros = $registrosDe([
+            'jornada'  => [$par('2026-11-19 21:40:00', '2026-11-20 19:41:00')],
+            'refeicao' => [$par('2026-11-20 12:14:01', '2026-11-20 13:16:00')],
+            'espera'   => [$par('2026-11-20 06:17:00', '2026-11-20 11:12:00'),
+                           $par('2026-11-20 19:19:00', '2026-11-20 19:26:00')],
+            'descanso' => [$par('2026-11-20 00:42:00', '2026-11-20 02:00:00'),
+                           $par('2026-11-20 05:18:00', '2026-11-20 05:51:00'),
+                           $par('2026-11-20 13:17:00', '2026-11-20 13:32:00'),
+                           $par('2026-11-20 15:47:00', '2026-11-20 16:53:00')],
+        ]);
+        /* adi5322 'nao' desconta espera; ignorarCampos vazio cai nessa regra. */
+        $motorista = ['enti_nb_parametro' => 1, 'para_tx_ignorarCampos' => null, 'para_tx_adi5322' => 'nao'];
+
+        /* bruto 19:41 menos 01:01 refeicao, 05:02 espera e 03:12 descanso */
+        runnerAssertSame('10:26', pontoHorasEfetivasAposMeiaNoite($motorista, $registros, '2026-11-20'),
+            'As horas efetivas dentro do feriado nao bateram com o caso do chamado.');
+
+        /* Jornada que nao atravessa nao tem hora nenhuma do outro lado. */
+        $soNoDia = $registrosDe(['jornada' => [$par('2026-11-19 03:45:00', '2026-11-19 11:15:00')]]);
+        runnerAssertSame('00:00', pontoHorasEfetivasAposMeiaNoite($motorista, $soNoDia, '2026-11-20'),
+            'Jornada que termina no proprio dia nao pode gerar hora apos a meia-noite.');
+    }, $summary);
+
+    runnerRunCase('virada-feriado', 'intervalo maior que a jornada nao devolve negativo', function () use ($registrosDe, $par): void {
+        /* Registro torto existe: parada aberta antes e fechada depois do fim da
+           jornada. Negativo aqui viraria hora extra a mais na faixa errada. */
+        $registros = $registrosDe([
+            'jornada'  => [$par('2026-11-19 23:00:00', '2026-11-20 01:00:00')],
+            'descanso' => [$par('2026-11-20 00:00:00', '2026-11-20 05:00:00')],
+        ]);
+        $motorista = ['enti_nb_parametro' => 1, 'para_tx_ignorarCampos' => null, 'para_tx_adi5322' => 'nao'];
+        runnerAssertSame('00:00', pontoHorasEfetivasAposMeiaNoite($motorista, $registros, '2026-11-20'),
+            'Deveria devolver 00:00, nunca tempo negativo.');
+    }, $summary);
+
+    runnerRunCase('virada-feriado', 'o dia seguinte tem jornada pelo contrato, nao pelo calendario', function (): void {
+        /* horas_por_dia: 21/11/2026 e sabado, 22/11 e domingo, 20/11 e sexta. */
+        $m = [
+            'para_tx_tipo' => 'horas_por_dia',
+            'enti_tx_jornadaSemanal' => '07:20',
+            'enti_tx_jornadaSabado'  => '07:20',
+            'para_tx_jornadaDomingoFacultativo' => null,
+        ];
+        runnerAssertTrue(pontoProximoDiaTemJornada($m, '2026-11-20'), 'Sexta tem jornada semanal.');
+        runnerAssertTrue(pontoProximoDiaTemJornada($m, '2026-11-21'), 'Sabado tem jornada de sabado.');
+        runnerAssertTrue(!pontoProximoDiaTemJornada($m, '2026-11-22'), 'Domingo sem facultativo nao tem jornada.');
+
+        $m['para_tx_jornadaDomingoFacultativo'] = '07:20';
+        runnerAssertTrue(pontoProximoDiaTemJornada($m, '2026-11-22'), 'Domingo facultativo preenchido passa a ter jornada.');
+
+        $mSemSabado = $m;
+        $mSemSabado['enti_tx_jornadaSabado'] = '00:00';
+        runnerAssertTrue(!pontoProximoDiaTemJornada($mSemSabado, '2026-11-21'), 'Sabado 00:00 nao tem jornada.');
+
+        /* escala: o dia do ciclo manda, e feriado nao entra nesta funcao. */
+        $esc = [
+            'para_tx_tipo' => 'escala',
+            'esca_tx_dataInicio' => '2026-11-19',
+            'esca_nb_periodicidade' => 2,
+            'diasEscala' => [
+                ['esca_nb_numeroDia' => 1, 'esca_tx_horaInicio' => '21:40'],
+                ['esca_nb_numeroDia' => 2, 'esca_tx_horaInicio' => null],
+            ],
+        ];
+        runnerAssertTrue(pontoProximoDiaTemJornada($esc, '2026-11-19'), 'Dia 1 do ciclo tem horario.');
+        runnerAssertTrue(!pontoProximoDiaTemJornada($esc, '2026-11-20'), 'Dia 2 do ciclo e folga.');
+    }, $summary);
+
+    runnerRunCase('virada-feriado', 'o bloco do feriado mora no ramo do dia COM jornada prevista', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        /* O ramo de cima e o do dia sem jornada prevista e ja tinha o ajuste no
+           sentido contrario. O novo bloco tem de estar DEPOIS dele, no else. */
+        $posElse = strpos($fonte, '$aRetorno["he50"] = operarHorarios([$aRetorno["diffSaldo"], $aRetorno["he100"]], "-");');
+        $posBloco = strpos($fonte, '$feriadoSeguinte = getFeriados($motorista, $diaSeguinte);');
+        runnerAssertTrue($posElse !== false, 'Sumiu o calculo de he50 do dia com jornada prevista.');
+        runnerAssertTrue($posBloco !== false, 'Sumiu o bloco que olha o feriado do dia seguinte.');
+        runnerAssertTrue($posBloco > $posElse,
+            'O bloco do feriado tem de vir depois do he50 do ramo com jornada prevista.');
+
+        /* Move de he50 para he100, nunca o contrario. */
+        runnerAssertContains('$aRetorno["he100"] = operarHorarios([$aRetorno["he100"], $mover], "+");', $fonte,
+            'As horas do feriado deveriam ser somadas em he100.');
+        runnerAssertContains('$aRetorno["he50"] = operarHorarios([$aRetorno["he50"], $mover], "-");', $fonte,
+            'As horas movidas deveriam sair de he50.');
+
+        /* O teto: o saldo ja desconta a jornada prevista, e as horas dentro do
+           feriado podem passar dele. Sem o teto, he50 ficaria negativo. */
+        runnerAssertContains('$mover = ($sobra[0] == "-")? $aRetorno["he50"]: $posMeiaNoite;', $fonte,
+            'Falta o teto que impede mover mais do que o excedente existente.');
+
+        /* A excecao da escala e a mesma do calculo do proprio dia. */
+        runnerAssertContains('&& !$abonarFeriadoEscala', $fonte,
+            'Escala que nao abona feriado deveria continuar ignorando o feriado.');
+
+        /* Uma copia so da conta das horas pos meia-noite. */
+        runnerAssertSame(1, substr_count($fonte, 'function pontoHorasEfetivasAposMeiaNoite'),
+            'A conta das horas apos a meia-noite deveria existir uma vez so.');
+        runnerAssertSame(1, substr_count($fonte, 'function pontoProximoDiaTemJornada'),
+            'A conta do dia seguinte deveria existir uma vez so.');
+    }, $summary);
+}
+
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -1953,6 +2084,9 @@ runnerRunCase('source-contracts', 'arquivos principais mantem contratos sensivei
 
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
+
+runnerPrintLine('Executando testes da virada para feriado...');
+runnerViradaFeriadoTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);
