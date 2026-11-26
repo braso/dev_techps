@@ -2109,6 +2109,154 @@ function runnerAbonoFaixaTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Sessao expirada no meio do caminho: a tela volta com os dados.
+ *
+ * O chamado: clicar em "ajustar" no espelho mandava um POST com idMotorista e
+ * data. Com a sessao ja vencida, o conecta.php desviava para o logout e para o
+ * login levando SO a URL, e o login devolvia um <form> sem method e sem campo
+ * nenhum - um GET vazio. O ajuste_ponto.php recebia a tela sem funcionario e
+ * sem data e respondia "ERRO: Deve ser selecionado um funcionario e uma data
+ * para ajustar.".
+ *
+ * Agora o POST fica guardado na SESSAO (nunca num campo do HTML, senao
+ * qualquer pagina poderia forjar um POST que o login reenviaria), atravessa o
+ * session_destroy() do logout e volta como POST de verdade depois do login.
+ */
+function runnerRetornoLoginTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('retorno-login', 'o POST barrado fica guardado na sessao', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/conecta.php');
+
+        runnerAssertContains('$_SESSION["requisicaoPendente"] = [', $fonte,
+            'O conecta.php deveria guardar o POST barrado na sessao.');
+        runnerAssertContains('"post" => $_POST,', $fonte,
+            'O registro precisa levar o $_POST inteiro, nao so a URL.');
+        runnerAssertContains('"ts" => time()', $fonte,
+            'Sem a hora nao da para expirar o registro depois.');
+
+        /* Guardar antes de desviar: depois do echo do form de logout vem o
+           exit, e nada mais roda. */
+        $posGuarda = strpos($fonte, '$_SESSION["requisicaoPendente"] = [');
+        $posDesvio = strpos($fonte, "name='form_logout'");
+        runnerAssertTrue($posDesvio !== false, 'Sumiu o desvio para o logout.');
+        runnerAssertTrue($posGuarda < $posDesvio,
+            'O registro tem de ser guardado antes do desvio para o logout.');
+
+        /* So POST: num GET nao ha nada para reenviar, e o caminho antigo
+           (sourcePage) continua resolvendo. */
+        runnerAssertContains('$_SERVER["REQUEST_METHOD"] ?? ""', $fonte,
+            'O registro deveria ser criado so para requisicao POST.');
+    }, $summary);
+
+    runnerRunCase('retorno-login', 'o registro atravessa o session_destroy do logout', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/logout.php');
+
+        $posLeitura = strpos($fonte, '$requisicaoPendente = $saidaAutomatica?');
+        $posLimpeza = strpos($fonte, '$_SESSION = [];');
+        $posDestroy = strpos($fonte, 'session_destroy();');
+        $posGravacao = strpos($fonte, '$_SESSION["requisicaoPendente"] = $requisicaoPendente;');
+
+        runnerAssertTrue($posLeitura !== false, 'O logout deveria ler o registro antes de apagar a sessao.');
+        runnerAssertTrue($posLeitura < $posLimpeza, 'A leitura tem de vir antes do $_SESSION = [].');
+        runnerAssertTrue($posGravacao !== false && $posGravacao > $posDestroy,
+            'O registro tem de ser regravado depois do session_destroy().');
+
+        /* Sessao nova com id novo: reaproveitar o id da sessao encerrada
+           deixaria a porta aberta para fixacao de sessao. */
+        runnerAssertContains('session_regenerate_id(true);', $fonte,
+            'A sessao que carrega o registro precisa de id novo.');
+
+        /* "Sair" e um <a href>, ou seja GET; o desvio automatico do conecta.php
+           e um form POST. Quem sai por vontade propria nao quer ser devolvido
+           para a tela de onde saiu. */
+        runnerAssertContains('$saidaAutomatica', $fonte,
+            'O logout deveria carregar o registro so no desvio automatico.');
+        runnerAssertContains('$requisicaoPendente = $saidaAutomatica?', $fonte,
+            'O registro nao pode sobreviver a um "Sair" deliberado.');
+    }, $summary);
+
+    runnerRunCase('retorno-login', 'o login reenvia o POST, nao um GET vazio', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/index.php');
+
+        runnerAssertContains("<form name='goToSourceForm' method='post' action='", $fonte,
+            'O form de retorno precisa ser POST: sem method o navegador manda GET.');
+        runnerAssertContains('.camposOcultosRequisicao($requisicaoPendente["post"])', $fonte,
+            'O form de retorno precisa levar os campos do POST guardado.');
+        runnerAssertContains('unset($_SESSION["requisicaoPendente"]);', $fonte,
+            'O registro tem de ser consumido uma vez so.');
+
+        /* Destino dentro do app e registro recente: um POST velho nao pode
+           ressurgir numa visita seguinte. */
+        runnerAssertContains('$_ENV["APP_PATH"].$_ENV["CONTEX_PATH"]', $fonte,
+            'O destino do reenvio precisa ser conferido contra o caminho do app.');
+        runnerAssertContains('<= 3600', $fonte,
+            'Falta o prazo de validade do registro.');
+
+        /* O caminho antigo continua, para quando o acesso barrado era um GET
+           e nao ha POST para reenviar. */
+        runnerAssertContains('$_POST["sourcePage"]', $fonte,
+            'O retorno por sourcePage ainda atende o acesso barrado por GET.');
+    }, $summary);
+
+    runnerRunCase('retorno-login', 'acao que grava ou apaga nao volta sozinha', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/index.php');
+
+        $posRegra = strpos($fonte, '$acaoPendente = strval($requisicaoPendente["post"]["acao"] ?? "");');
+        runnerAssertTrue($posRegra !== false, 'Sumiu a leitura da acao pendente.');
+        runnerAssertContains('$requisicaoPendente["post"]["acao"] = "index";', $fonte,
+            'A acao que muda dado deveria ser rebaixada para index.');
+
+        /* As que gravam, as que apagam e as que disparam envio. */
+        foreach (['cadastrar', 'salvar', 'excluir', 'enviar'] as $verbo) {
+            runnerAssertTrue(
+                strpos($fonte, $verbo . '|') !== false || strpos($fonte, '|' . $verbo) !== false,
+                'O verbo "' . $verbo . '" deveria estar na lista das acoes que nao se reexecutam.'
+            );
+        }
+    }, $summary);
+
+    runnerRunCase('retorno-login', 'os campos ocultos escapam o valor e preservam o array', function () use ($appDir): void {
+        /* A funcao mora no index.php, que nao pode ser incluido aqui: o
+           arquivo chama logar() no fim. Entao o teste pega so o corpo dela. */
+        if (!function_exists('camposOcultosRequisicao')) {
+            $fonte = runnerReadFile($appDir . '/index.php');
+            $achou = preg_match(
+                '/
+	function camposOcultosRequisicao\(.*?
+	\}
+/s',
+                $fonte,
+                $m
+            );
+            runnerAssertSame(1, $achou, 'Nao achei a funcao camposOcultosRequisicao no index.php.');
+            eval($m[0]);
+        }
+
+        $html = camposOcultosRequisicao([
+            'acao' => 'index',
+            'idMotorista' => '21',
+            'busca_periodo' => ['2026-11-01', '2026-11-30'],
+        ]);
+
+        runnerAssertContains("name='acao' value='index'", $html, 'Campo simples saiu errado.');
+        runnerAssertContains("name='busca_periodo[0]' value='2026-11-01'", $html,
+            'O array precisa voltar com as chaves: o PHP remonta o array do outro lado.');
+        runnerAssertContains("name='busca_periodo[1]' value='2026-11-30'", $html,
+            'Segundo item do array saiu errado.');
+
+        /* Apostrofo no valor fechava o atributo e levava os campos seguintes
+           - entre eles o idMotorista e a data - para fora do form. */
+        $comApostrofo = camposOcultosRequisicao(['busca_nome' => "D'Angelo <b>x</b>"]);
+        runnerAssertTrue(strpos($comApostrofo, "value='D'Angelo") === false,
+            'Apostrofo sem escape fecha o atributo e quebra o form.');
+        runnerAssertContains('D&#039;Angelo', $comApostrofo, 'O apostrofo deveria sair escapado.');
+        runnerAssertContains('&lt;b&gt;', $comApostrofo, 'A tag no valor deveria sair escapada.');
+    }, $summary);
+}
+
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -2162,6 +2310,9 @@ runnerPlacaGridTests($summary);
 
 runnerPrintLine('Executando testes do nome das colunas da grid...');
 runnerGridColunaTests($summary);
+
+runnerPrintLine('Executando testes do retorno depois do login...');
+runnerRetornoLoginTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

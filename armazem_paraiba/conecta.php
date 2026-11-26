@@ -49,6 +49,24 @@
 				echo json_encode(['success' => false, 'message' => 'Não autenticado.'], JSON_UNESCAPED_UNICODE);
 				exit;
 			}
+			/* O POST que a pessoa acabou de mandar fica guardado NA SESSAO, nunca
+			   num campo do HTML: assim ele nao passa pelo navegador e nenhuma outra
+			   pagina consegue forjar um POST que a tela de login reenviaria. O
+			   logout.php leva o registro para a sessao nova e o index.php reenvia
+			   quando o login da certo.
+
+			   Sem isso o unico dado que voltava era a URL, num form sem method - ou
+			   seja, um GET sem campo nenhum. Quem clicava em "ajustar" no espelho
+			   caia no ajuste_ponto.php sem idMotorista e sem data, e recebia "ERRO:
+			   Deve ser selecionado um funcionario e uma data para ajustar.". */
+			if(strtoupper(strval($_SERVER["REQUEST_METHOD"] ?? "")) === "POST" && !empty($_POST)){
+				$_SESSION["requisicaoPendente"] = [
+					"url" => strval($_SERVER["REQUEST_URI"] ?? ""),
+					"post" => $_POST,
+					"ts" => time()
+				];
+			}
+
 			$sourcePage = htmlspecialchars(strval($_SERVER["REQUEST_URI"] ?? ''), ENT_QUOTES, 'UTF-8');
 			$logoutUrl = htmlspecialchars(strval($_ENV["URL_BASE"] ?? '') . $CONTEX['path'] . "/logout.php", ENT_QUOTES, 'UTF-8');
 			echo 
