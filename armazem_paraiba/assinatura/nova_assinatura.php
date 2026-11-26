@@ -367,8 +367,9 @@ $paginasPdf = 0;
 $nomePdfOriginal = "";
 $erroUploadPdf = "";
 if($modoTela === "separar_paginas" && ($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && isset($_POST["acao_pdf"]) && $_POST["acao_pdf"] === "upload_pdf_paginas"){
-    include_once dirname(__DIR__, 2)."/contex20/sessao.php";
-    iniciarSessao();
+    if(session_status() === PHP_SESSION_NONE){
+        session_start();
+    }
     $arquivo = $_FILES["pdf_multipage"] ?? null;
     if(!$arquivo || ($arquivo["error"] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK){
         $erroUploadPdf = "Selecione um PDF válido.";

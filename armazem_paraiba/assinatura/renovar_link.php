@@ -48,8 +48,9 @@ if ($extraDias < 1 || $extraDias > 30) {
     exit;
 }
 
-include_once dirname(__DIR__, 2)."/contex20/sessao.php";
-iniciarSessao();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 $expectedToken = $_SESSION['renovar_token'] ?? '';
 if ($expectedToken === '' || !hash_equals($expectedToken, $renovarToken)) {
     echo json_encode(['success' => false, 'message' => 'Token de segurança inválido. Recarregue a página.']);

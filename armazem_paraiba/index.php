@@ -8,9 +8,8 @@
 		header("Expires: 0");
 
 
-	/* Mesmas travas e mesmo diretório de sessão de todo o resto do sistema. */
-	include_once dirname(__DIR__)."/contex20/sessao.php";
-	$started = iniciarSessao();
+	ini_set('session.gc_maxlifetime', 12*60*60); //Mesmo tempo de vida do conecta.php
+	$started = session_start();
 	
 	include_once "load_env.php";
 
@@ -73,34 +72,6 @@
 		mostrarComunicadoPopup();
 		rodape();
 		exit;
-	}
-
-	/**
-	 * Transforma um $_POST guardado em campos ocultos, para reenviar a
-	 * requisicao que ficou pendente no login.
-	 *
-	 * Escapa nome e valor: o dado veio do navegador, mesmo tendo ficado
-	 * guardado na sessao. Array vira nome[chave], que e como o PHP devolve
-	 * o array do outro lado - inclusive com as chaves originais.
-	 */
-	function camposOcultosRequisicao($valores, string $prefixo = ""): string{
-		$html = "";
-
-		foreach((array)$valores as $chave => $valor){
-			$nome = ($prefixo === "")? strval($chave): $prefixo."[".$chave."]";
-
-			if(is_array($valor)){
-				$html .= camposOcultosRequisicao($valor, $nome);
-				continue;
-			}
-
-			$html .=
-				"<input type='hidden' name='".htmlspecialchars($nome, ENT_QUOTES, 'UTF-8')."'"
-				." value='".htmlspecialchars(strval($valor), ENT_QUOTES, 'UTF-8')."'>"
-			;
-		}
-
-		return $html;
 	}
 
 	function logar(){
@@ -172,49 +143,6 @@
 					echo json_encode($_SESSION);
 					exit;
 				}
-				/* Voltar para a tela que a pessoa tentou abrir, COM o que ela mandou.
-				   O conecta.php guardou o POST na sessao quando barrou o acesso e o
-				   logout.php o trouxe para a sessao nova. Antes voltava so a URL, num
-				   form sem method - um GET sem campo nenhum -, e o ajuste_ponto.php
-				   respondia "Deve ser selecionado um funcionario e uma data para
-				   ajustar." porque chegava sem idMotorista e sem data. */
-				$requisicaoPendente = $_SESSION["requisicaoPendente"] ?? null;
-				unset($_SESSION["requisicaoPendente"]);
-
-				if(!empty($requisicaoPendente["url"]) && is_array($requisicaoPendente["post"] ?? null)){
-					$destinoPendente = strval($requisicaoPendente["url"]);
-					$dentroDoApp = is_int(strpos($destinoPendente, $_ENV["APP_PATH"].$_ENV["CONTEX_PATH"]));
-
-					/* Quinze minutos: sobra para quem logou de novo na hora, e e pouco
-					   para um POST velho ressurgir numa visita seguinte - ou na mao de
-					   outra pessoa que se logue neste mesmo navegador. */
-					$recente = (time() - intval($requisicaoPendente["ts"] ?? 0)) <= 900;
-
-					if($dentroDoApp && $recente){
-						/* Volta sozinha, inclusive quando a acao grava: tela de confirmar
-						   e pedagio que a pessoa nao tem de pagar por um problema do
-						   sistema. O POST original nem chegou a rodar (o conecta.php barra
-						   antes do dispatcher), entao reenviar executa a acao uma vez so -
-						   neste navegador, dentro da janela acima, e uma vez por registro
-						   (o unset acima consome).
-
-						   Anexo nao volta: o conecta.php guarda o $_POST, e arquivo chega
-						   em $_FILES. Com o contex20/sessao.php no lugar, cair aqui ja e
-						   excecao; se um dia virar regra numa tela de upload, o arquivo
-						   precisa ser guardado junto. */
-						$destinoSeguro = htmlspecialchars($destinoPendente, ENT_QUOTES, 'UTF-8');
-
-						echo
-							"<form name='goToSourceForm' method='post' action='{$destinoSeguro}'>"
-								.camposOcultosRequisicao($requisicaoPendente["post"])
-							."</form>"
-							."<script>document.goToSourceForm.submit();</script>"
-						;
-
-						exit;
-					}
-				}
-
 				// Quem tem a flag da Torre de Comando (/dashboard.php) liberada no
 				// perfil de acesso entra nela (showWelcome, abaixo). Os demais seguem
 				// para a tela inicial que o perfil permite: batida de ponto para quem

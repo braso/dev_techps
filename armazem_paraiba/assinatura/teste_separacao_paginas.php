@@ -2,8 +2,9 @@
 $interno = true;
 include_once "../conecta.php";
 
-include_once dirname(__DIR__, 2)."/contex20/sessao.php";
-iniciarSessao();
+if(!isset($_SESSION)) {
+	session_start();
+}
 
 function isFunctionDisabled(string $fn): bool {
 	$disabled = ini_get("disable_functions");

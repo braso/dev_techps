@@ -61,8 +61,9 @@ if (!function_exists('ia_tenant')) {
 
 if (!function_exists('ia_csrf_token')) {
     function ia_csrf_token(): string {
-        include_once dirname(__DIR__, 3)."/contex20/sessao.php";
-        iniciarSessao();
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            @session_start();
+        }
         if (empty($_SESSION['ia_csrf_token']) || !is_string($_SESSION['ia_csrf_token'])) {
             $_SESSION['ia_csrf_token'] = bin2hex(random_bytes(32));
         }

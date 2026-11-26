@@ -9,8 +9,10 @@
 
 	// Guard de segurança: a página e TODAS as ações são restritas ao Super Administrador.
 	// O dispatch de ações acontece dentro de "conecta.php", por isso o guard roda antes.
-	include_once dirname(__DIR__)."/contex20/sessao.php";
-	iniciarSessao();
+	if(empty(session_id())){
+		ini_set('session.gc_maxlifetime', 12*60*60);
+		session_start();
+	}
 
 	function ehSuperAdminCorrecao(): bool{
 		if(intval($_SESSION["user_nb_superadmin"] ?? 0) === 1){

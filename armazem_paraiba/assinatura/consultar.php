@@ -124,8 +124,9 @@ if ($checkModo && mysqli_num_rows($checkModo) == 0) {
 /* Token do formulário de renovação. O renovar_link.php o exige e
    recusa a requisição sem ele; é o que impede um site de fora de
    renovar prazos em nome de quem está logado aqui. */
-include_once dirname(__DIR__, 2)."/contex20/sessao.php";
-iniciarSessao();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 if (empty($_SESSION["renovar_token"])) {
     $_SESSION["renovar_token"] = bin2hex(random_bytes(32));
 }

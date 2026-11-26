@@ -49,42 +49,6 @@
             document.getElementsByClassName('loading')[0].style.display = 'none';
         </script>
 
-        <script>
-            /* Mantém a sessão viva enquanto esta tela estiver aberta.
-
-               O arquivo da sessão é apagado por idade, e o PHP só atualiza essa
-               idade quando a sessão é gravada. Navegar grava; ficar preenchendo
-               um formulário por mais de ~24 minutos (o session.gc_maxlifetime
-               padrão do cPanel) não grava nada — e o clique em Gravar chegava
-               sem sessão, jogando a pessoa na tela de login. */
-            (function(){
-                var url = '<?=$CONTEX["path"]?>/sessao_ativa.php';
-                var intervalo = 5 * 60 * 1000; /* folga de 4x sobre os 24 minutos */
-                var timer = null;
-
-                function renovar(){
-                    fetch(url, {method: 'POST', credentials: 'same-origin', cache: 'no-store'})
-                        .then(function(resposta){
-                            /* 401: a sessão já tinha ido. Insistir não traz de
-                               volta, e a próxima ação da pessoa cai no login. */
-                            if(resposta.status === 401 && timer){
-                                clearInterval(timer);
-                                timer = null;
-                            }
-                        })
-                        .catch(function(){});
-                }
-
-                timer = setInterval(renovar, intervalo);
-
-                /* O navegador estrangula o timer de aba em segundo plano, então
-                   ao voltar para a aba renova na hora. */
-                document.addEventListener('visibilitychange', function(){
-                    if(!document.hidden && timer){ renovar(); }
-                });
-            })();
-        </script>
-
         <?php include_once __DIR__ . "/suporte_widget.php"; ?>
     </body>
 </html>
