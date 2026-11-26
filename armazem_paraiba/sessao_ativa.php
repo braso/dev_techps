@@ -1,41 +1,27 @@
 <?php
 /**
- * Mantém viva a sessão de quem está com uma tela aberta.
+ * Mantem viva a sessao de quem esta com uma tela aberta.
  *
- * O arquivo da sessão é apagado pela coleta de lixo do PHP por IDADE do
- * arquivo, e o PHP só atualiza essa idade quando a sessão é gravada. Navegar
- * grava (o conecta.php escreve last_activity em cada página); ficar meia hora
- * preenchendo o ajuste de ponto não grava nada. Resultado: o POST do Gravar
- * chegava sem sessão e a pessoa caía na tela de login, perdendo o que digitou.
+ * Segunda trava do mesmo problema: a coleta de lixo do PHP apaga arquivo de
+ * sessao por IDADE, e o PHP so atualiza essa idade quando a sessao e gravada.
+ * Navegar grava (o conecta.php escreve last_activity em cada pagina); ficar
+ * meia hora preenchendo o ajuste de ponto nao grava nada.
  *
- * O session.gc_maxlifetime que o código pede com ini_set vale só para a
- * requisição atual — não protege o arquivo da limpeza disparada por outras
- * requisições nem do cron da hospedagem, que usam o valor do php.ini (1440s,
- * 24 minutos, no padrão do cPanel). Por isso o jeito que funciona em qualquer
- * hospedagem é tocar no arquivo de tempo em tempo, e é o que o rodapé faz
- * chamando isto a cada 5 minutos.
+ * A trava principal e o contex20/sessao.php: diretorio de sessao nosso e
+ * gc_maxlifetime de 12 horas em TODA requisicao do sistema. Isto aqui cobre o
+ * caso de a hospedagem nao deixar usar um diretorio nosso - ai as sessoes
+ * continuam no diretorio padrao, ao alcance do cron de limpeza da hospedagem, e
+ * tocar no arquivo de 5 em 5 minutos e o que sobra.
  *
- * Não passa pelo conecta.php de propósito: ele abre conexão com o banco e roda
- * as migrações a cada acesso, e isto aqui é chamado por cada aba aberta.
+ * Nao passa pelo conecta.php de proposito: ele abre conexao com o banco e roda
+ * as migracoes a cada acesso, e isto aqui e chamado por cada aba aberta.
  */
 
 header("Content-Type: application/json; charset=utf-8");
 header("Cache-Control: no-store, private");
 
-if(empty(session_id())){
-	/* As mesmas travas do conecta.php. Se divergirem, o cookie muda de forma no
-	   meio da navegação e a sessão se perde justamente aqui. */
-	ini_set('session.use_only_cookies', '1');
-	ini_set('session.use_strict_mode', '1');
-	ini_set('session.cookie_httponly', '1');
-	ini_set('session.cookie_samesite', 'Lax');
-	$httpsSessao = (!empty($_SERVER['HTTPS']) && strtolower(strval($_SERVER['HTTPS'])) !== 'off')
-		|| strtolower(strval($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
-	if($httpsSessao){
-		ini_set('session.cookie_secure', '1');
-	}
-	session_start();
-}
+include_once dirname(__DIR__)."/contex20/sessao.php";
+iniciarSessao();
 
 /* Sem login não há o que renovar — e não há o que contar para quem perguntou. */
 if(empty($_SESSION['domain']) || empty($_SESSION['user_tx_login'])){

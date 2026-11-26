@@ -2,9 +2,8 @@
 $interno = true;
 
 // Garante a sessão ativa (pode vir de um AJAX sem passar pelo conecta.php ainda)
-if (empty(session_id())) {
-    session_start();
-}
+include_once __DIR__."/sessao.php";
+iniciarSessao();
 
 // Descobre o diretório do cliente (tenant) com base na sessão, no referer ou no path atual
 $baseDir = dirname(__DIR__); // .../gestaodeponto

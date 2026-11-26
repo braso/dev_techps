@@ -375,9 +375,8 @@ if(
    para a mesma pessoa — uma delas fica pendente para sempre. A chave abaixo
    identifica o envio; se o mesmo envio chegar de novo dentro da janela, o
    segundo é descartado com um aviso em vez de criar outra solicitação. */
-if(session_status() === PHP_SESSION_NONE){
-    session_start();
-}
+include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+iniciarSessao();
 $assinaturaChaveEnvio = md5(json_encode([
     "modo"       => $modo_envio,
     "tipo_doc"   => intval($_POST["tipo_documento"] ?? 0),
@@ -546,9 +545,8 @@ if($modo_envio === "funcionarios"){
 }
 
 if($modo_envio === "separar_paginas"){
-    if(session_status() === PHP_SESSION_NONE){
-        session_start();
-    }
+    include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+    iniciarSessao();
     $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
 
     $token = trim(strval($_POST["pdf_token"] ?? ""));
@@ -847,9 +845,8 @@ if($modo_envio === "avulso" && $avulsoDestino === "todos"){
         redirectTo($redirect_to, "error", "Falha ao salvar o arquivo.");
     }
 
-    if(session_status() === PHP_SESSION_NONE){
-        session_start();
-    }
+    include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+    iniciarSessao();
     $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
     if($salvarDocumentosEmpresa === "sim"){
         $empresaId = $empresaFiltroId;
@@ -1145,9 +1142,8 @@ if($modo_envio === "avulso" && $avulsoDestino === "todos"){
 }
 
 if($modo_envio === "avulso" && $documentoAssinar === "nao"){
-    if(session_status() === PHP_SESSION_NONE){
-        session_start();
-    }
+    include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+    iniciarSessao();
     $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
 
     $destinatario = $signatarios[0] ?? null;
@@ -1345,9 +1341,8 @@ if(move_uploaded_file($fileTmpPath, $dest_path)) {
     $primeiroSignatario = $signatarios[0];
 
     if($modo_envio === "avulso" && $salvarPastaFuncionario === "sim"){
-        if(session_status() === PHP_SESSION_NONE){
-            session_start();
-        }
+        include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+        iniciarSessao();
         $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
         $entidadeId = intval($_POST["enti_nb_id"] ?? 0);
         if($entidadeId <= 0){

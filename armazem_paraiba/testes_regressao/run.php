@@ -2183,10 +2183,8 @@ function runnerRetornoLoginTests(array &$summary): void
 
         runnerAssertContains("<form name='goToSourceForm' method='post' action='", $fonte,
             'O form de retorno precisa ser POST: sem method o navegador manda GET.');
-        runnerAssertContains('$camposPendentes = camposOcultosRequisicao($requisicaoPendente["post"]);', $fonte,
+        runnerAssertContains('.camposOcultosRequisicao($requisicaoPendente["post"])', $fonte,
             'O form de retorno precisa levar os campos do POST guardado.');
-        runnerAssertContains('.$camposPendentes', $fonte,
-            'Os campos montados precisam entrar no form.');
         runnerAssertContains('unset($_SESSION["requisicaoPendente"]);', $fonte,
             'O registro tem de ser consumido uma vez so.');
 
@@ -2194,7 +2192,7 @@ function runnerRetornoLoginTests(array &$summary): void
            ressurgir numa visita seguinte. */
         runnerAssertContains('$_ENV["APP_PATH"].$_ENV["CONTEX_PATH"]', $fonte,
             'O destino do reenvio precisa ser conferido contra o caminho do app.');
-        runnerAssertContains('<= 3600', $fonte,
+        runnerAssertContains('<= 900', $fonte,
             'Falta o prazo de validade do registro.');
 
         /* O caminho antigo continua, para quando o acesso barrado era um GET
@@ -2203,40 +2201,33 @@ function runnerRetornoLoginTests(array &$summary): void
             'O retorno por sourcePage ainda atende o acesso barrado por GET.');
     }, $summary);
 
-    runnerRunCase('retorno-login', 'Gravar volta com os dados e espera confirmacao', function () use ($appDir): void {
+    runnerRunCase('retorno-login', 'o retorno nao pede clique nenhum', function () use ($appDir): void {
         $fonte = runnerReadFile($appDir . '/index.php');
 
-        runnerAssertContains('$acaoPendente = strval($requisicaoPendente["post"]["acao"] ?? "");', $fonte,
-            'Sumiu a leitura da acao pendente.');
-        runnerAssertContains('$acaoGrava = (bool)preg_match(', $fonte,
-            'Sumiu a regra que separa a acao que grava da que so exibe.');
+        /* Duas tentativas anteriores, as duas erradas:
 
-        /* As que gravam, as que apagam e as que disparam envio. */
-        foreach (['cadastrar', 'salvar', 'excluir', 'enviar'] as $verbo) {
-            runnerAssertTrue(
-                strpos($fonte, $verbo . '|') !== false || strpos($fonte, '|' . $verbo) !== false,
-                'O verbo "' . $verbo . '" deveria estar na lista das acoes que pedem confirmacao.'
-            );
-        }
+           1. rebaixar a acao para index escondia o problema - a tela voltava e o
+              que a pessoa digitou nao era gravado, sem aviso;
+           2. devolver um botao "Confirmar e gravar" deixava a pessoa pagando um
+              pedagio por um problema do sistema.
 
-        /* Rebaixar para index escondia o problema: a tela voltava e o que a
-           pessoa digitou nao era gravado, sem aviso nenhum. */
+           Agora volta sozinha com a acao original. O que impede reexecucao
+           indevida e a janela curta, o registro de uso unico e o fato de que o
+           POST original nem chegou a rodar. */
         runnerAssertTrue(
             strpos($fonte, '$requisicaoPendente["post"]["acao"] = "index";') === false,
-            'A acao nao pode mais ser rebaixada: o Gravar sumia calado.'
+            'A acao nao pode ser rebaixada: o Gravar sumia calado.'
         );
-        runnerAssertContains('Confirmar e gravar', $fonte,
-            'Falta o botao que reenvia a gravacao com um clique.');
+        runnerAssertTrue(strpos($fonte, 'Confirmar e gravar') === false,
+            'O retorno nao pode pedir clique: tem de voltar e gravar sozinho.');
+        runnerAssertTrue(strpos($fonte, '$acaoGrava') === false,
+            'Nao ha mais tratamento separado para a acao que grava.');
 
-        /* O botao mora no ramo do $acaoGrava, e o auto-submit no else. Se o
-           auto-submit viesse antes, a gravacao voltaria a rodar sozinha. */
-        $posRamo = strpos($fonte, 'if($acaoGrava){');
-        $posBotao = strpos($fonte, 'Confirmar e gravar');
-        $posAuto = strpos($fonte, 'document.goToSourceForm.submit();', $posRamo === false ? 0 : $posRamo);
-        runnerAssertTrue($posRamo !== false, 'Sumiu o ramo que separa a gravacao.');
-        runnerAssertTrue($posBotao > $posRamo, 'O botao deveria estar dentro do ramo da gravacao.');
-        runnerAssertTrue($posAuto > $posBotao,
-            'O auto-submit precisa ficar no ramo de quem so exibe, depois do botao.');
+        /* O auto-submit tem de estar dentro do bloco do registro pendente. */
+        $posConsumo = strpos($fonte, 'unset($_SESSION["requisicaoPendente"]);');
+        $posAuto = strpos($fonte, 'document.goToSourceForm.submit();', $posConsumo === false ? 0 : $posConsumo);
+        runnerAssertTrue($posConsumo !== false, 'Sumiu o consumo do registro pendente.');
+        runnerAssertTrue($posAuto !== false, 'O retorno pendente precisa se enviar sozinho.');
     }, $summary);
 
     runnerRunCase('retorno-login', 'os campos ocultos escapam o valor e preservam o array', function () use ($appDir): void {
@@ -2316,20 +2307,20 @@ function runnerSessaoVivaTests(array &$summary): void
 
         /* Nao passa pelo conecta.php de proposito: ele abre o banco e roda as
            migracoes a cada acesso, e isto e chamado por cada aba aberta. */
-        runnerAssertTrue(
-            strpos($fonte, 'conecta.php') === false || strpos($fonte, 'Não passa pelo conecta.php') !== false,
+        /* Citar o conecta.php num comentario e explicacao; incluir e carregar o
+           banco e as migracoes a cada aba aberta. O teste cobra o segundo. */
+        runnerAssertSame(0,
+            preg_match('/(include|require)[^;\r\n]*conecta\\.php/', $fonte),
             'O keep-alive nao deveria carregar o conecta.php.'
         );
         runnerAssertTrue(strpos($fonte, 'mysqli') === false,
             'O keep-alive nao deveria tocar no banco.');
 
-        /* As travas do cookie tem de ser as mesmas do conecta.php, senao o
-           cookie muda de forma no meio da navegacao. */
-        $conecta = runnerReadFile($appDir . '/conecta.php');
-        foreach (['use_only_cookies', 'use_strict_mode', 'cookie_httponly', 'cookie_samesite'] as $trava) {
-            runnerAssertContains($trava, $fonte, 'Falta a trava ' . $trava . ', que o conecta.php aplica.');
-            runnerAssertContains($trava, $conecta, 'O conecta.php deixou de aplicar a trava ' . $trava . '.');
-        }
+        /* O endpoint abre a sessao pelo mesmo lugar que o resto do sistema. Se
+           abrisse por conta propria, o cookie mudaria de forma no meio da
+           navegacao e a sessao se perderia justamente aqui. */
+        runnerAssertContains('iniciarSessao();', $fonte,
+            'O endpoint precisa abrir a sessao pelo contex20/sessao.php.');
     }, $summary);
 
     runnerRunCase('sessao-viva', 'o rodape chama o endpoint em toda tela', function (): void {
@@ -2354,6 +2345,120 @@ function runnerSessaoVivaTests(array &$summary): void
         /* Aba em segundo plano tem o timer estrangulado pelo navegador. */
         runnerAssertContains("addEventListener('visibilitychange'", $rodape,
             'Ao voltar para a aba a renovacao tem de acontecer na hora.');
+    }, $summary);
+}
+
+/**
+ * Uma sessao so, aberta num lugar so.
+ *
+ * O chamado: preencher o ajuste de ponto, clicar em Gravar e cair na tela de
+ * login. A coleta de lixo do PHP apaga arquivo de sessao por IDADE do arquivo, e
+ * usa o session.gc_maxlifetime DA REQUISICAO QUE SORTEIA a coleta - nao o de
+ * quem gravou o arquivo. Com o padrao gc_probability=1 e gc_divisor=100, 1% de
+ * todo session_start() roda a coleta.
+ *
+ * O conecta.php pedia 12 horas, mas logout.php, grid_config_controller.php,
+ * cabecalho.php, assinatura, whatsapp e assistente_virtual abriam sessao com o
+ * valor do php.ini (1440s, 24 min). Bastava um desses sortear a coleta para a
+ * sessao de quem estava ha 25 minutos preenchendo o formulario ser apagada.
+ *
+ * Por isso estes testes cobram duas coisas: ninguem abre sessao fora do
+ * contex20/sessao.php, e esse arquivo pede 12 horas num diretorio nosso.
+ */
+function runnerSessaoUnicaTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('sessao-unica', 'ninguem abre sessao fora do contex20/sessao.php', function () use ($appDir): void {
+        $raiz = dirname($appDir);
+        $bootstrap = $raiz . '/contex20/sessao.php';
+
+        runnerAssertTrue(is_file($bootstrap), 'Sumiu o contex20/sessao.php.');
+
+        /* node_modules e PHPMailer sao de terceiros; testes_regressao fala de
+           session_start em assercao, nao em codigo que roda. */
+        $foraDoAlcance = ['node_modules', 'PHPMailer', 'testes_regressao', '.git', 'helena_transportes_ltda'];
+        $infratores = [];
+
+        $iterador = new RecursiveIteratorIterator(
+            new RecursiveCallbackFilterIterator(
+                new RecursiveDirectoryIterator($raiz, FilesystemIterator::SKIP_DOTS),
+                function ($arquivo) use ($foraDoAlcance) {
+                    return !in_array($arquivo->getFilename(), $foraDoAlcance, true);
+                }
+            )
+        );
+
+        foreach ($iterador as $arquivo) {
+            if (!$arquivo->isFile() || strtolower($arquivo->getExtension()) !== 'php') {
+                continue;
+            }
+            $caminho = str_replace('\\', '/', $arquivo->getPathname());
+            if ($caminho === str_replace('\\', '/', $bootstrap)) {
+                continue;
+            }
+            $conteudo = strval(file_get_contents($arquivo->getPathname()));
+            if (strpos($conteudo, 'session_start(') !== false) {
+                $infratores[] = substr($caminho, strlen(str_replace('\\', '/', $raiz)) + 1);
+            }
+        }
+
+        runnerAssertSame([], $infratores,
+            'Quem chama session_start() direto abre a sessao com o gc_maxlifetime do php.ini'
+            . ' (24 min) e apaga a sessao de quem esta preenchendo um formulario'
+            . ' - alem de ler o diretorio errado: ' . implode(', ', $infratores));
+    }, $summary);
+
+    runnerRunCase('sessao-unica', 'o bootstrap pede 12 horas num diretorio nosso', function () use ($appDir): void {
+        $fonte = runnerReadFile(dirname($appDir) . '/contex20/sessao.php');
+
+        runnerAssertContains("ini_set('session.gc_maxlifetime', strval(12*60*60));", $fonte,
+            'Sem as 12 horas, a coleta de lixo volta a apagar sessao de 24 minutos.');
+        runnerAssertContains('session_save_path($dir);', $fonte,
+            'O diretorio proprio e o que tira as sessoes do alcance do cron da hospedagem.');
+        runnerAssertContains('dirname($docRoot)', $fonte,
+            'O diretorio tem de ficar fora do document root, longe do navegador.');
+        runnerAssertContains('0700', $fonte,
+            'Em hospedagem compartilhada o diretorio precisa ser so nosso.');
+        runnerAssertContains('is_writable($dir)', $fonte,
+            'Diretorio sem escrita tem de ser recusado: derrubaria o login de todo mundo.');
+
+        /* A coleta tem de continuar rodando no nosso diretorio, senao arquivo de
+           sessao acumula para sempre. */
+        runnerAssertContains("ini_set('session.gc_probability', '1');", $fonte,
+            'Falta manter a coleta de lixo ativa no diretorio proprio.');
+
+        foreach (['use_only_cookies', 'use_strict_mode', 'cookie_httponly', 'cookie_samesite'] as $trava) {
+            runnerAssertContains($trava, $fonte, 'Falta a trava de cookie ' . $trava . '.');
+        }
+
+        /* So declara funcao: da para incluir aqui sem efeito nenhum. */
+        runnerAssertTrue(strpos($fonte, 'session_start()') !== false,
+            'O bootstrap e quem abre a sessao.');
+    }, $summary);
+
+    runnerRunCase('sessao-unica', 'o diretorio escolhido existe e aceita escrita', function () use ($appDir): void {
+        include_once dirname($appDir) . '/contex20/sessao.php';
+
+        runnerAssertTrue(function_exists('diretorioSessoes'), 'Sumiu a funcao do diretorio.');
+
+        $dir = diretorioSessoes();
+
+        /* "" e a saida honesta quando nada serve: a sessao fica no diretorio
+           padrao do PHP em vez de o login parar de funcionar. */
+        if ($dir === '') {
+            runnerSkip('Nenhum diretorio candidato serve nesta maquina.');
+            return;
+        }
+
+        runnerAssertTrue(is_dir($dir), 'O diretorio de sessao deveria existir: ' . $dir);
+        runnerAssertTrue(is_writable($dir), 'O diretorio de sessao deveria aceitar escrita: ' . $dir);
+
+        $docRoot = rtrim(strval($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+        if ($docRoot !== '') {
+            runnerAssertTrue(strpos(realpath($dir), realpath($docRoot)) !== 0,
+                'O diretorio de sessao nao pode ficar dentro do document root: ' . $dir);
+        }
     }, $summary);
 }
 
@@ -2416,6 +2521,9 @@ runnerRetornoLoginTests($summary);
 
 runnerPrintLine('Executando testes da sessao viva na tela aberta...');
 runnerSessaoVivaTests($summary);
+
+runnerPrintLine('Executando testes da sessao unica...');
+runnerSessaoUnicaTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

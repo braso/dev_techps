@@ -8,8 +8,9 @@
 		header("Expires: 0");
 
 
-	ini_set('session.gc_maxlifetime', 12*60*60); //Mesmo tempo de vida do conecta.php
-	$started = session_start();
+	/* Mesmas travas e mesmo diretório de sessão de todo o resto do sistema. */
+	include_once dirname(__DIR__)."/contex20/sessao.php";
+	$started = iniciarSessao();
 	
 	include_once "load_env.php";
 
@@ -184,56 +185,31 @@
 					$destinoPendente = strval($requisicaoPendente["url"]);
 					$dentroDoApp = is_int(strpos($destinoPendente, $_ENV["APP_PATH"].$_ENV["CONTEX_PATH"]));
 
-					/* Uma hora: sobra para quem logou de novo na mesma hora, e e pouco
-					   para um POST velho ressurgir numa visita seguinte. */
-					$recente = (time() - intval($requisicaoPendente["ts"] ?? 0)) <= 3600;
-
-					/* A acao que grava ou apaga nao volta sozinha: o POST original nem
-					   chegou a rodar (o conecta.php barra antes do dispatcher), e
-					   reexecutar gravacao por conta propria - talvez com outra pessoa
-					   logando no mesmo navegador - nao e decisao do sistema.
-
-					   Mas rebaixar para index escondia o problema: a tela voltava e o que
-					   a pessoa digitou simplesmente nao era gravado. Entao o form volta
-					   inteiro, com a acao original, e ela confirma num clique. */
-					$acaoPendente = strval($requisicaoPendente["post"]["acao"] ?? "");
-					$acaoGrava = (bool)preg_match(
-						'/^(cadastrar|editar|alterar|atualizar|salvar|gravar|excluir|apagar|remover|deletar|enviar|importar|processar|aprovar|reprovar|cancelar|endossar|gerar)/i',
-						$acaoPendente
-					);
+					/* Quinze minutos: sobra para quem logou de novo na hora, e e pouco
+					   para um POST velho ressurgir numa visita seguinte - ou na mao de
+					   outra pessoa que se logue neste mesmo navegador. */
+					$recente = (time() - intval($requisicaoPendente["ts"] ?? 0)) <= 900;
 
 					if($dentroDoApp && $recente){
-						$destinoSeguro = htmlspecialchars($destinoPendente, ENT_QUOTES, 'UTF-8');
-						$camposPendentes = camposOcultosRequisicao($requisicaoPendente["post"]);
+						/* Volta sozinha, inclusive quando a acao grava: tela de confirmar
+						   e pedagio que a pessoa nao tem de pagar por um problema do
+						   sistema. O POST original nem chegou a rodar (o conecta.php barra
+						   antes do dispatcher), entao reenviar executa a acao uma vez so -
+						   neste navegador, dentro da janela acima, e uma vez por registro
+						   (o unset acima consome).
 
-						if($acaoGrava){
-							echo
-								"<form name='goToSourceForm' method='post' action='{$destinoSeguro}'>"
-									.$camposPendentes
-									."<div style='max-width:520px; margin:60px auto; padding:24px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; font-family:Arial,Helvetica,sans-serif;'>"
-										."<p style='margin:0 0 6px; font-size:16px; font-weight:bold; color:#333;'>"
-											."Sua sessão havia expirado"
-										."</p>"
-										."<p style='margin:0 0 18px; font-size:14px; color:#555; line-height:1.5;'>"
-											."O que você preencheu não chegou a ser gravado, e nada foi perdido."
-											." Confirme abaixo para gravar agora."
-										."</p>"
-										."<button type='submit' class='btn btn-primary'"
-											." style='padding:10px 18px; font-size:14px; cursor:pointer;'>"
-											."Confirmar e gravar"
-										."</button>"
-									."</div>"
-								."</form>"
-							;
-						}else{
-							/* Tela que so monta e exibe volta sozinha, sem clique nenhum. */
-							echo
-								"<form name='goToSourceForm' method='post' action='{$destinoSeguro}'>"
-									.$camposPendentes
-								."</form>"
-								."<script>document.goToSourceForm.submit();</script>"
-							;
-						}
+						   Anexo nao volta: o conecta.php guarda o $_POST, e arquivo chega
+						   em $_FILES. Com o contex20/sessao.php no lugar, cair aqui ja e
+						   excecao; se um dia virar regra numa tela de upload, o arquivo
+						   precisa ser guardado junto. */
+						$destinoSeguro = htmlspecialchars($destinoPendente, ENT_QUOTES, 'UTF-8');
+
+						echo
+							"<form name='goToSourceForm' method='post' action='{$destinoSeguro}'>"
+								.camposOcultosRequisicao($requisicaoPendente["post"])
+							."</form>"
+							."<script>document.goToSourceForm.submit();</script>"
+						;
 
 						exit;
 					}

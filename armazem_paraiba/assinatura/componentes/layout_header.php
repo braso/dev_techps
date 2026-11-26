@@ -1,7 +1,6 @@
 <?php
-if(!isset($_SESSION)) {
-    session_start();
-}
+include_once dirname(__DIR__, 3)."/contex20/sessao.php";
+iniciarSessao();
 $urlBase = $_ENV["URL_BASE"] ?? (($_SERVER["REQUEST_SCHEME"] ?? "http") . "://" . ($_SERVER["HTTP_HOST"] ?? "localhost"));
 $hasEnvPaths = isset($_ENV["APP_PATH"], $_ENV["CONTEX_PATH"]);
 if($hasEnvPaths){

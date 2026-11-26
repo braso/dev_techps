@@ -82,9 +82,8 @@ if (!function_exists('wa_url_http_valida')) {
 
 if (!function_exists('wa_csrf_token')) {
     function wa_csrf_token(): string {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            @session_start();
-        }
+        include_once dirname(__DIR__, 3)."/contex20/sessao.php";
+        iniciarSessao();
         if (empty($_SESSION['wa_csrf_token']) || !is_string($_SESSION['wa_csrf_token'])) {
             $_SESSION['wa_csrf_token'] = bin2hex(random_bytes(32));
         }

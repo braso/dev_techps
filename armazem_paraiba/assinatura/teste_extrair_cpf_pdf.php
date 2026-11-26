@@ -1,9 +1,8 @@
 <?php
 $interno = true;
 
-if(!isset($_SESSION)) {
-	session_start();
-}
+include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+iniciarSessao();
 
 if(isset($_GET["debug"]) && $_GET["debug"] === "1"){
 	ini_set("display_errors", 1);

@@ -1,5 +1,6 @@
 <?php
-	session_start();
+	include_once dirname(__DIR__)."/contex20/sessao.php";
+	iniciarSessao();
 	$origemTotem = !empty($_SESSION["origem_totem"]);
 	/* A tela que a pessoa tentou abrir sobrevive ao logout: o conecta.php
 	   guardou o POST na sessao e o index.php reenvia depois do login.
@@ -15,7 +16,7 @@
 	if(!empty($requisicaoPendente)){
 		/* Sessao nova e id novo. Reaproveitar o id da sessao encerrada seria
 		   deixar a porta aberta para fixacao de sessao. */
-		session_start();
+		iniciarSessao();
 		session_regenerate_id(true);
 		$_SESSION["requisicaoPendente"] = $requisicaoPendente;
 	}

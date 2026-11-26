@@ -3,25 +3,16 @@
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
 	//*/
-    if(empty(session_id())){
-        //Sessão sem limite prático de inatividade: o logout por inatividade fica só na
-        //batida_ponto.php (timer de 15s no próprio HTML da tela).
-        $lifetime = 12*60*60;
-        ini_set('session.gc_maxlifetime', $lifetime);
-    }
-    if(empty(session_id())){
-        // Endurecimento do cookie de sessão (aplicado antes de session_start).
-        ini_set('session.use_only_cookies', '1');
-        ini_set('session.use_strict_mode', '1');
-        ini_set('session.cookie_httponly', '1');
-        ini_set('session.cookie_samesite', 'Lax');
-        $httpsSessao = (!empty($_SERVER['HTTPS']) && strtolower(strval($_SERVER['HTTPS'])) !== 'off')
-            || strtolower(strval($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
-        if ($httpsSessao) {
-            ini_set('session.cookie_secure', '1');
-        }
-        session_start();
-    }
+    /* Sessão sem limite prático de inatividade: o logout por inatividade fica
+       só na batida_ponto.php (timer de 15s no próprio HTML da tela).
+
+       As travas e o diretório das sessões moram todos no contex20/sessao.php.
+       Precisam estar num lugar só: a coleta de lixo do PHP apaga arquivo de
+       sessão usando o gc_maxlifetime de QUEM SORTEIA a coleta, então uma única
+       tela que abrisse sessão com o valor do php.ini (24 min) apagaria a sessão
+       de quem estivesse preenchendo um formulário. */
+    include_once dirname(__DIR__)."/contex20/sessao.php";
+    iniciarSessao();
 
 	
 	include_once __DIR__."/load_env.php";

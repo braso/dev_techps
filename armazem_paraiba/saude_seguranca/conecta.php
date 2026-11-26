@@ -3,14 +3,9 @@
 ini_set("display_errors", 1);
 error_reporting(E_ALL);
 
-if(empty(session_id())){
-    //Mesmo tempo de vida do conecta.php principal: sem logout por inatividade fora da batida_ponto.php.
-    $lifetime = 12*60*60;
-    ini_set('session.gc_maxlifetime', $lifetime);
-}
-if(empty(session_id())){
-    session_start();
-}
+/* Mesmo diretório e mesmas travas do conecta.php principal. */
+include_once dirname(__DIR__, 2)."/contex20/sessao.php";
+iniciarSessao();
 
 // 1. Carregar variáveis de ambiente.
 $envLoaded = false;

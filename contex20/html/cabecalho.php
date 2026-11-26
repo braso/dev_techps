@@ -9,9 +9,8 @@
 <head>
 	<meta charset="UTF-8" />
 	<?php
-		if(!isset($_SESSION)) {
-			session_start();
-		}
+		include_once dirname(__DIR__)."/sessao.php";
+		iniciarSessao();
 		$empresaTitulo = trim(strval($_SESSION["empr_tx_nome"] ?? ""));
 		if($empresaTitulo === "" && isset($GLOBALS["conn"]) && ($GLOBALS["conn"] instanceof mysqli)){
 			$resEmp = @mysqli_query($GLOBALS["conn"], "SELECT empr_tx_nome FROM empresa LIMIT 1");
