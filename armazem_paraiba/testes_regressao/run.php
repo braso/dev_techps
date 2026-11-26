@@ -2183,8 +2183,10 @@ function runnerRetornoLoginTests(array &$summary): void
 
         runnerAssertContains("<form name='goToSourceForm' method='post' action='", $fonte,
             'O form de retorno precisa ser POST: sem method o navegador manda GET.');
-        runnerAssertContains('.camposOcultosRequisicao($requisicaoPendente["post"])', $fonte,
+        runnerAssertContains('$camposPendentes = camposOcultosRequisicao($requisicaoPendente["post"]);', $fonte,
             'O form de retorno precisa levar os campos do POST guardado.');
+        runnerAssertContains('.$camposPendentes', $fonte,
+            'Os campos montados precisam entrar no form.');
         runnerAssertContains('unset($_SESSION["requisicaoPendente"]);', $fonte,
             'O registro tem de ser consumido uma vez so.');
 
@@ -2201,21 +2203,40 @@ function runnerRetornoLoginTests(array &$summary): void
             'O retorno por sourcePage ainda atende o acesso barrado por GET.');
     }, $summary);
 
-    runnerRunCase('retorno-login', 'acao que grava ou apaga nao volta sozinha', function () use ($appDir): void {
+    runnerRunCase('retorno-login', 'Gravar volta com os dados e espera confirmacao', function () use ($appDir): void {
         $fonte = runnerReadFile($appDir . '/index.php');
 
-        $posRegra = strpos($fonte, '$acaoPendente = strval($requisicaoPendente["post"]["acao"] ?? "");');
-        runnerAssertTrue($posRegra !== false, 'Sumiu a leitura da acao pendente.');
-        runnerAssertContains('$requisicaoPendente["post"]["acao"] = "index";', $fonte,
-            'A acao que muda dado deveria ser rebaixada para index.');
+        runnerAssertContains('$acaoPendente = strval($requisicaoPendente["post"]["acao"] ?? "");', $fonte,
+            'Sumiu a leitura da acao pendente.');
+        runnerAssertContains('$acaoGrava = (bool)preg_match(', $fonte,
+            'Sumiu a regra que separa a acao que grava da que so exibe.');
 
         /* As que gravam, as que apagam e as que disparam envio. */
         foreach (['cadastrar', 'salvar', 'excluir', 'enviar'] as $verbo) {
             runnerAssertTrue(
                 strpos($fonte, $verbo . '|') !== false || strpos($fonte, '|' . $verbo) !== false,
-                'O verbo "' . $verbo . '" deveria estar na lista das acoes que nao se reexecutam.'
+                'O verbo "' . $verbo . '" deveria estar na lista das acoes que pedem confirmacao.'
             );
         }
+
+        /* Rebaixar para index escondia o problema: a tela voltava e o que a
+           pessoa digitou nao era gravado, sem aviso nenhum. */
+        runnerAssertTrue(
+            strpos($fonte, '$requisicaoPendente["post"]["acao"] = "index";') === false,
+            'A acao nao pode mais ser rebaixada: o Gravar sumia calado.'
+        );
+        runnerAssertContains('Confirmar e gravar', $fonte,
+            'Falta o botao que reenvia a gravacao com um clique.');
+
+        /* O botao mora no ramo do $acaoGrava, e o auto-submit no else. Se o
+           auto-submit viesse antes, a gravacao voltaria a rodar sozinha. */
+        $posRamo = strpos($fonte, 'if($acaoGrava){');
+        $posBotao = strpos($fonte, 'Confirmar e gravar');
+        $posAuto = strpos($fonte, 'document.goToSourceForm.submit();', $posRamo === false ? 0 : $posRamo);
+        runnerAssertTrue($posRamo !== false, 'Sumiu o ramo que separa a gravacao.');
+        runnerAssertTrue($posBotao > $posRamo, 'O botao deveria estar dentro do ramo da gravacao.');
+        runnerAssertTrue($posAuto > $posBotao,
+            'O auto-submit precisa ficar no ramo de quem so exibe, depois do botao.');
     }, $summary);
 
     runnerRunCase('retorno-login', 'os campos ocultos escapam o valor e preservam o array', function () use ($appDir): void {
@@ -2254,6 +2275,85 @@ function runnerRetornoLoginTests(array &$summary): void
             'Apostrofo sem escape fecha o atributo e quebra o form.');
         runnerAssertContains('D&#039;Angelo', $comApostrofo, 'O apostrofo deveria sair escapado.');
         runnerAssertContains('&lt;b&gt;', $comApostrofo, 'A tag no valor deveria sair escapada.');
+    }, $summary);
+}
+
+/**
+ * A sessao nao pode morrer com a tela aberta.
+ *
+ * O chamado: preencher o ajuste de ponto e clicar em Gravar caia na tela de
+ * login. O arquivo da sessao e apagado pela coleta de lixo por IDADE, e o PHP
+ * so atualiza essa idade quando a sessao e gravada. Navegar grava; ficar meia
+ * hora preenchendo um formulario nao grava nada, e os 1440s (24 min) de
+ * session.gc_maxlifetime do php.ini passam. O ini_set de 12h que o conecta.php
+ * faz vale so para a requisicao atual - nao protege o arquivo da limpeza que
+ * outras requisicoes e o cron da hospedagem disparam.
+ *
+ * Por isso o rodape toca no arquivo de tempo em tempo.
+ */
+function runnerSessaoVivaTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('sessao-viva', 'o endpoint renova a sessao e nada mais', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/sessao_ativa.php');
+
+        /* A gravacao e o unico efeito que importa: ela atualiza a data do
+           arquivo da sessao. */
+        runnerAssertContains("\$_SESSION['last_activity'] = time();", $fonte,
+            'Sem gravar a sessao, a idade do arquivo nao muda e a coleta de lixo apaga.');
+        runnerAssertContains('session_write_close();', $fonte,
+            'A sessao precisa ser fechada para o arquivo ir para o disco.');
+
+        /* Sem login nao renova nada. */
+        runnerAssertContains("empty(\$_SESSION['domain'])", $fonte,
+            'O endpoint precisa recusar quem nao tem sessao.');
+        runnerAssertContains('http_response_code(401);', $fonte,
+            'Sem sessao a resposta tem de ser 401, para o rodape parar de insistir.');
+
+        /* Teto, para uma aba que dormiu nao ganhar sessao eterna. */
+        runnerAssertContains('12*60*60', $fonte, 'Falta o teto de 12 horas da renovacao.');
+
+        /* Nao passa pelo conecta.php de proposito: ele abre o banco e roda as
+           migracoes a cada acesso, e isto e chamado por cada aba aberta. */
+        runnerAssertTrue(
+            strpos($fonte, 'conecta.php') === false || strpos($fonte, 'Não passa pelo conecta.php') !== false,
+            'O keep-alive nao deveria carregar o conecta.php.'
+        );
+        runnerAssertTrue(strpos($fonte, 'mysqli') === false,
+            'O keep-alive nao deveria tocar no banco.');
+
+        /* As travas do cookie tem de ser as mesmas do conecta.php, senao o
+           cookie muda de forma no meio da navegacao. */
+        $conecta = runnerReadFile($appDir . '/conecta.php');
+        foreach (['use_only_cookies', 'use_strict_mode', 'cookie_httponly', 'cookie_samesite'] as $trava) {
+            runnerAssertContains($trava, $fonte, 'Falta a trava ' . $trava . ', que o conecta.php aplica.');
+            runnerAssertContains($trava, $conecta, 'O conecta.php deixou de aplicar a trava ' . $trava . '.');
+        }
+    }, $summary);
+
+    runnerRunCase('sessao-viva', 'o rodape chama o endpoint em toda tela', function (): void {
+        global $appDir;
+        $rodape = runnerReadFile(dirname($appDir) . '/contex20/html/rodape.php');
+
+        runnerAssertContains('sessao_ativa.php', $rodape,
+            'O rodape deveria renovar a sessao; ele entra em todas as telas.');
+        runnerAssertContains("credentials: 'same-origin'", $rodape,
+            'Sem credentials o cookie da sessao nao vai e a renovacao nao serve para nada.');
+        runnerAssertContains('setInterval(renovar', $rodape, 'Falta o intervalo da renovacao.');
+
+        /* Folga sobre os 24 minutos do gc_maxlifetime padrao. */
+        runnerAssertContains('5 * 60 * 1000', $rodape,
+            'O intervalo deveria ser de 5 minutos, bem dentro dos 24 do padrao.');
+
+        /* 401 encerra: insistir nao traz a sessao de volta. */
+        runnerAssertContains('resposta.status === 401', $rodape,
+            'O rodape deveria parar de renovar quando a sessao ja foi.');
+        runnerAssertContains('clearInterval(timer);', $rodape, 'Falta encerrar o intervalo no 401.');
+
+        /* Aba em segundo plano tem o timer estrangulado pelo navegador. */
+        runnerAssertContains("addEventListener('visibilitychange'", $rodape,
+            'Ao voltar para a aba a renovacao tem de acontecer na hora.');
     }, $summary);
 }
 
@@ -2313,6 +2413,9 @@ runnerGridColunaTests($summary);
 
 runnerPrintLine('Executando testes do retorno depois do login...');
 runnerRetornoLoginTests($summary);
+
+runnerPrintLine('Executando testes da sessao viva na tela aberta...');
+runnerSessaoVivaTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

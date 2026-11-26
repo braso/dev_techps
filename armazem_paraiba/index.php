@@ -188,23 +188,53 @@
 					   para um POST velho ressurgir numa visita seguinte. */
 					$recente = (time() - intval($requisicaoPendente["ts"] ?? 0)) <= 3600;
 
-					/* A acao que grava ou apaga nao volta sozinha. O POST original nem
-					   chegou a rodar - o conecta.php barra antes do dispatcher -, e
-					   reexecutar algo assim por conta propria, talvez com outra pessoa
-					   logando no mesmo navegador, nao e decisao do sistema. A tela volta
-					   montada, com os filtros, e a pessoa confirma de novo. */
+					/* A acao que grava ou apaga nao volta sozinha: o POST original nem
+					   chegou a rodar (o conecta.php barra antes do dispatcher), e
+					   reexecutar gravacao por conta propria - talvez com outra pessoa
+					   logando no mesmo navegador - nao e decisao do sistema.
+
+					   Mas rebaixar para index escondia o problema: a tela voltava e o que
+					   a pessoa digitou simplesmente nao era gravado. Entao o form volta
+					   inteiro, com a acao original, e ela confirma num clique. */
 					$acaoPendente = strval($requisicaoPendente["post"]["acao"] ?? "");
-					if(preg_match('/^(cadastrar|editar|alterar|atualizar|salvar|gravar|excluir|apagar|remover|deletar|enviar|importar|processar|aprovar|reprovar|cancelar|endossar|gerar)/i', $acaoPendente)){
-						$requisicaoPendente["post"]["acao"] = "index";
-					}
+					$acaoGrava = (bool)preg_match(
+						'/^(cadastrar|editar|alterar|atualizar|salvar|gravar|excluir|apagar|remover|deletar|enviar|importar|processar|aprovar|reprovar|cancelar|endossar|gerar)/i',
+						$acaoPendente
+					);
 
 					if($dentroDoApp && $recente){
-						echo
-							"<form name='goToSourceForm' method='post' action='".htmlspecialchars($destinoPendente, ENT_QUOTES, 'UTF-8')."'>"
-								.camposOcultosRequisicao($requisicaoPendente["post"])
-							."</form>"
-							."<script>document.goToSourceForm.submit();</script>"
-						;
+						$destinoSeguro = htmlspecialchars($destinoPendente, ENT_QUOTES, 'UTF-8');
+						$camposPendentes = camposOcultosRequisicao($requisicaoPendente["post"]);
+
+						if($acaoGrava){
+							echo
+								"<form name='goToSourceForm' method='post' action='{$destinoSeguro}'>"
+									.$camposPendentes
+									."<div style='max-width:520px; margin:60px auto; padding:24px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; font-family:Arial,Helvetica,sans-serif;'>"
+										."<p style='margin:0 0 6px; font-size:16px; font-weight:bold; color:#333;'>"
+											."Sua sessão havia expirado"
+										."</p>"
+										."<p style='margin:0 0 18px; font-size:14px; color:#555; line-height:1.5;'>"
+											."O que você preencheu não chegou a ser gravado, e nada foi perdido."
+											." Confirme abaixo para gravar agora."
+										."</p>"
+										."<button type='submit' class='btn btn-primary'"
+											." style='padding:10px 18px; font-size:14px; cursor:pointer;'>"
+											."Confirmar e gravar"
+										."</button>"
+									."</div>"
+								."</form>"
+							;
+						}else{
+							/* Tela que so monta e exibe volta sozinha, sem clique nenhum. */
+							echo
+								"<form name='goToSourceForm' method='post' action='{$destinoSeguro}'>"
+									.$camposPendentes
+								."</form>"
+								."<script>document.goToSourceForm.submit();</script>"
+							;
+						}
+
 						exit;
 					}
 				}
