@@ -8,7 +8,8 @@
 		header("Expires: 0");
 
 
-	require_once __DIR__ . '/../contex20/sessao.php';
+	ini_set('session.gc_maxlifetime', 12*60*60); //Mesmo tempo de vida do conecta.php
+	$started = session_start();
 	
 	include_once "load_env.php";
 

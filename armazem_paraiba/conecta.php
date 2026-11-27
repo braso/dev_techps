@@ -3,10 +3,25 @@
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
 	//*/
-    //Abre a sessão: tempo de vida, diretório e opções de cookie em um lugar só.
-    //Sem limite prático de inatividade: o logout por inatividade fica só na
-    //batida_ponto.php (timer de 15s no próprio HTML da tela).
-    require_once __DIR__ . '/../contex20/sessao.php';
+    if(empty(session_id())){
+        //Sessão sem limite prático de inatividade: o logout por inatividade fica só na
+        //batida_ponto.php (timer de 15s no próprio HTML da tela).
+        $lifetime = 12*60*60;
+        ini_set('session.gc_maxlifetime', $lifetime);
+    }
+    if(empty(session_id())){
+        // Endurecimento do cookie de sessão (aplicado antes de session_start).
+        ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.cookie_httponly', '1');
+        ini_set('session.cookie_samesite', 'Lax');
+        $httpsSessao = (!empty($_SERVER['HTTPS']) && strtolower(strval($_SERVER['HTTPS'])) !== 'off')
+            || strtolower(strval($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        if ($httpsSessao) {
+            ini_set('session.cookie_secure', '1');
+        }
+        session_start();
+    }
 
 	
 	include_once __DIR__."/load_env.php";

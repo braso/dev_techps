@@ -368,7 +368,8 @@ $nomePdfOriginal = "";
 $erroUploadPdf = "";
 if($modoTela === "separar_paginas" && ($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && isset($_POST["acao_pdf"]) && $_POST["acao_pdf"] === "upload_pdf_paginas"){
     if(session_status() === PHP_SESSION_NONE){
-        require_once __DIR__ . '/../../contex20/sessao.php';
+        ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
+        session_start();
     }
     $arquivo = $_FILES["pdf_multipage"] ?? null;
     if(!$arquivo || ($arquivo["error"] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK){
