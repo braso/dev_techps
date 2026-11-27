@@ -1947,6 +1947,65 @@ function runnerAbonoFaixaTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Jornada iniciada em DSR ou feriado: todo o excedente a 100%.
+ *
+ * A faixa vem do dia em que a jornada COMEÇOU. Quem comeca a jornada no
+ * descanso semanal ou no feriado e termina no dia seguinte tem toda a hora
+ * excedente na faixa extraordinaria - inclusive a parte que caiu depois da
+ * meia-noite, e mesmo que o dia seguinte seja dia de trabalho.
+ *
+ * Antes havia o contrario: um ajuste media a jornada depois da meia-noite e
+ * passava essa parte para he50 sempre que o dia seguinte fosse escalado. O
+ * total nunca mudava, so a faixa - e era justamente a faixa que saia errada.
+ */
+function runnerDsrViradaTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('dsr-virada', 'o dia sem jornada prevista nao rebaixa faixa nenhuma', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        $ini = strpos($fonte, 'if(($jornadaPrevistaNum == "00:00" || $ehDomingoFeriadoFacultativo)){');
+        runnerAssertTrue($ini !== false, 'Sumiu o ramo do dia sem jornada prevista.');
+
+        /* Fim do ramo: a primeira linha do ramo contrario, o do dia COM jornada
+           prevista. Ancorar no "}else{" nao serve: ha outro no meio. */
+        $fim = strpos($fonte, 'if(!empty($motorista["para_tx_maxHESemanalDiario"])', $ini);
+        runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do ramo.');
+
+        $ramo = substr($fonte, $ini, $fim - $ini);
+
+        runnerAssertContains('$aRetorno["he100"] = $aRetorno["diffSaldo"];', $ramo,
+            'O saldo positivo do dia sem jornada prevista e 100%.');
+
+        /* As unicas duas escritas em he50 permitidas no ramo: o zero inicial e a
+           troca de faixa configurada por dia da semana (sabado de folga a 50%
+           pela CCT). Qualquer outra significa faixa rebaixada por conta propria. */
+        preg_match_all('/\$aRetorno\["he50"\]\s*=\s*([^;]+);/', $ramo, $escritas);
+        runnerAssertSame(
+            ['"00:00"', 'operarHorarios([$aRetorno["he50"], $aRetorno["he100"]], "+")'],
+            $escritas[1],
+            'he50 no ramo do DSR/feriado so pode ser zerado ou receber a troca de faixa configurada.'
+        );
+    }, $summary);
+
+    runnerRunCase('dsr-virada', 'a jornada depois da meia-noite nao muda de faixa sozinha', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        /* Se alguem reintroduzir o ajuste, que falhe aqui com o motivo escrito. */
+        foreach (['$horasPosMeiaNoite', '$proximoDiaEscalado', '$intervalosPosMeiaNoite'] as $resto) {
+            runnerAssertTrue(strpos($fonte, $resto) === false,
+                'Voltou o ajuste de virada de meia-noite (' . $resto . '): a jornada iniciada em'
+                . ' DSR ou feriado deve ser 100% ate o fim, mesmo terminando em dia de trabalho.');
+        }
+
+        /* A troca de faixa por dia da semana continua, porque e configurada. */
+        runnerAssertContains('diaSemanaFaixaComum($motorista, $cfgDiaSemana["perc"])', $fonte,
+            'A faixa comum configurada por dia da semana nao deveria ter saido.');
+    }, $summary);
+}
+
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -1994,6 +2053,9 @@ runnerPlacaGridTests($summary);
 
 runnerPrintLine('Executando testes da faixa em dia abonado...');
 runnerAbonoFaixaTests($summary);
+
+runnerPrintLine('Executando testes da jornada iniciada em DSR ou feriado...');
+runnerDsrViradaTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

@@ -1437,79 +1437,23 @@
 					$aRetorno["he100"] = $aRetorno["diffSaldo"];
 					$aRetorno["he50"] = "00:00";
 
-					// Verifica se a jornada cruza para o dia seguinte e se o dia seguinte é escalado
-					$fimJornadaReal = $registros["fimJornada"][0] ?? null;
-					if(!empty($fimJornadaReal)){
-						$dataFimJornada = date("Y-m-d", strtotime($fimJornadaReal));
-						$dataProximoDia = date("Y-m-d", strtotime($data . " +1 day"));
-						
-						if($dataFimJornada == $dataProximoDia){
-							$proximoDiaEscalado = false;
-							
-							if($motorista["para_tx_tipo"] == "horas_por_dia"){
-								$diaSemanaProx = date("w", strtotime($dataProximoDia));
-								if($diaSemanaProx == "6"){
-									$proximoDiaJornada = $motorista["enti_tx_jornadaSabado"];
-								}elseif($diaSemanaProx == "0"){
-									$proximoDiaJornada = "00:00";
-									if(!empty($motorista["para_tx_jornadaDomingoFacultativo"])){
-										$proximoDiaJornada = $motorista["para_tx_jornadaDomingoFacultativo"];
-									}
-								}else{
-									$proximoDiaJornada = $motorista["enti_tx_jornadaSemanal"];
-								}
-								
-								if($proximoDiaJornada != "00:00") $proximoDiaEscalado = true;
-								
-							}elseif($motorista["para_tx_tipo"] == "escala"){
-								$diaDoCiclo = diaSemanaDiaDoCiclo($motorista, $dataProximoDia);
-								
-								foreach ($motorista["diasEscala"] as $d) {
-									if ($d["esca_nb_numeroDia"] == $diaDoCiclo) {
-										if(!empty($d["esca_tx_horaInicio"]) && $d["esca_tx_horaInicio"] != "00:00"){
-											$proximoDiaEscalado = true;
-										}
-										break;
-									}
-								}
-							}
+					/* A faixa vem do dia em que a jornada COMEÇOU.
 
-							if($proximoDiaEscalado){
-								// Calcula o tempo bruto de jornada após a meia-noite
-								$horasPosMeiaNoite = calcularTempoAposMeiaNoite($registros["jornadaCompleto"]["pares"] ?? [], $dataProximoDia);
+					   Jornada iniciada em DSR ou feriado conta toda hora excedente a
+					   100% até o fim da jornada — inclusive a parte que caiu depois da
+					   meia-noite. O dia seguinte ser dia de trabalho não muda nada: a
+					   hora é da jornada que começou no descanso.
 
-								// Calcula os intervalos não remunerados após a meia-noite para descontar da jornada efetiva
-								$intervalosPosMeiaNoite = calcularTempoAposMeiaNoite($registros["refeicaoCompleto"]["pares"] ?? [], $dataProximoDia);
+					   Aqui existia o contrário: um ajuste media a jornada depois da
+					   meia-noite e passava essa parte para he50 sempre que o dia
+					   seguinte fosse escalado. Era isso que rebaixava a faixa. O total
+					   não muda com a saída dele — he100 + he50 continua igual ao saldo
+					   —, só a faixa.
 
-								if(!empty($motorista["enti_nb_parametro"]) && !empty($motorista["para_tx_ignorarCampos"])){
-									$campos = ["espera", "descanso", "repouso"];
-									foreach($campos as $campo){
-										if(is_bool(strpos($motorista["para_tx_ignorarCampos"], $campo))){
-											$intervalosPosMeiaNoite = operarHorarios([$intervalosPosMeiaNoite, calcularTempoAposMeiaNoite($registros[$campo."Completo"]["pares"] ?? [], $dataProximoDia)], "+");
-										}
-									}
-								}else{
-									if($motorista["para_tx_adi5322"] == "nao"){
-										$intervalosPosMeiaNoite = operarHorarios([$intervalosPosMeiaNoite, calcularTempoAposMeiaNoite($registros["esperaCompleto"]["pares"] ?? [], $dataProximoDia)], "+");
-									}
-									$intervalosPosMeiaNoite = operarHorarios([$intervalosPosMeiaNoite, calcularTempoAposMeiaNoite($registros["descansoCompleto"]["pares"] ?? [], $dataProximoDia)], "+");
-									$intervalosPosMeiaNoite = operarHorarios([$intervalosPosMeiaNoite, calcularTempoAposMeiaNoite($registros["repousoCompleto"]["pares"] ?? [], $dataProximoDia)], "+");
-								}
-
-								// Horas efetivas após a meia-noite (descontados os intervalos)
-								$horasPosMeiaNoite = operarHorarios([$horasPosMeiaNoite, $intervalosPosMeiaNoite], "-");
-
-								// Garante que não fique negativo nem maior que o saldo
-								if($horasPosMeiaNoite[0] == "-"){
-									$horasPosMeiaNoite = "00:00";
-								}
-
-								// Ajusta HE100 e HE50
-								$aRetorno["he100"] = operarHorarios([$aRetorno["diffSaldo"], $horasPosMeiaNoite], "-");
-								$aRetorno["he50"] = $horasPosMeiaNoite;
-							}
-						}
-					}
+					   A exceção que fica é a logo abaixo, e ela é configurada, não
+					   automática: o dia da semana que o parâmetro manda pagar na faixa
+					   comum (diaSemanaFaixaComum), caso do sábado de folga que a CCT
+					   manda pagar a 50%. */
 					if($ehDomingoFeriadoFacultativo){
 						$aRetorno["diffSaldo"] = "00:00";
 						$he100 = operarHorarios([$aRetorno["he100"], $jornadaPrevistaNum], "-");
@@ -1528,8 +1472,8 @@
 					   que a CCT manda pagar a 50% —, as horas mudam de faixa
 					   aqui.
 
-					   Soma em he50 em vez de sobrescrever para não perder o que
-					   o ajuste de virada de meia-noite já tinha posto lá. */
+					   Aqui he50 é sempre 00:00, porque o dia não tem jornada
+					   prevista. A soma é para não depender disso. */
 					$cfgDiaSemana = parametroDiaSemana($motorista, $data);
 					if($aRetorno["he100"] != "00:00" && diaSemanaFaixaComum($motorista, $cfgDiaSemana["perc"])){
 						$aRetorno["he50"] = operarHorarios([$aRetorno["he50"], $aRetorno["he100"]], "+");
