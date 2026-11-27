@@ -83,6 +83,7 @@ if (!function_exists('wa_url_http_valida')) {
 if (!function_exists('wa_csrf_token')) {
     function wa_csrf_token(): string {
         if (session_status() !== PHP_SESSION_ACTIVE) {
+            ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
             @session_start();
         }
         if (empty($_SESSION['wa_csrf_token']) || !is_string($_SESSION['wa_csrf_token'])) {
