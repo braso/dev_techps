@@ -167,9 +167,6 @@
         painel.classList.add('open');
         painel.setAttribute('aria-hidden', 'false');
         carregarConversas();
-        // Ao vivo enquanto estiver aberto; o fecharPainel() desliga.
-        if (timerLista) clearInterval(timerLista);
-        timerLista = setInterval(carregarConversas, 5000);
 
         var chat = el('waWidgetChat');
         if (conversaId && chat && chat.style.display !== 'none') {
@@ -186,7 +183,6 @@
         painel.classList.remove('open');
         painel.setAttribute('aria-hidden', 'true');
         if (timer) { clearInterval(timer); timer = null; }
-        if (timerLista) { clearInterval(timerLista); timerLista = null; }
     }
 
     function iniciar() {
@@ -220,19 +216,14 @@
             fecharPainel();
         });
 
-        /* Com o painel fechado o widget NÃO fica consultando.
-
-           Aqui havia um setInterval de 5s rodando em toda tela do sistema:
-           720 consultas por hora, por aba, cada uma abrindo a sessão. Era
-           essa consulta que derrubava quem estava preenchendo o ajuste de
-           ponto. O badge agora carrega uma vez ao abrir a tela e fica ao vivo
-           só enquanto o painel estiver aberto. */
+        // Mantém o badge e a lista de conversas atualizados mesmo com o
+        // painel fechado. É isso que faz o contador aparecer no ícone verde
+        // assim que uma mensagem chega.
         carregarConversas();
+        timerLista = setInterval(carregarConversas, 5000);
 
         document.addEventListener('visibilitychange', function () {
             if (document.hidden) return;
-            // Painel fechado nao consulta nada, nem ao voltar para a aba.
-            if (!aberto) return;
             carregarConversas();
             if (conversaId && aberto) {
                 carregarMensagens();

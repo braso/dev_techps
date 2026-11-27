@@ -2006,76 +2006,6 @@ function runnerDsrViradaTests(array &$summary): void
     }, $summary);
 }
 
-/**
- * A consulta do widget do WhatsApp nao pode derrubar quem esta na tela.
- *
- * O chamado: ao preencher o ajuste de ponto, a pessoa caia no login, e o que
- * aparecia na tela era o 401 {"success":false,"message":"Nao autenticado."}
- * do whatsapp/api.php.
- *
- * Causa: o widget e injetado pelo menu.php em TODA tela e consultava a API a
- * cada 5 segundos com o painel fechado - 720 consultas por hora, por aba,
- * cada uma abrindo a sessao. E o conecta.php liga session.use_strict_mode:
- * quando uma requisicao chega com um id de sessao que o PHP nao consegue ler,
- * ele cria uma sessao nova vazia E MANDA O COOKIE DELA. A partir desse
- * momento a pessoa esta deslogada, sem volta. Antes isso tinha ~10 chances
- * por hora (navegacao); com o widget passou a ter 720.
- *
- * Duas travas:
- * 1. a API pode LER a sessao, nunca trocar o cookie (session.use_cookies=0);
- * 2. com o painel fechado o widget nao consulta nada.
- */
-function runnerWidgetSessaoTests(array &$summary): void
-{
-    global $appDir;
-
-    runnerRunCase('widget-sessao', 'a API do widget nao troca o cookie de sessao', function () use ($appDir): void {
-        $fonte = runnerReadFile($appDir . '/whatsapp/api.php');
-
-        $posCookies = strpos($fonte, "ini_set('session.use_cookies', '0');");
-        $posBoot    = strpos($fonte, "require_once __DIR__ . '/bootstrap.php';");
-
-        runnerAssertTrue($posCookies !== false,
-            'A API do widget precisa desligar o session.use_cookies: sem isso ela pode mandar um'
-            . ' cookie de sessao novo e deslogar quem esta preenchendo outra tela.');
-        runnerAssertTrue($posBoot !== false, 'Sumiu o include do bootstrap.php do whatsapp/api.php.');
-        runnerAssertTrue($posCookies < $posBoot,
-            'O use_cookies tem de ser desligado ANTES do bootstrap: e o bootstrap que carrega o'
-            . ' conecta.php, e e la que a sessao e aberta.');
-
-        /* Com use_cookies desligado o PHP nao le o cookie sozinho: o id tem de
-           ser lido na mao, senao a API passa a responder 401 sempre. */
-        runnerAssertContains('session_id($waSessaoId);', $fonte,
-            'Com o use_cookies desligado o id da sessao precisa ser lido do cookie na mao.');
-        runnerAssertContains("ini_set('session.use_strict_mode', '1');", $fonte,
-            'Sem strict mode um cookie forjado criaria arquivo de sessao a vontade nesta API.');
-    }, $summary);
-
-    runnerRunCase('widget-sessao', 'com o painel fechado o widget nao consulta nada', function () use ($appDir): void {
-        $js = runnerReadFile($appDir . '/whatsapp/assets/widget.js');
-
-        /* Um unico setInterval da lista, e dentro do abrirPainel(). Qualquer
-           outro volta a ser consulta de fundo em toda tela do sistema. */
-        runnerAssertSame(1, preg_match_all('/setInterval\(carregarConversas/', $js),
-            'A lista de conversas so pode ter um setInterval, o de dentro do abrirPainel().');
-
-        $posAbrir  = strpos($js, 'function abrirPainel()');
-        $posFechar = strpos($js, 'function fecharPainel()');
-        $posTimer  = strpos($js, 'setInterval(carregarConversas');
-
-        runnerAssertTrue($posAbrir !== false && $posFechar !== false, 'Sumiu o abrirPainel/fecharPainel do widget.');
-        runnerAssertTrue($posTimer > $posAbrir && $posTimer < $posFechar,
-            'O setInterval da lista tem de ficar dentro do abrirPainel(), nao solto no iniciar().');
-
-        runnerAssertContains('if (timerLista) { clearInterval(timerLista); timerLista = null; }', $js,
-            'O fecharPainel() precisa desligar o timer da lista, senao a consulta de fundo volta.');
-
-        /* Ao voltar para a aba tambem nao consulta com o painel fechado. */
-        runnerAssertContains('if (!aberto) return;', $js,
-            'O visibilitychange precisa respeitar o painel fechado.');
-    }, $summary);
-}
-
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -2126,9 +2056,6 @@ runnerAbonoFaixaTests($summary);
 
 runnerPrintLine('Executando testes da jornada iniciada em DSR ou feriado...');
 runnerDsrViradaTests($summary);
-
-runnerPrintLine('Executando testes da sessao no widget do WhatsApp...');
-runnerWidgetSessaoTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

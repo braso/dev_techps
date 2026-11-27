@@ -26,17 +26,8 @@ if (strpos(strval($_SERVER['REQUEST_URI'] ?? ''), '/whatsapp/') !== false) {
 $waWidgetApi = wa_module_url('api.php');
 $waWidgetIndex = wa_module_url('index.php');
 $waWidgetCsrf = wa_csrf_token();
-
-/* Versão dos assets pelo mtime do arquivo, não à mão.
-
-   Aqui havia ?v=2 fixo. O deploy subia o widget.js novo e o navegador
-   continuava servindo o antigo do cache, porque a URL não mudava: a
-   correção estava no servidor e não valia para ninguém. Com o mtime,
-   cada deploy que mexe no arquivo muda a URL sozinho. */
-$waVersaoJs  = strval(@filemtime(__DIR__ . '/assets/widget.js') ?: 3);
-$waVersaoCss = strval(@filemtime(__DIR__ . '/assets/widget.css') ?: 3);
 ?>
-<link rel="stylesheet" href="<?= wa_e($CONTEX['path']) ?>/whatsapp/assets/widget.css?v=<?= wa_e($waVersaoCss) ?>">
+<link rel="stylesheet" href="<?= wa_e($CONTEX['path']) ?>/whatsapp/assets/widget.css?v=2">
 <div id="waWidget" class="wa-widget">
     <button type="button" class="wa-widget-btn" id="waWidgetBtn" title="Abrir CRM - TECHPS" aria-label="Abrir CRM - TECHPS">
         <i class="fa fa-whatsapp"></i>
@@ -92,4 +83,4 @@ window.WA_WIDGET = {
     csrf: <?= wa_json_script($waWidgetCsrf) ?>
 };
 </script>
-<script src="<?= wa_e($CONTEX['path']) ?>/whatsapp/assets/widget.js?v=<?= wa_e($waVersaoJs) ?>"></script>
+<script src="<?= wa_e($CONTEX['path']) ?>/whatsapp/assets/widget.js?v=2"></script>

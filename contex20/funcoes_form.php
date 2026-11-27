@@ -164,21 +164,6 @@
         if (strpos($actionUrl, "http") !== 0 && strpos($actionUrl, "/") !== 0) {
             $actionUrl = "/" . $actionUrl;
         }
-        /* DIAGNÓSTICO TEMPORÁRIO — TIRAR DEPOIS.
-
-           O voltar() manda a pessoa para o HTTP_REFERER que viajou nos campos
-           ocultos. Se esse valor apontar para o index.php, a pessoa cai na tela
-           de login SEM ter perdido a sessão — e nenhum ajuste de sessão resolve
-           isso. Esta linha diz se é esse o caso. */
-        if (strpos($actionUrl, 'index.php') !== false) {
-            error_log(sprintf(
-                '[TECHPS-VOLTAR-INDEX] destino=%s origem=%s acao=%s',
-                $actionUrl,
-                strval($_SERVER['REQUEST_URI'] ?? '-'),
-                strval($returnValues['acao'] ?? '-')
-            ));
-        }
-
         $formVoltar = "<form action='" . $actionUrl . "' name='form_voltar' method='post'>";
         foreach($returnValues as $key => $value){
             if(is_array($value)){
