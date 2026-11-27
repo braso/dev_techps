@@ -4,6 +4,34 @@
  */
 
 define('WA_API_REQUEST', true);
+
+/* Esta API é consultada pelo widget enquanto a pessoa está trabalhando em
+   outra tela. Ela pode LER a sessão, nunca trocá-la.
+
+   Com session.use_cookies desligado o PHP não manda Set-Cookie nenhum nesta
+   requisição: o cookie de quem está do outro lado fica intacto, aconteça o
+   que acontecer aqui. Sem isso bastava uma consulta encontrar a sessão
+   ilegível para o PHP, em use_strict_mode, criar uma sessão nova vazia e
+   mandar o cookie dela — e quem estava preenchendo o ajuste de ponto caía
+   no login no clique seguinte.
+
+   O id vem do cookie na mão porque com use_cookies desligado o PHP não o
+   lê sozinho. Se o id não existir mais, o strict mode recusa, a sessão sai
+   vazia e esta API responde 401 — que é o certo: a tela da pessoa continua
+   com o cookie dela. */
+if (session_status() === PHP_SESSION_NONE) {
+    ini_set('session.use_cookies', '0');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.gc_maxlifetime', strval(12 * 60 * 60));
+
+    $waSessaoId = strval($_COOKIE[session_name()] ?? '');
+    if ($waSessaoId !== '' && preg_match('/^[A-Za-z0-9,\-]{16,128}$/', $waSessaoId)) {
+        session_id($waSessaoId);
+        session_start();
+    }
+}
+
 require_once __DIR__ . '/bootstrap.php';
 
 if (!function_exists('wa_api_permissao')) {
