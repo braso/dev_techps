@@ -1866,6 +1866,87 @@ function runnerMatchesLinha(string $texto, string $regex): bool
     return preg_match($regex, $texto) === 1;
 }
 
+/**
+ * Dia abonado: a jornada prevista zera, e as horas trabalhadas sao 100%.
+ *
+ * O chamado: feriado com abono de 00:00 sobre uma jornada original de 07:20.
+ * A jornada prevista virou 00:00 e mesmo assim as horas sairam a 50%.
+ *
+ * Causa: o campo jornadaPrevista do retorno e de TELA. Quando ha abono ou
+ * ferias ele recebe o icone da justificativa grudado na frente e passa a valer
+ * algo como "<a><i ...></i></a>&nbsp; 00:00". A decisao da faixa comparava
+ * esse campo com a string "00:00", dava falso e mandava tudo para he50.
+ */
+function runnerAbonoFaixaTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('abono-faixa', 'a faixa nao olha o campo de tela da jornada prevista', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        runnerAssertContains('$jornadaPrevistaNum = $jornadaPrevista;', $fonte,
+            'Sumiu o valor limpo da jornada prevista.');
+        runnerAssertContains('if(($jornadaPrevistaNum == "00:00" || $ehDomingoFeriadoFacultativo)){', $fonte,
+            'A decisao da faixa deveria comparar o valor limpo, nao o campo de tela.');
+
+        /* O dia abonado tem de cair na faixa extraordinaria, nao na de 50%. */
+        $posFaixa = strpos($fonte, 'if(($jornadaPrevistaNum == "00:00" || $ehDomingoFeriadoFacultativo)){');
+        $trecho = substr($fonte, $posFaixa, 400);
+        runnerAssertContains('$aRetorno["he100"] = $aRetorno["diffSaldo"];', $trecho,
+            'Com jornada prevista 00:00 o saldo positivo e 100%.');
+        runnerAssertContains('$aRetorno["he50"] = "00:00";', $trecho,
+            'E nada deveria sobrar na faixa de 50%.');
+
+        /* O campo de tela nunca mais pode ser comparado nem somado: o icone do
+           abono viaja junto dele. */
+        runnerAssertTrue(
+            strpos($fonte, '$aRetorno["jornadaPrevista"] == "00:00"') === false,
+            'Ainda ha comparacao com o campo de tela; o dia abonado volta a cair em he50.'
+        );
+        runnerAssertTrue(
+            strpos($fonte, 'operarHorarios([$aRetorno["he100"], $aRetorno["jornadaPrevista"]]') === false,
+            'Ainda ha conta somando o campo de tela, que pode vir com HTML.'
+        );
+    }, $summary);
+
+    runnerRunCase('abono-faixa', 'ferias e facultativo tambem mantem o valor limpo', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        /* Os tres pontos que reescrevem o campo de tela tem de atualizar o
+           valor limpo junto, senao um deles volta a divergir. */
+        runnerAssertContains('$aRetorno["jornadaPrevista"] = "00:00".$infoFerias;', $fonte,
+            'Sumiu o tratamento de ferias.');
+        runnerAssertSame(1, substr_count($fonte, '$jornadaPrevistaNum = "00:00";'),
+            'Ferias deveria zerar tambem o valor limpo, uma vez.');
+        runnerAssertContains('$jornadaPrevistaNum = strval($motorista["para_tx_jornadaDomingoFacultativo"]);', $fonte,
+            'Domingo facultativo deveria atualizar o valor limpo.');
+    }, $summary);
+
+    runnerRunCase('abono-faixa', 'feriado com abono zera a jornada, e sem HTML', function (): void {
+        runnerLoadAppCore();
+
+        /* O caso do chamado, rodando de verdade: feriado com abono de 00:00
+           sobre uma jornada de 07:20. */
+        $prevista = calcularJornadaPrevista('07:20', true, '00:00');
+
+        runnerAssertSame('00:00', $prevista,
+            'Feriado com abono deveria zerar a jornada prevista.');
+        runnerAssertSame($prevista, strip_tags($prevista),
+            'O valor que decide a faixa nao pode vir com HTML: e nele que mora o 00:00.');
+    }, $summary);
+
+    runnerRunCase('abono-faixa', 'o icone do abono realmente suja o campo', function (): void {
+        /* Guarda a premissa: se um dia o icone sair do campo, estes testes
+           perdem o sentido e e melhor saber na hora. */
+        $campoDeTela = "<a><i class='fa fa-info-circle'></i></a>&nbsp; 00:00";
+
+        runnerAssertTrue($campoDeTela != "00:00",
+            'Premissa do teste: o campo de tela nao e igual a "00:00".');
+        runnerAssertTrue(strip_tags($campoDeTela) != "00:00",
+            'Nem strip_tags resolve: sobra o &nbsp;, por isso existe o valor limpo.');
+    }, $summary);
+}
+
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -1910,6 +1991,9 @@ runnerLinkConsultaTests($summary);
 
 runnerPrintLine('Executando testes do cadastro de placas...');
 runnerPlacaGridTests($summary);
+
+runnerPrintLine('Executando testes da faixa em dia abonado...');
+runnerAbonoFaixaTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

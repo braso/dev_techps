@@ -1047,8 +1047,19 @@
 
 			$jornadaPrevista = calcularJornadaPrevista($jornadaPrevistaOriginal, (!empty($stringFeriado) && !$ignorarFeriadoEscala), ($abonos["abon_tx_abono"]?? null));
 			$aRetorno["jornadaPrevista"] = $jornadaPrevista;
+
+			/* O valor limpo, sem HTML, para quem precisa COMPARAR ou CONTAR.
+			   O $aRetorno["jornadaPrevista"] e de tela: logo abaixo ele ganha o
+			   icone de ferias ou o de abono grudado na frente, e vira algo como
+			   "<a><i ...></i></a>&nbsp; 00:00". Quem comparava esse campo com
+			   "00:00" dava falso justamente no dia abonado - o dia de feriado ou
+			   folga em que a pessoa trabalhou - e as horas iam para a faixa de
+			   50% em vez da extraordinaria. */
+			$jornadaPrevistaNum = $jornadaPrevista;
+
 			if(!empty($ferias)){
 				$aRetorno["jornadaPrevista"] = "00:00".$infoFerias;
+				$jornadaPrevistaNum = "00:00";
 			}
 			if(!empty($abonos)){
 				$warning = 
@@ -1097,6 +1108,7 @@
 
 		if($ehDomingoFeriadoFacultativo){
 			$aRetorno["jornadaPrevista"] = "{$motorista["para_tx_jornadaDomingoFacultativo"]} <a><i style='color:green;' title='Facultativo' class='color_green fa fa-info-circle'></i></a>";
+			$jornadaPrevistaNum = strval($motorista["para_tx_jornadaDomingoFacultativo"]);
 		}
 
 
@@ -1421,7 +1433,7 @@
 
 		//HORAS EXTRAS{
 			if($aRetorno["diffSaldo"][0] != "-"){ 	//Se o saldo for positivo
-				if(($aRetorno["jornadaPrevista"] == "00:00" || $ehDomingoFeriadoFacultativo)){
+				if(($jornadaPrevistaNum == "00:00" || $ehDomingoFeriadoFacultativo)){
 					$aRetorno["he100"] = $aRetorno["diffSaldo"];
 					$aRetorno["he50"] = "00:00";
 
@@ -1500,11 +1512,11 @@
 					}
 					if($ehDomingoFeriadoFacultativo){
 						$aRetorno["diffSaldo"] = "00:00";
-						$he100 = operarHorarios([$aRetorno["he100"], $aRetorno["jornadaPrevista"]], "-");
+						$he100 = operarHorarios([$aRetorno["he100"], $jornadaPrevistaNum], "-");
 						if($he100[0] == "-" || $he100 == "00:00"){
 							$aRetorno["he100"] = "00:00";
 						}else{
-							$aRetorno["he100"] = operarHorarios([$aRetorno["he100"], $aRetorno["jornadaPrevista"]], "-");
+							$aRetorno["he100"] = operarHorarios([$aRetorno["he100"], $jornadaPrevistaNum], "-");
 							$aRetorno["diffSaldo"] = $aRetorno["he100"];
 						}
 					}
@@ -1579,7 +1591,7 @@
 		//FIM JORNADA MÍNIMA
 
 		//ALERTAS{
-			if(empty($registros["inicioJornada"][0]) && $aRetorno["jornadaPrevista"] != "00:00"){
+			if(empty($registros["inicioJornada"][0]) && $jornadaPrevistaNum != "00:00"){
 				$aRetorno["inicioJornada"][] 	= "<a><i style='color:red;' title='Batida início de jornada não registrada!' class='color_red fa fa-warning'></i></a>";
 			}
 			if($fezJorMinima || count($registros["inicioJornada"]) > 0){
