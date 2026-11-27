@@ -10,8 +10,7 @@
 	<meta charset="UTF-8" />
 	<?php
 		if(!isset($_SESSION)) {
-			ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
-			session_start();
+			require_once __DIR__ . '/../sessao.php';
 		}
 		$empresaTitulo = trim(strval($_SESSION["empr_tx_nome"] ?? ""));
 		if($empresaTitulo === "" && isset($GLOBALS["conn"]) && ($GLOBALS["conn"] instanceof mysqli)){

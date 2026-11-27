@@ -49,8 +49,7 @@ if ($extraDias < 1 || $extraDias > 30) {
 }
 
 if (session_status() === PHP_SESSION_NONE) {
-    ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
-    session_start();
+    require_once __DIR__ . '/../../contex20/sessao.php';
 }
 $expectedToken = $_SESSION['renovar_token'] ?? '';
 if ($expectedToken === '' || !hash_equals($expectedToken, $renovarToken)) {

@@ -62,8 +62,7 @@ if (!function_exists('ia_tenant')) {
 if (!function_exists('ia_csrf_token')) {
     function ia_csrf_token(): string {
         if (session_status() !== PHP_SESSION_ACTIVE) {
-            ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
-            @session_start();
+            require_once __DIR__ . '/../../../contex20/sessao.php';
         }
         if (empty($_SESSION['ia_csrf_token']) || !is_string($_SESSION['ia_csrf_token'])) {
             $_SESSION['ia_csrf_token'] = bin2hex(random_bytes(32));

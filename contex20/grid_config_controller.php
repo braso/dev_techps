@@ -1,22 +1,12 @@
 <?php
 $interno = true;
 
-/* Garante a sessão ativa (pode vir de um AJAX sem passar pelo conecta.php ainda).
-
-   O session.gc_maxlifetime TEM de ser declarado aqui, antes do session_start().
-   A coleta de lixo das sessões do PHP é sorteada dentro do session_start()
-   (gc_probability/gc_divisor) e apaga arquivo por mtime usando o
-   gc_maxlifetime de QUEM SORTEIA a coleta — não o de quem gravou o arquivo.
-   Este controller abre a sessão antes do include do conecta.php (mais abaixo),
-   então sem esta linha ele rodava com o php.ini (1440s) e, ao sortear, apagava
-   a sessão de quem estava com uma tela aberta há mais de 24 minutos: a pessoa
-   clicava em Gravar no ajuste de ponto e caía no login. Como o grid dinâmico
-   chama este endpoint em toda tela com grid, o sorteio acontecia o tempo
-   todo. */
-if (empty(session_id())) {
-    ini_set('session.gc_maxlifetime', 12*60*60); //Mesmo tempo de vida do conecta.php
-    session_start();
-}
+/* Abre a sessão. Este endpoint é chamado pelo grid dinâmico em toda tela com
+   grid e abre a sessão antes do include do conecta.php (mais abaixo), então
+   ele não pode abrir de outro jeito: tem de ser o mesmo tempo de vida e o
+   mesmo diretório de todo o resto, ou ele varre - ou não acha - a sessão de
+   quem está com uma tela aberta. O porquê está escrito no sessao.php. */
+require_once __DIR__ . '/sessao.php';
 
 // Descobre o diretório do cliente (tenant) com base na sessão, no referer ou no path atual
 $baseDir = dirname(__DIR__); // .../gestaodeponto
