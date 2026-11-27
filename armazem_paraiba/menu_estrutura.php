@@ -295,11 +295,22 @@
 					$showSection = (!empty($itens) || $parentAllowed);
 				}
 				if($showSection){
+					// Mantém o título original das demais seções e personaliza apenas Ponto e CRM - TECHPS.
+					$tituloSecao = ($secKey === "ponto") ? $rotuloSecaoPonto : (($secKey === "whatsapp") ? "CRM - TECHPS" : ucfirst($title));
+
+					/* CANÁRIO DE DEPLOY — TEMPORÁRIO, TIRAR DEPOIS.
+					   Responde a uma pergunta só: o deploy está subindo? Se o menu mostrar
+					   "Cadastros TESTE", o código novo chegou na máquina. Se continuar
+					   "Cadastros", o deploy não rodou — e aí nenhuma correção nossa está
+					   em uso, por mais que esteja no GitHub. */
+					if($secKey === "cadastros"){
+						$tituloSecao .= " TESTE";
+					}
+
 					$secoes[$title] = [
 						"tipo"         => "secao",
 						"chave"        => $title,
-						// Mantém o título original das demais seções e personaliza apenas Ponto e CRM - TECHPS.
-						"titulo"       => ($secKey === "ponto") ? $rotuloSecaoPonto : (($secKey === "whatsapp") ? "CRM - TECHPS" : ucfirst($title)),
+						"titulo"       => $tituloSecao,
 						"paths"        => array_keys($secao),
 						"itens"        => $itens,
 						"duas_colunas" => count($itens) > 10,
