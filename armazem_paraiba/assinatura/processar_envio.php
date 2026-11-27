@@ -376,7 +376,6 @@ if(
    identifica o envio; se o mesmo envio chegar de novo dentro da janela, o
    segundo é descartado com um aviso em vez de criar outra solicitação. */
 if(session_status() === PHP_SESSION_NONE){
-    ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
     session_start();
 }
 $assinaturaChaveEnvio = md5(json_encode([
@@ -548,7 +547,6 @@ if($modo_envio === "funcionarios"){
 
 if($modo_envio === "separar_paginas"){
     if(session_status() === PHP_SESSION_NONE){
-        ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
         session_start();
     }
     $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
@@ -850,7 +848,6 @@ if($modo_envio === "avulso" && $avulsoDestino === "todos"){
     }
 
     if(session_status() === PHP_SESSION_NONE){
-        ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
         session_start();
     }
     $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
@@ -1149,7 +1146,6 @@ if($modo_envio === "avulso" && $avulsoDestino === "todos"){
 
 if($modo_envio === "avulso" && $documentoAssinar === "nao"){
     if(session_status() === PHP_SESSION_NONE){
-        ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
         session_start();
     }
     $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);
@@ -1350,7 +1346,6 @@ if(move_uploaded_file($fileTmpPath, $dest_path)) {
 
     if($modo_envio === "avulso" && $salvarPastaFuncionario === "sim"){
         if(session_status() === PHP_SESSION_NONE){
-            ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
             session_start();
         }
         $usuarioCadastro = intval($_SESSION["user_nb_id"] ?? 0);

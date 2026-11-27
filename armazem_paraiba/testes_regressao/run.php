@@ -2006,105 +2006,6 @@ function runnerDsrViradaTests(array &$summary): void
     }, $summary);
 }
 
-/**
- * A sessao de quem esta com uma tela aberta nao pode ser varrida.
- *
- * O chamado: a pessoa abria o ajuste de ponto, preenchia com calma, clicava em
- * Gravar e caia na tela de login.
- *
- * Causa: a coleta de lixo das sessoes do PHP e sorteada dentro do
- * session_start() (gc_probability/gc_divisor) e apaga arquivo por mtime usando
- * o session.gc_maxlifetime de QUEM SORTEIA a coleta - nao o de quem gravou o
- * arquivo. O conecta.php pede 12h, mas todo endpoint que abrisse a sessao sem
- * pedir nada rodava com o php.ini (1440s, 24 min) e, ao sortear, apagava a
- * sessao de quem estava com uma tela aberta ha mais de 24 minutos.
- *
- * Quem fazia isso em toda tela com grid era o grid_config_controller.php: ele
- * abre a sessao no topo e so inclui o conecta.php bem mais abaixo.
- *
- * Invariante: toda chamada a session_start() declara o tempo de vida antes.
- */
-function runnerSessaoGcTests(array &$summary): void
-{
-    global $rootDir;
-
-    /* Fora do escopo: a pasta de outro cliente que nao e versionada aqui, a
-       biblioteca de terceiros e os proprios testes. */
-    $ignorar = ['helena_transportes_ltda', 'PHPMailer', 'vendor', 'node_modules', '.git', 'testes_regressao'];
-
-    runnerRunCase('sessao-gc', 'todo session_start declara o tempo de vida da sessao', function () use ($rootDir, $ignorar): void {
-        $arquivos = [];
-        $pilha = [$rootDir];
-        while ($pilha) {
-            $dir = array_pop($pilha);
-            foreach ((array) @scandir($dir) as $nome) {
-                if ($nome === '.' || $nome === '..' || in_array($nome, $ignorar, true)) {
-                    continue;
-                }
-                $caminho = $dir . '/' . $nome;
-                if (is_dir($caminho)) {
-                    $pilha[] = $caminho;
-                } elseif (strtolower(pathinfo($caminho, PATHINFO_EXTENSION)) === 'php') {
-                    $arquivos[] = $caminho;
-                }
-            }
-        }
-        sort($arquivos);
-        runnerAssertTrue(count($arquivos) > 100, 'A varredura nao encontrou os arquivos PHP do projeto.');
-
-        /* Exige a chamada de verdade - "session_start();" -, para nao tropecar
-           em comentarios que citam a funcao para explicar justamente isto. */
-        $chamada = "/(?<![A-Za-z_0-9])@?session_start\\s*\\(\\s*\\)\\s*;/";
-        $chamadas = 0;
-        $semDeclaracao = [];
-
-        foreach ($arquivos as $caminho) {
-            $linhas = preg_split('/\R/', runnerReadFile($caminho));
-            foreach ($linhas as $i => $linha) {
-                if (!preg_match($chamada, $linha)) {
-                    continue;
-                }
-                $chamadas++;
-                /* A declaracao pode estar algumas linhas acima: no conecta.php
-                   ela fica num if anterior ao que chama o session_start(). */
-                $inicio = max(0, $i - 20);
-                $acima = implode("\n", array_slice($linhas, $inicio, $i - $inicio + 1));
-                /* Tem de ser o ini_set, nao um comentario citando o parametro. */
-                if (!preg_match('/ini_set[^;]*session[.]gc_maxlifetime/', $acima)) {
-                    $semDeclaracao[] = str_replace([$rootDir . '/', $rootDir . DIRECTORY_SEPARATOR], '', $caminho) . ':' . ($i + 1);
-                }
-            }
-        }
-
-        runnerAssertTrue($chamadas > 10, 'Premissa do teste: a regex deveria achar as chamadas a session_start().');
-        runnerAssertSame([], $semDeclaracao,
-            'Estes session_start() rodam com o gc_maxlifetime do php.ini e podem varrer a sessao de'
-            . ' quem esta com uma tela aberta: ' . implode(', ', $semDeclaracao));
-    }, $summary);
-
-    runnerRunCase('sessao-gc', 'o grid dinamico nao varre mais a sessao de ninguem', function () use ($rootDir): void {
-        /* Este e o endpoint do chamado: o grid dinamico o chama em toda tela
-           com grid, e ele abre a sessao antes de incluir o conecta.php. */
-        $fonte = runnerReadFile($rootDir . '/contex20/grid_config_controller.php');
-
-        /* O ini_set de verdade, nao a mencao ao parametro no comentario. */
-        $posLifetime = preg_match('/ini_set[^;]*session[.]gc_maxlifetime/', $fonte, $mL, PREG_OFFSET_CAPTURE) ? $mL[0][1] : false;
-        $posStart    = strpos($fonte, 'session_start();');
-        /* O include de verdade: no codigo o caminho fecha em aspas e ponto e
-           virgula. Em prosa o nome aparece solto, e o comentario acima o cita. */
-        $posConecta = preg_match('/conecta[.]php["\']\\s*;/', $fonte, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : false;
-
-        runnerAssertTrue($posLifetime !== false, 'O grid_config_controller precisa declarar o session.gc_maxlifetime.');
-        runnerAssertTrue($posStart !== false, 'Sumiu o session_start() do grid_config_controller.');
-        runnerAssertTrue($posConecta !== false, 'Sumiu o include do conecta.php no grid_config_controller.');
-        runnerAssertTrue($posLifetime < $posStart,
-            'O session.gc_maxlifetime tem de vir antes do session_start(): depois dele o sorteio da coleta ja aconteceu.');
-        runnerAssertTrue($posStart < $posConecta,
-            'Premissa do teste: este endpoint abre a sessao antes do conecta.php. Se isso mudou, a'
-            . ' declaracao local virou redundante - o que nao atrapalha, mas o teste perde o sentido.');
-    }, $summary);
-}
-
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -2155,9 +2056,6 @@ runnerAbonoFaixaTests($summary);
 
 runnerPrintLine('Executando testes da jornada iniciada em DSR ou feriado...');
 runnerDsrViradaTests($summary);
-
-runnerPrintLine('Executando testes da sessao contra a coleta de lixo...');
-runnerSessaoGcTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

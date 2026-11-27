@@ -125,7 +125,6 @@ if ($checkModo && mysqli_num_rows($checkModo) == 0) {
    recusa a requisição sem ele; é o que impede um site de fora de
    renovar prazos em nome de quem está logado aqui. */
 if (session_status() === PHP_SESSION_NONE) {
-    ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
     session_start();
 }
 if (empty($_SESSION["renovar_token"])) {

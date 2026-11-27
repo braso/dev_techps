@@ -1,5 +1,4 @@
 <?php
-	ini_set('session.gc_maxlifetime', 12*60*60); //Antes do session_start: a coleta usa o valor de quem a sorteia
 	session_start();
 	$origemTotem = !empty($_SESSION["origem_totem"]);
 	$_SESSION = [];
