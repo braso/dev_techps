@@ -49,6 +49,30 @@
 				echo json_encode(['success' => false, 'message' => 'Não autenticado.'], JSON_UNESCAPED_UNICODE);
 				exit;
 			}
+			/* DIAGNÓSTICO TEMPORÁRIO — TIRAR DEPOIS.
+
+			   Registra POR QUE esta requisição foi mandada para o login. Vai para
+			   o log de erros do PHP (no cPanel, Errors): não cria arquivo, não
+			   muda comportamento, não grava dado de ninguém — só os NOMES das
+			   chaves da sessão e um pedaço do id, para dar para cruzar.
+
+			   É isto que distingue as três causas possíveis, que pedem correções
+			   diferentes: cookie não chegou; a sessão existe mas está vazia; ou o
+			   domain é de OUTRO cliente (os 16 dividem o mesmo cookie). */
+			$diagDir = session_save_path() !== '' ? session_save_path() : sys_get_temp_dir();
+			error_log(sprintf(
+				'[TECHPS-LOGIN] uri=%s metodo=%s cookie=%s sid=%s arquivo=%s domain=%s contex=%s chaves=[%s] referer=%s',
+				strval($_SERVER['REQUEST_URI'] ?? '-'),
+				strval($_SERVER['REQUEST_METHOD'] ?? '-'),
+				isset($_COOKIE[session_name()]) ? 'sim' : 'nao',
+				substr(strval(session_id()), 0, 8),
+				is_file($diagDir . '/sess_' . session_id()) ? 'existe' : 'sumiu',
+				$_SESSION['domain'] ?? '(vazio)',
+				strval($CONTEX['path']),
+				implode(',', array_keys((array) $_SESSION)),
+				strval($_SERVER['HTTP_REFERER'] ?? '-')
+			));
+
 			$sourcePage = htmlspecialchars(strval($_SERVER["REQUEST_URI"] ?? ''), ENT_QUOTES, 'UTF-8');
 			$logoutUrl = htmlspecialchars(strval($_ENV["URL_BASE"] ?? '') . $CONTEX['path'] . "/logout.php", ENT_QUOTES, 'UTF-8');
 			echo 
