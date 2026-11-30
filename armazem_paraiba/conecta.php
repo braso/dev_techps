@@ -447,8 +447,32 @@
     bancoGarantirColuna($conn, "parametro", "para_tx_almocoFim", "TIME NULL DEFAULT '14:00:00'");
 
     // Migração da tabela parametro: habilita abrir nova jornada mesmo com a jornada do dia
-    // anterior em aberto (padrão: sim). O bloqueio do MESMO DIA continua valendo sempre.
-    bancoGarantirColuna($conn, "parametro", "para_tx_permitirNovaJornadaDiaAnterior", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
+    // anterior em aberto (padrão: nao). O bloqueio do MESMO DIA continua valendo sempre.
+    bancoGarantirColuna($conn, "parametro", "para_tx_permitirNovaJornadaDiaAnterior", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
+
+    // Migração da tabela parametro: o padrão de "permitir nova jornada" passou de "sim"
+    // para "nao". O cadastro sempre envia o valor escolhido; isto ajusta apenas o DEFAULT
+    // das bases que receberam a coluna com o padrão antigo.
+    if (bancoTabelaExiste($conn, "parametro")) {
+        $__paramNovaJornadaDefault = @mysqli_query($conn, "SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'parametro'
+              AND COLUMN_NAME = 'para_tx_permitirNovaJornadaDiaAnterior'");
+        $__paramNovaJornadaDefaultRow = ($__paramNovaJornadaDefault instanceof mysqli_result) ? mysqli_fetch_assoc($__paramNovaJornadaDefault) : null;
+        $__paramNovaJornadaDefaultAtual = strtolower(trim(strval($__paramNovaJornadaDefaultRow["COLUMN_DEFAULT"] ?? ""), "'\""));
+        if ($__paramNovaJornadaDefaultAtual === "sim") {
+            @mysqli_query($conn, "ALTER TABLE parametro MODIFY COLUMN para_tx_permitirNovaJornadaDiaAnterior ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
+        }
+    }
+
+    // Migração da tabela parametro: flag para manter a espera acima de 2h como espera,
+    // sem converter em repouso, quando o ADI 5322 estiver habilitado. Padrão: nao (regra normal).
+    bancoGarantirColuna($conn, "parametro", "para_tx_naoConverterEsperaEmRepouso", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
+
+    // Migração da tabela parametro: lembrete visual de jornada próxima do limite.
+    // Não altera nenhuma regra de cálculo/não conformidade; apenas exibe um sino no espelho.
+    bancoGarantirColuna($conn, "parametro", "para_tx_lembreteJornada", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
+    bancoGarantirColuna($conn, "parametro", "para_tx_lembreteJornadaTempo", "VARCHAR(5) NULL DEFAULT NULL");
 
     // Migração da tabela parametro: flag "Almoço pré assinalado". Com ela ligada, o
     // funcionário registra apenas Entrada e Fim Jornada e o almoço entra automático.

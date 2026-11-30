@@ -1177,7 +1177,14 @@
 		//}
 		
 		//REPOUSO POR ESPERA{
-			if(in_array($motorista["enti_tx_ocupacao"], ["Ajudante", "Motorista"])){
+			/* Com o parâmetro "Não converter espera acima de 2h em repouso" marcado e o
+			   ADI 5322 habilitado, a espera continua como espera no espelho — inclusive
+			   a que passar de 2h, mesmo com o Acordo Sindical ativo. Desmarcado (padrão),
+			   vale a regra normal. */
+			$manterEsperaComoEspera = (($motorista["para_tx_adi5322"] ?? "nao") === "sim"
+				&& ($motorista["para_tx_naoConverterEsperaEmRepouso"] ?? "nao") === "sim");
+
+			if(in_array($motorista["enti_tx_ocupacao"], ["Ajudante", "Motorista"]) && !$manterEsperaComoEspera){
 				$repousosPorEspera = [
 					"pares" => [],
 					"totalIntervalo" => new DateTime("{$data} 00:00:00"),
@@ -1290,6 +1297,28 @@
 
 			$limiteJorEfetiva = ((isset($motorista["para_tx_acordo"]) && $motorista["para_tx_acordo"] == "sim")? "12:00": "10:00");
 			$aRetorno["diffJornadaEfetiva"] = verificaLimiteTempo($jornadaEfetiva, $limiteJorEfetiva);
+
+			//LEMBRETE DE JORNADA (apenas sinal visual; não é não conformidade){
+				/* Quando a flag está ligada, mostra um sino no espelho ao atingir o tempo
+				   escolhido, desde que ainda não tenha estourado o limite máximo. As opções
+				   válidas dependem do Acordo Sindical e são validadas aqui também, para o
+				   caso de o parâmetro ter sido alterado fora da tela. */
+				$lembreteJornadaAtivo = (($motorista["para_tx_lembreteJornada"] ?? "nao") === "sim");
+				$lembreteJornadaTempo = strval($motorista["para_tx_lembreteJornadaTempo"] ?? "");
+				$opcoesLembreteJornada = ((($motorista["para_tx_acordo"] ?? "") === "sim")
+					? ["10:00", "10:30", "11:00", "11:30"]
+					: ["09:00", "09:30"]);
+
+				if($lembreteJornadaAtivo && in_array($lembreteJornadaTempo, $opcoesLembreteJornada, true)){
+					$atingiuLembrete = (operarHorarios([$jornadaEfetiva, $lembreteJornadaTempo], "-")[0] != "-");
+					$excedeuLimite = (strpos($aRetorno["diffJornadaEfetiva"], "fa-warning") !== false);
+					if($atingiuLembrete && !$excedeuLimite){
+						$aRetorno["diffJornadaEfetiva"] =
+							"<a><i style='color:#2563eb;' title='Lembrete: jornada efetiva de {$jornadaEfetiva} atingiu {$lembreteJornadaTempo}, próxima do limite de {$limiteJorEfetiva}.' class='fa fa-bell-o'></i></a>&nbsp;"
+							.$aRetorno["diffJornadaEfetiva"];
+					}
+				}
+			//}
 		//}
 
 		//CÁLCULO DE INTERSTÍCIO{

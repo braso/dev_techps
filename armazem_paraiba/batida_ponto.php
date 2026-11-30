@@ -22,7 +22,7 @@ function cadastraPonto(){
 						AND enti_nb_id = {$_SESSION["user_nb_entidade"]}
 					LIMIT 1;"
 			));
-			$bloquearJornadaAnterior = (($motorista["para_tx_permitirNovaJornadaDiaAnterior"] ?? "sim") === "nao");
+			$bloquearJornadaAnterior = (($motorista["para_tx_permitirNovaJornadaDiaAnterior"] ?? "nao") === "nao");
 			$dataPonto = new DateTime("{$hoje} ".date("H:i:00"));
 			$novoPonto = conferirErroPonto($motorista["enti_tx_matricula"], $dataPonto, intval($_POST["idMacro"]), (!empty($_POST["motivo"])? $_POST["motivo"]: 0), (!empty($_POST["justificativa"])? $_POST["justificativa"]: ""), $bloquearJornadaAnterior);
 		} catch (\Exception $e) {
@@ -293,7 +293,7 @@ function index() {
 		// Jornada aberta: no mesmo dia o botão de nova jornada não aparece (precisa estar
 		// fechada); de dia anterior, aparece quando o parâmetro da jornada permitir (a
 		// anterior fica em aberto para o gestor).
-		$bloquearJornadaAnterior = (($motorista["para_tx_permitirNovaJornadaDiaAnterior"] ?? "sim") === "nao");
+		$bloquearJornadaAnterior = (($motorista["para_tx_permitirNovaJornadaDiaAnterior"] ?? "nao") === "nao");
 		$jornadaAbertaDesde = jornadaAbertaDesdePontos($pontosCompleto);
 		$permitirBotaoNovaJornada = !empty($jornadaAbertaDesde) && substr($jornadaAbertaDesde, 0, 10) < $hoje && !$bloquearJornadaAnterior;
 

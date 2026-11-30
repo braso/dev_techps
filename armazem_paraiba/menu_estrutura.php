@@ -101,6 +101,7 @@
 				],
 				"painel" => [
 					"/dashboard.php"				=> "Torre de Comando",
+					"/escala_inteligente/index.php"	=> "Escala Inteligente",
 					"/paineis/ajustes.php"			=> "Ajustes",
 					"/paineis/disponibilidade.php"	=> "Disponibilidade",
 					"/paineis/endosso.php"			=> "Endosso",

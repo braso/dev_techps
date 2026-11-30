@@ -467,7 +467,7 @@
 					));
 					$almocoInicio = $parametroJornada["para_tx_almocoInicio"] ?? null;
 					$almocoFim = $parametroJornada["para_tx_almocoFim"] ?? null;
-					$bloquearJornadaAnterior = (($parametroJornada["para_tx_permitirNovaJornadaDiaAnterior"] ?? "sim") === "nao");
+					$bloquearJornadaAnterior = (($parametroJornada["para_tx_permitirNovaJornadaDiaAnterior"] ?? "nao") === "nao");
 					$almocoPreAssinalado = (($parametroJornada["para_tx_almocoPreAssinalado"] ?? "nao") === "sim");
 					$almocoPreJornada6h = (($parametroJornada["para_tx_almocoPreJornada6h"] ?? "sim") === "sim");
 				}

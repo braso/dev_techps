@@ -1196,6 +1196,8 @@ Campo “Dia 1”*: este campo é o local onde deve ser escolhido o dia inicial 
 
 De acordo com a quantidade de periodicidade é aberto caixas de texto para inserir os horários de início e fim da jornada, também inserir o tempo de intervalo para refeição;
 
+Lembrete de jornada próxima do limite: campo de marcar, desmarcado por padrão. Ao marcar, abre um seletor de tempo (janelas de 30 minutos) para exibir um sino no espelho de ponto quando a jornada efetiva atingir o tempo escolhido, sem gerar não conformidade. Opções: 10:00 a 11:30 quando o Acordo Sindical = Sim (limite de 12:00) e 09:00 a 09:30 quando Acordo = Não (limite de 10:00).
+
 Hora Extra:
 
 Hora Extra Semanal (%) *: limite de 3 caracteres, numérico – os valores inseridos neste campo são mostrados nos relatórios: Espelho de ponto, Não conformidades, Endossos e suas impressões;
@@ -1230,6 +1232,8 @@ Categoria: campo texto;
 
 Sindicato: campo texto.
 
+Permitir abrir nova jornada com a do dia anterior em aberto?: campo de seleção (sim ou não), com ‘Não’ como padrão. Quando ‘Sim’, permite iniciar uma nova jornada mesmo com a do dia anterior em aberto (a anterior fica para ajuste do gestor). Quando ‘Não’, é preciso fechar a jornada anterior. No mesmo dia, a jornada sempre precisa estar fechada.
+
 Outros
 
 Utiliza regime de banco de horas?* : campo de escolha (sim ou não) – o ‘Não’ como padrão;
@@ -1255,6 +1259,8 @@ Espera Indenizada – campo de marcar;
 Desconsidera o cálculo de compensação do tempo de espera, quando for superior as 2h e passar a ser repouso – campo de marcar;
 
 Considerar a ADI 5322: ao escolher esta opção será realizar as análises de acordo com a Lei 13,103/2015 – ADI 5322.
+
+Não converter espera acima de 2h em repouso: campo de marcar, desmarcado por padrão. Quando marcado e o ADI 5322 estiver habilitado, a espera superior a 2h continua contabilizada como Espera no espelho de ponto, mesmo com o Acordo Sindical como ‘Sim’, sem passar para Repouso. Desmarcado, segue a regra padrão (espera acima de 2h passa a ser Repouso).
 
 Descrição: Campo para registro de escala de trabalho, informação será utilizada no relatório do espelho de ponto.
 
@@ -1659,7 +1665,7 @@ Caso tenha alguma inconsistência de registros nos inícios ou fim do intervalo 
 
 Esperas: Local que é somado todos os registros de refeição;
 
-Nos casos da espera for superior a 2h ininterruptas, será removida para o intervalo de repouso;
+Nos casos da espera for superior a 2h ininterruptas, será removida para o intervalo de repouso, exceto quando o parâmetro “Não converter espera acima de 2h em repouso” estiver marcado com o ADI 5322 habilitado — nesse caso a espera continua contabilizada como Espera;
 
 Caso tenha alguma inconsistência de registros nos inícios ou fim do intervalo é mostrado o ícone vermelho, a ser tratado.
 

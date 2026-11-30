@@ -45,6 +45,9 @@ PLANOS_DE_DESENVOLVIMENTO.md
 # Apresentacoes HTML locais (nao versionar)
 /html/
 
+# Artefatos locais do Playwright MCP (snapshots/logs de navegacao)
+.playwright-mcp/
+
 # POPs locais do time de desenvolvimento (nao versionar)
 docs/pop/
 
