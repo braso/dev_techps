@@ -76,7 +76,7 @@ http://localhost/braso/index.php
   fechada para iniciar uma nova no mesmo dia. Esse bloqueio e sempre aplicado.
 - **Dia seguinte**: se a jornada aberta for de um dia anterior, o comportamento depende do
   parametro da jornada **"Permitir abrir nova jornada com a do dia anterior em aberto?"**
-  (`para_tx_permitirNovaJornadaDiaAnterior`, padrao **Sim**):
+  (`para_tx_permitirNovaJornadaDiaAnterior`, padrao **Nao**):
   - **Sim**: abre a nova jornada; a anterior fica em aberto para ajuste do gestor e o totem
     mostra o aviso "Atencao: voce tinha uma jornada de outro dia em aberto. Ela ficou para
     ajuste do gestor.".
@@ -273,7 +273,7 @@ Regra do retorno no logout:
 - `ponto.pont_tx_faceDistancia DECIMAL(6,4) NULL`
 - `parametro.para_tx_almocoInicio TIME NULL DEFAULT '11:00:00'`
 - `parametro.para_tx_almocoFim TIME NULL DEFAULT '14:00:00'`
-- `parametro.para_tx_permitirNovaJornadaDiaAnterior ENUM('sim','nao') NOT NULL DEFAULT 'sim'`
+- `parametro.para_tx_permitirNovaJornadaDiaAnterior ENUM('sim','nao') NOT NULL DEFAULT 'nao'`
 - `parametro.para_tx_almocoPreAssinalado ENUM('sim','nao') NOT NULL DEFAULT 'nao'` (almoço automático)
 - `parametro.para_tx_almocoPreJornada6h ENUM('sim','nao') NOT NULL DEFAULT 'sim'` (exige 6h contínuas para o almoço automático)
 - `user.user_tx_face_descriptor LONGTEXT` (ja existia, guarda o vetor facial)
@@ -309,7 +309,7 @@ pagina da empresa e carregada (inclusive o proprio totem). Perfis existentes ass
    perfil (Cadastros > Permissoes de usuarios).
 3. **Regra de jornada e almoco**: Cadastros > Parametro > jornada usada pela empresa, secao
    "Acordo Sindical" (campos so editaveis com Acordo = Sim): "Permitir abrir nova jornada com a
-   do dia anterior em aberto?" (padrao Sim), "Horario do almoco pre assinalado" (padrao 11:00 as
+   do dia anterior em aberto?" (padrao Nao), "Horario do almoco pre assinalado" (padrao 11:00 as
    14:00, so editavel com "Almoco pre assinalado?" = Sim) e "Almoco pre assinalado?" (padrao Nao).
    A flag "Almoco pre assinalado somente apos 6h de jornada continua" vem marcada por padrao > salvar.
 4. **Ativar o Modo Totem**: abrir a tela de login (`.../index.php`), clicar em **Modo Totem**,

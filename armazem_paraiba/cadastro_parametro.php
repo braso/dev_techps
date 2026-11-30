@@ -238,12 +238,48 @@
 						bloco.querySelectorAll('input, select').forEach(function(el){ el.disabled = !habilitar; });
 					});
 				}
+
+				// Lembrete de jornada: as opções acompanham o Acordo Sindical.
+				// Com acordo: 10:00 a 11:30 (limite de 12:00). Sem acordo: 09:00 e 09:30 (limite de 10:00).
+				function opcoesLembreteJornada(){
+					var selAcordo = document.getElementsByName('acordo')[0];
+					var acordoSim = !!(selAcordo && selAcordo.value === 'sim');
+					return acordoSim ? ['10:00', '10:30', '11:00', '11:30'] : ['09:00', '09:30'];
+				}
+
+				function atualizarLembreteJornada(){
+					var chk = document.querySelector('input[type=checkbox][name=lembreteJornada]');
+					var sel = document.getElementsByName('lembreteJornadaTempo')[0];
+					var div = document.getElementById('div_lembrete_jornada_tempo');
+					if(!chk || !sel || !div) return;
+
+					div.style.display = chk.checked ? 'block' : 'none';
+
+					var opcoes = opcoesLembreteJornada();
+					var valorAtual = sel.value;
+					var valoresAtuais = Array.prototype.map.call(sel.options, function(o){ return o.value; });
+					if(valoresAtuais.join('|') !== opcoes.join('|')){
+						while(sel.options.length){ sel.remove(0); }
+						opcoes.forEach(function(tempo){
+							var opt = document.createElement('option');
+							opt.value = tempo;
+							opt.text = tempo;
+							sel.appendChild(opt);
+						});
+						sel.value = opcoes.indexOf(valorAtual) >= 0 ? valorAtual : opcoes[0];
+					}
+				}
+
 				(function(){
 					var selAcordo = document.getElementsByName('acordo')[0];
-					if(selAcordo){ selAcordo.addEventListener('change', atualizarCamposAcordo); }
+					if(selAcordo){
+						selAcordo.addEventListener('change', atualizarCamposAcordo);
+						selAcordo.addEventListener('change', atualizarLembreteJornada);
+					}
 					var selPre = document.getElementsByName('almocoPreAssinalado')[0];
 					if(selPre){ selPre.addEventListener('change', atualizarCamposAcordo); }
 					atualizarCamposAcordo();
+					atualizarLembreteJornada();
 				})();
 	</script>"
 		;
@@ -739,6 +775,16 @@
 			$_POST["ignorarCampos"] = null;
 		}
 
+		/* Lembrete de jornada: as opções dependem do Acordo Sindical, pois o limite
+		   máximo de jornada efetiva também depende dele (10:00 sem acordo / 12:00 com acordo).
+		   O servidor valida a opção para não aceitar um tempo fora da faixa do acordo. */
+		$acordoLembreteSim = (($_POST["acordo"] ?? "") === "sim");
+		$opcoesLembreteJornada = $acordoLembreteSim ? ["10:00", "10:30", "11:00", "11:30"] : ["09:00", "09:30"];
+		$lembreteJornadaTempo = trim(strval($_POST["lembreteJornadaTempo"] ?? ""));
+		if(!in_array($lembreteJornadaTempo, $opcoesLembreteJornada, true)){
+			$lembreteJornadaTempo = $opcoesLembreteJornada[0];
+		}
+
 		$novoParametro = [
 			"para_tx_tipo" 						=> $_POST["tipo"],
 			"para_tx_nome" 						=> $_POST["nome"],
@@ -748,6 +794,8 @@
 			"para_tx_percHESemanal" 			=> $_POST["percHESemanal"],
 			"para_tx_percHEEx" 					=> $_POST["percHEEx"],
 			"para_tx_maxHESemanalDiario" 		=> $_POST["maxHESemanalDiario"],
+			"para_tx_lembreteJornada" 			=> (($_POST["lembreteJornada"] ?? "nao") === "sim")? "sim": "nao",
+			"para_tx_lembreteJornadaTempo" 		=> $lembreteJornadaTempo,
 			"para_tx_pagarHEExComPerNeg"    	=> $_POST["pagarHEExComPerNeg"],
 			"para_tx_tolerancia" 				=> $_POST["tolerancia"],
 			"para_tx_descFaltas" 				=> $_POST["descFaltas"],
@@ -770,11 +818,18 @@
 			"para_tx_abonarFeriadoEscala"		=> (($_POST["tipo"] ?? "") === "escala" && ($_POST["abonarFeriadoEscala"] ?? "") === "sim") ? "sim" : "nao",
 			"para_tx_almocoInicio"				=> (!empty($_POST["almocoInicio"])? $_POST["almocoInicio"]: null),
 			"para_tx_almocoFim"					=> (!empty($_POST["almocoFim"])? $_POST["almocoFim"]: null),
-			"para_tx_permitirNovaJornadaDiaAnterior" => (($_POST["permitirNovaJornadaDiaAnterior"] ?? "sim") === "nao")? "nao": "sim",
+			"para_tx_permitirNovaJornadaDiaAnterior" => (($_POST["permitirNovaJornadaDiaAnterior"] ?? "nao") === "sim")? "sim": "nao",
+			"para_tx_naoConverterEsperaEmRepouso" => (($_POST["naoConverterEsperaEmRepouso"] ?? "nao") === "sim")? "sim": "nao",
 			"para_tx_almocoPreAssinalado"		=> (($_POST["almocoPreAssinalado"] ?? "nao") === "sim")? "sim": "nao",
 			"para_tx_almocoPreJornada6h"		=> (!empty($_POST["almocoPreJornada6h"])? "sim": "nao"),
 			"para_tx_almocoSemAlerta"			=> (($_POST["almocoSemAlerta"] ?? "nao") === "sim")? "sim": "nao",
 		];
+
+		// Flag do lembrete desligada: preserva o tempo já gravado para quando o gestor
+		// voltar a ligar o lembrete (não altera nenhuma regra enquanto estiver desligada).
+		if(($_POST["lembreteJornada"] ?? "nao") !== "sim"){
+			unset($novoParametro["para_tx_lembreteJornadaTempo"]);
+		}
 
 		if(!empty($_POST["ignorarCampos"]) || $_POST["ignorarCampos"] == null){
 			$novoParametro["para_tx_ignorarCampos"] = $_POST["ignorarCampos"];
@@ -922,7 +977,9 @@
 				"nome", "tolerancia", "jornadaSemanal", "jornadaSabado",
 				"percHESemanal", "percHEEx", "maxHESemanalDiario", "diariasCafe", "diariasAlmoco", "diariasJanta",
 				"acordo", "inicioAcordo", "fimAcordo", "banco", "adi5322", "Obs", "turno",
-				"categoria", "sindicato", "pagarAdicNoturno"
+				"categoria", "sindicato", "pagarAdicNoturno",
+				"permitirNovaJornadaDiaAnterior", "naoConverterEsperaEmRepouso",
+				"lembreteJornada", "lembreteJornadaTempo"
 			];
 			foreach($campos as $campo){
 				if(!empty($_POST[$campo])){
@@ -981,6 +1038,21 @@
 		$aparecerDomingoFacultativo = true;
 		$campoDomingoFacultativo = campo_hora("Domingo/Feriado (facultativo)", "jornadaDomingoFacultativo", ($a_mod["para_tx_jornadaDomingoFacultativo"]?? ""), 2);
 
+		/* Opções do lembrete de jornada. Vazio/qualquer valor diferente de "nao" é
+		   tratado como "sim" porque o combo de Acordo Sindical, quando não tem valor
+		   gravado, deixa a primeira opção (Sim) selecionada no navegador. */
+		$acordoLembreteSim = (($a_mod["para_tx_acordo"] ?? "") !== "nao");
+		$opcoesLembreteJornada = $acordoLembreteSim ? ["10:00", "10:30", "11:00", "11:30"] : ["09:00", "09:30"];
+		$lembreteJornadaTempoAtual = strval($a_mod["para_tx_lembreteJornadaTempo"] ?? "");
+		if(!in_array($lembreteJornadaTempoAtual, $opcoesLembreteJornada, true)){
+			$lembreteJornadaTempoAtual = $opcoesLembreteJornada[0];
+		}
+		$lembreteJornadaAtivo = (($a_mod["para_tx_lembreteJornada"] ?? "nao") === "sim");
+		$opcoesLembreteJornadaHtml = "";
+		foreach($opcoesLembreteJornada as $tempoLembrete){
+			$opcoesLembreteJornadaHtml .= "<option value='{$tempoLembrete}' ".($tempoLembrete === $lembreteJornadaTempoAtual ? "selected" : "").">{$tempoLembrete}</option>";
+		}
+
 		$campos = [
 			[
 				"<div class='col-sm-12 margin-bottom-5 campo-fit-content' style='min-height: 50px;' id='tipo'>
@@ -1013,6 +1085,19 @@
 					.campo_hora("Sábado*", "jornadaSabado", ($a_mod["para_tx_jornadaSabado"]?? ""), 2)
 					.$campoDomingoFacultativo
 				."</div>",
+				"<div class='col-sm-4 margin-bottom-5' id='div_lembrete_jornada' style='min-width:0;'>
+					<input type='hidden' name='lembreteJornada' value='nao'>
+					<label style='font-weight:normal; margin-top:22px; display:flex; align-items:center; gap:6px; cursor:pointer;'>
+						<input type='checkbox' name='lembreteJornada' value='sim' ".($lembreteJornadaAtivo ? "checked" : "")." onchange='atualizarLembreteJornada()'>
+						Lembrete de jornada próxima do limite
+					</label>
+					<div id='div_lembrete_jornada_tempo' style='margin-top:6px; display:".($lembreteJornadaAtivo ? "block" : "none").";'>
+						<select name='lembreteJornadaTempo' class='form-control input-sm' style='width:auto; min-width:90px;'>
+							{$opcoesLembreteJornadaHtml}
+						</select>
+					</div>
+					<small class='text-muted' style='display:block; margin-top:4px; overflow-wrap:break-word; word-break:break-word;'>Quando marcado, exibe um sino no espelho de ponto ao atingir o tempo selecionado, sem gerar não conformidade. As opções mudam conforme o Acordo Sindical: 10:00 a 11:30 (Acordo = Sim) ou 09:00 a 09:30 (Acordo = Não).</small>
+				</div>",
 				// campo("Periodicidade (em dias)*", "periodicidade", ($a_mod["esca_nb_periodicidade"]?? "1"), 2, "MASCARA_NUMERO", "max='31' min='1' onchange='atualizarLinhasEscala(this.value)"),
 				"<div class='col-sm-2 margin-bottom-5 campo-fit-content'>
 					<label>Periodicidade (em dias)*</label>
@@ -1071,8 +1156,8 @@
 				"<div class='col-sm-3 margin-bottom-5 campo-acordo-totem' style='min-width:0;'>
 					<label style='overflow-wrap:break-word;'>Permitir abrir nova jornada com a do dia anterior em aberto?</label>
 					<select name='permitirNovaJornadaDiaAnterior' class='form-control input-sm' style='width:auto; min-width:90px;'>
-						<option value='sim' ".((($a_mod["para_tx_permitirNovaJornadaDiaAnterior"]?? "sim") == "sim")? "selected": "").">Sim</option>
-						<option value='nao' ".((($a_mod["para_tx_permitirNovaJornadaDiaAnterior"]?? "sim") == "nao")? "selected": "").">Não</option>
+						<option value='sim' ".((($a_mod["para_tx_permitirNovaJornadaDiaAnterior"]?? "nao") == "sim")? "selected": "").">Sim</option>
+						<option value='nao' ".((($a_mod["para_tx_permitirNovaJornadaDiaAnterior"]?? "nao") == "nao")? "selected": "").">Não</option>
 					</select>
 					<small class='text-muted' style='display:block; margin-top:4px; overflow-wrap:break-word; word-break:break-word;'>Quando Sim, o funcionário pode iniciar uma nova jornada mesmo com a do dia anterior em aberto (a anterior fica para ajuste do gestor). Quando Não, precisa fechar a anterior. No mesmo dia, a jornada sempre precisa estar fechada.</small>
 				</div>",
@@ -1126,6 +1211,14 @@
 					"",
 					$a_mod["para_tx_adi5322"]?? "nao"
 				),
+				"<div class='col-sm-4 margin-bottom-5' style='min-width:0;'>
+					<label style='font-weight:normal; margin-top:22px; display:flex; align-items:center; gap:6px; cursor:pointer;'>
+						<input type='hidden' name='naoConverterEsperaEmRepouso' value='nao'>
+						<input type='checkbox' name='naoConverterEsperaEmRepouso' value='sim' ".((($a_mod["para_tx_naoConverterEsperaEmRepouso"]?? "nao") == "sim")? "checked": "").">
+						Não converter espera acima de 2h em repouso
+					</label>
+					<small class='text-muted' style='display:block; margin-top:4px; overflow-wrap:break-word; word-break:break-word;'>Quando marcado e o ADI 5322 estiver habilitado, a espera superior a 2h continua contabilizada como Espera no espelho de ponto, mesmo com o Acordo Sindical = Sim. Desmarcado, segue a regra padrão (espera acima de 2h passa a ser Repouso).</small>
+				</div>",
 				textarea("Descrição", "Obs", ($a_mod["para_tx_Obs"]?? ""), 12,"maxlength='100' style='min-width:fit-content; max-width: 100%;'")
 			],
 		];
