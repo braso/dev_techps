@@ -839,12 +839,64 @@ function visualizarEndosso(){
     rodape();
 }
 
+/**
+ * Legenda da tela: o que cada campo e cada flag do endosso faz.
+ *
+ * Fica recolhida por padrao para nao atrapalhar quem ja conhece a tela, e o
+ * texto descreve o comportamento real do codigo, inclusive as duas regras
+ * automaticas que nao aparecem em lugar nenhum da interface:
+ * o pagamento automatico de HE 100% com periodo positivo (ver $periodoPositivo
+ * em cadastro_endosso.php) e o parametro pagarHEExComPerNeg, que e do
+ * cadastro de parametros e nao desta tela.
+ */
+function legendaEndosso(): string{
+	$itens = [
+		["Empresa", "Empresa dos funcionarios que entram no fechamento. So aparece para administrador; para os demais vem fixa do usuario logado."],
+		["Setor / Subsetor / Cargo", "Restringem a lista de funcionarios. O Subsetor so habilita depois que um Setor e escolhido."],
+		["Funcionario", "Deixe <b>vazio</b> para endossar todos os que passaram pelos filtros acima. Preencha para endossar um so. Os dois links de \"inserir saldo\" exigem um funcionario escolhido."],
+		["De / Ate", "Periodo que esta sendo fechado. Obrigatorio, e no maximo <b>um mes</b>."],
+		["Status", "Filtra a <b>lista de endossos ja gravados</b> (a tabela abaixo) entre ativos e excluidos. Nao tem efeito nenhum sobre o endosso novo."],
+		["Pagar Horas Extras", "<b>Sim</b> libera o limite ao lado e paga HE em dinheiro; o que e pago sai do banco de horas. Com <b>Nao</b>, se o periodo fechar positivo e houver HE 100%, o sistema ainda paga automaticamente o menor valor entre o periodo e a HE 100%."],
+		["Max. de HE Semanal a pagar", "Teto do que sai em dinheiro (hh:mm). Vazio ou 00:00 deixa o sistema usar o limite que ele calcula. O link preenche com o maximo pagavel = saldo bruto menos faltas nao justificadas."],
+		["Descontar atrasos?", "<b>Sim</b> libera \"Horas a descontar\". E <b>cobranca do funcionario</b>: entra no resumo como desconto e reduz o saldo final."],
+		["Horas a descontar", "Quanto descontar (hh:mm). O sinal e ignorado, o valor sempre subtrai. O link soma o periodo dia a dia e, se fechar negativo, preenche com esse valor."],
+		["Zerar saldos negativos?", "<b>Sim</b>: quem terminar com o <b>saldo final</b> (acumulado) negativo sai com 00:00 e comeca o proximo periodo do zero. A empresa absorve, <u>nao</u> e desconto e nao vai para a folha. Zera so o saldo final, nao o saldo do periodo. Vale para todos os funcionarios da gravacao e volta para <b>Nao</b> a cada vez que a tela abre."],
+		["Cadastrar Endosso", "Grava o fechamento. O <b>saldo final</b> gravado aqui e o <b>saldo anterior</b> do proximo endosso do funcionario: e por isso que o que acontece nesta tela atravessa os meses seguintes."],
+	];
+
+	$linhas = "";
+	foreach($itens as $item){
+		$linhas .=
+			"<tr>"
+				."<td style='width:210px; vertical-align:top; font-weight:bold; padding:6px 10px 6px 0; border-top:1px solid #e5e5e5;'>".$item[0]."</td>"
+				."<td style='vertical-align:top; padding:6px 0; border-top:1px solid #e5e5e5;'>".$item[1]."</td>"
+			."</tr>"
+		;
+	}
+
+	return
+		"<div class='col-md-12' style='margin-bottom:10px;'>
+			<div class='alert alert-info' style='margin-bottom:0; padding:8px 12px;'>
+				<a role='button' data-toggle='collapse' href='#legendaEndosso' aria-expanded='false' style='cursor:pointer; font-weight:bold; text-decoration:none;'>
+					<i class='fa fa-question-circle'></i> Como funciona esta tela &mdash; o que cada campo e cada flag faz
+					<small style='font-weight:normal;'>(clique para abrir)</small>
+				</a>
+				<div class='collapse' id='legendaEndosso' style='margin-top:10px;'>
+					<table style='width:100%; font-size:12px; line-height:1.5;'>".$linhas."</table>
+				</div>
+			</div>
+		</div>"
+	;
+}
+
 function index(){
 		
 		
 		global $CONTEX;
 
 		cabecalho("Cadastro de Endosso");
+
+		echo legendaEndosso();
 
 		$condicoes_motorista = "AND enti_tx_status = 'ativo' AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')
 			AND EXISTS (
@@ -897,6 +949,11 @@ function index(){
 				<label class='radio-inline'>
           			<input type='radio' id='extraNao' name='pagar_horas' value='nao'".((empty($_POST["pagar_horas"]) || $_POST["pagar_horas"] == "nao")? "checked": "")."> Não
 				</label>
+				<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
+					<b>Sim</b>: libera o campo do limite ao lado e paga horas extras em dinheiro. O que é pago sai do banco de horas.<br>
+					<b>Não</b>: não paga por escolha sua, <u>mas</u> se o período fechar positivo e houver HE 100%, o sistema paga
+					automaticamente o menor valor entre o período e a HE 100%.
+				</small>
 			</div>
 		
 			<div id='max50APagar' class='col-sm-3 margin-bottom-20' style='display: ".(!empty($_POST["pagar_horas"]) && $_POST["pagar_horas"] == "sim"? "block": "none").";'>
@@ -905,6 +962,11 @@ function index(){
 					<input class='form-control input-sm campo-fit-content' name='extraPago' autocomplete='off' value = '".(!empty($_POST["extraPago"])? $_POST["extraPago"]:"")."'>
 				</div>
 				<div style='margin-left: 5px;width: max-content; font-size: 12px;'><a onclick='pegarSaldoTotal()'>Inserir todo o saldo possível.</a></div>
+				<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
+					Teto do que sai em dinheiro, no formato <b>hh:mm</b>. Em branco ou 00:00, o sistema usa o limite que ele mesmo calcula.<br>
+					O link preenche o campo com o máximo pagável (saldo bruto menos faltas não justificadas) e mostra o valor numa
+					mensagem. Ele precisa de <b>funcionário e datas</b> preenchidos.
+				</small>
 			</div>"
 		;
 
@@ -919,6 +981,10 @@ function index(){
 					<label class='radio-inline'>
 						<input type='radio' id='descNao' name='descontar_horas' value='nao'".((empty($_POST["descontar_horas"]) || $_POST["descontar_horas"] == "nao")? "checked": "")."> Não
 					</label>
+					<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
+						<b>Sim</b>: libera o campo &quot;Horas a descontar&quot; ao lado. É <b>cobrança do funcionário</b>: entra no resumo como
+						desconto e reduz o saldo final.
+					</small>
 				</div>
 				<div>
 					<label>"."Zerar saldos negativos?"."</label><br>
@@ -928,6 +994,12 @@ function index(){
 					<label class='radio-inline'>
 						<input type='radio' name='zerarSaldoNegativo' value='nao'".((empty($_POST["zerarSaldoNegativo"]) || $_POST["zerarSaldoNegativo"] == "nao")? "checked": "")."> Não
 					</label>
+					<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
+						<b>Sim</b>: quem terminar com o <b>saldo final</b> (acumulado) negativo sai com 00:00 e começa o próximo período do
+						zero. A empresa absorve: <u>não</u> é desconto, não vai para a folha.<br>
+						Zera só o saldo final, não o saldo do período. Se o acumulado já estiver positivo, não faz nada.<br>
+						Vale para <b>todos</b> os funcionários desta gravação, e volta para &quot;Não&quot; a cada vez que a tela abre.
+					</small>
 				</div>
 			</div>
 			<div id='descEmFolha' class='col-sm-3 margin-bottom-20' style='display: ".(!empty($_POST["descontar_horas"]) && $_POST["descontar_horas"] == "sim"? "block": "none").";'>
@@ -936,6 +1008,11 @@ function index(){
 					<input class='form-control input-sm campo-fit-content' name='horas_a_descontar' autocomplete='off' value = '{$_POST["horas_a_descontar"]}'>
 				</div>
 				<div style='margin-left: 5px;width: max-content; font-size: 12px;'><a onclick='pegarSaldoPeriodoNegativo()'>Inserir todo o saldo negativo do período.</a></div>
+				<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
+					Quanto descontar, no formato <b>hh:mm</b>. O sinal é ignorado: o valor sempre subtrai.<br>
+					O link soma o período dia a dia e, se fechar negativo, preenche com esse valor. Ele precisa de
+					<b>funcionário e datas</b> preenchidos, e avisa se já houver desconto por faltas não justificadas.
+				</small>
 			</div>"
 		;
 

@@ -965,6 +965,85 @@
 		}
 	}
 
+	/**
+	 * Legenda de cada secao do formulario de parametros.
+	 *
+	 * O texto descreve o que o codigo realmente faz hoje, com a origem entre
+	 * parenteses quando a regra nao esta nesta tela. Tres campos estao
+	 * marcados como apenas gravados porque uma busca no projeto inteiro nao
+	 * encontrou nenhuma leitura deles em calculo: as tres diarias e a
+	 * Quantidade de Horas Limite do banco de horas.
+	 *
+	 * Fica recolhida por padrao para nao atrapalhar quem ja conhece a tela.
+	 */
+	function legendaParametro(string $secao): string{
+		$secoes = [
+			"geral" => [
+				["Tipo", 'Escala: os dias vêm de uma grade que repete a cada N dias, e isso libera Periodicidade, Dia 1 e as linhas de horário. Horas/Dia: jornada fixa, informada em Dias Úteis e Sábado.'],
+				["Nome", 'Identifica o parâmetro na lista e na hora de vincular o funcionário.'],
+				["Tolerância de atraso (minutos)", 'Perdoa apenas saldo <b>negativo</b>: se o saldo do dia ficar entre menos a tolerância e zero, vira 00:00. Não corta saldo positivo nenhum.'],
+				["Dias Úteis (Hr/dia) e Sábado", 'Jornada prevista do dia. O saldo do dia é o trabalhado menos essa jornada, então mudar aqui muda todo o cálculo.'],
+				["Domingo/Feriado (facultativo)", 'Preenchido, domingo e feriado passam a ter essa jornada prevista e o dia é tratado como facultativo: o saldo positivo do dia vai <b>todo</b> para a faixa extraordinária. Em branco, feriado tem jornada prevista 00:00.'],
+				["Periodicidade (em dias) e Dia 1", 'Só valem para o tipo Escala: o tamanho do ciclo e a data em que o ciclo começa a contar.'],
+				["Turno", 'Usado pela escala inteligente, pelo painel de escala e pela troca de turno. Não altera o cálculo do ponto.'],
+			],
+			"hora-extra" => [
+				["Hora Extra Semanal (%)", 'O percentual que <b>nomeia</b> a faixa comum: é o número que aparece no título da coluna (H.E. 50%) e que vai para a integração da contabilidade. Ele não decide quantas horas caem em cada faixa &mdash; isso é o campo Máx. por dia, ao lado.'],
+				["Hora Extra Extraordinária (%)", 'Mesma coisa para a faixa extraordinária (H.E. 100%). Os dois percentuais são copiados para o cadastro do funcionário quando o parâmetro é vinculado.'],
+				["Máx. de H.E. Semanal por dia", '<b>Este sim divide as horas.</b> Num dia com jornada prevista e saldo positivo, as horas até esse limite vão para a H.E. Semanal e o que passar vai para a Extraordinária. Exemplo: limite 02:00 com saldo do dia de +03:30 dá 02:00 na semanal e 01:30 na extraordinária. Padrão 02:00.'],
+				["Pagar H.E. Ex. mesmo com Período Neg.", 'Sim: no endosso, a H.E. 100% do período é paga em dinheiro mesmo que o período feche negativo. Não: período negativo não paga nada.'],
+				["Pagar Adicional Noturno", 'Não: o adicional noturno continua sendo calculado, mas é zerado no espelho de ponto. Serve para regra de CCT em troca de turno.'],
+				["Descontar horas por faltas não justificadas?", 'Sim: no endosso, cada dia sem batida de início de jornada é descontado pela <b>jornada prevista inteira</b>, e aquele dia não entra no saldo. Isso também reduz o máximo que pode ser pago.'],
+			],
+			"diarias" => [
+				["Café da Manhã, Almoço e Jantar", 'Valores de diária gravados no parâmetro. Hoje são <b>apenas armazenados</b>: nenhum cálculo de ponto ou de endosso lê estes valores.'],
+			],
+			"acordo" => [
+				["Acordo Sindical", 'Sim eleva o limite de jornada efetiva do dia de 10:00 para 12:00 e troca as opções do Lembrete de jornada (10:00 a 11:30 em vez de 09:00 a 09:30).'],
+				["Início e Fim do Acordo", 'Vigência do acordo. Aparece na lista de parâmetros.'],
+				["Categoria e Sindicato", 'Texto livre, só para identificação. Não entram em cálculo nenhum.'],
+			],
+			"outros" => [
+				["Utilizar regime de banco de horas?", 'Sim libera os dois campos ao lado.'],
+				["Quantidade de Dias", 'Tamanho do ciclo do banco de horas, em dias. Hoje é usado para mostrar o ciclo anterior e o próximo na tela de endosso.'],
+				["Quantidade de Horas Limite", 'Teto de horas do banco. Hoje é <b>apenas gravado</b>: nenhum cálculo lê este valor.'],
+				["Ignorar intervalos", 'Cada item marcado deixa de ser descontado da jornada no espelho de ponto. Marcar <b>MDC</b> desliga a checagem de máxima direção contínua (que só vale para Motorista e Ajudante).'],
+				["Considerar a ADI 5322?", 'Sim faz a <b>espera contar como jornada</b> em vez de ser descontada dela, zera a espera indenizada e sobe o interstício mínimo entre jornadas para 11:00. Também é o que habilita a opção ao lado, de manter espera acima de 2h como espera.'],
+				["Descrição", 'Texto livre, até 100 caracteres, só para registro.'],
+			],
+		];
+
+		if(empty($secoes[$secao])){
+			return "";
+		}
+
+		$linhas = "";
+		foreach($secoes[$secao] as $item){
+			$linhas .=
+				"<tr>"
+					."<td style='width:260px; vertical-align:top; font-weight:bold; padding:6px 10px 6px 0; border-top:1px solid #e5e5e5;'>".$item[0]."</td>"
+					."<td style='vertical-align:top; padding:6px 0; border-top:1px solid #e5e5e5;'>".$item[1]."</td>"
+				."</tr>"
+			;
+		}
+
+		$id = "legendaParam_".$secao;
+
+		return
+			"<div class='col-md-12' style='margin-bottom:8px;'>
+				<div class='alert alert-info' style='margin-bottom:0; padding:6px 12px;'>
+					<a role='button' data-toggle='collapse' href='#{$id}' aria-expanded='false' style='cursor:pointer; font-weight:bold; text-decoration:none;'>
+						<i class='fa fa-question-circle'></i> O que cada campo desta se&ccedil;&atilde;o faz
+						<small style='font-weight:normal;'>(clique para abrir)</small>
+					</a>
+					<div class='collapse' id='{$id}' style='margin-top:8px;'>
+						<table style='width:100%; font-size:12px; line-height:1.5;'>".$linhas."</table>
+					</div>
+				</div>
+			</div>"
+		;
+	}
+
 	function mostrarFormParametro(){
 		global $a_mod;
 
@@ -1231,14 +1310,19 @@
 		echo abre_form("Dados dos Parâmetros");
 		echo campo_hidden("HTTP_REFERER", $_POST["HTTP_REFERER"]);
 		fieldset("Geral");
+		echo legendaParametro("geral");
 		echo linha_form($campos[0]);
 		fieldset("Hora Extra");
+		echo legendaParametro("hora-extra");
 		echo linha_form($campos[1]);
 		fieldset("Diárias");
+		echo legendaParametro("diarias");
 		echo linha_form($campos[2]);
 		fieldset("Acordo Sindical");
+		echo legendaParametro("acordo");
 		echo linha_form($campos[3]);
 		fieldset("Outros");
+		echo legendaParametro("outros");
 		echo linha_form($campos[4]);
 
 		// Feriados CCT
