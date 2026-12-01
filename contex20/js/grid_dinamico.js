@@ -15,6 +15,28 @@ if(typeof orderCol === 'undefined'){
 }
 
 const camposBd = Object.values(fields);
+
+/* Nome com que a coluna chega do banco.
+
+   O getTableInfo.php devolve cada linha indexada pelos nomes que o MySQL deu
+   às colunas: o apelido, quando a expressão tem um ` AS `, e senão o texto da
+   expressão INTEIRO, aspas inclusive. Ex.: "DATE_FORMAT(feri_tx_data,
+   '%d/%m/%Y ')" chega com esse texto exato como chave.
+
+   Por isso as aspas só podem sair de um nome simples de coluna (`campo`).
+   Numa expressão elas fazem parte do nome da chave e também do SQL do ORDER
+   BY: tirar as duas coisas era o motivo de a coluna aparecer vazia. */
+const campoSqlBase = (expr) => {
+    const texto = String(expr == null ? '' : expr).trim();
+    const posAs = texto.indexOf(' AS ');
+    if(posAs >= 0){
+        return texto.substring(posAs + 4).replace(/[`'"]/g, '').trim();
+    }
+    if(texto.indexOf('(') >= 0){
+        return texto;
+    }
+    return texto.replace(/[`'"]/g, '').trim();
+};
 const escapeHtmlAttr = (value) => {
     const s = String(value ?? '');
     return s
@@ -134,7 +156,7 @@ function exportAllToCSV() {
                 
                 // Itera sobre os headers para garantir a ordem correta das colunas
                 headers.forEach(headerLabel => {
-                    const dbField = window.tableConfig.fields[headerLabel];
+                    const dbField = campoSqlBase(window.tableConfig.fields[headerLabel]);
                     let value = row[dbField] != null ? row[dbField].toString() : '';
                     
                     // Remove todas as tags HTML
@@ -316,11 +338,7 @@ const consultarRegistros = function(){
                     if(camposBd[key] != null && camposBd[key].indexOf('status') >= 0){
                         statusCol = key;
                     }
-                    camposBd[key] = camposBd[key].indexOf(' AS ') >= 0? 
-                        camposBd[key].substring(camposBd[key].indexOf(' AS ')+4):
-                        camposBd[key]
-                    ;
-                    camposBd[key] = camposBd[key].replace(/[`'"]/g, '').trim();
+                    camposBd[key] = campoSqlBase(camposBd[key]);
                     
                     header[key] =
                         '<th colspan="1" rowspan="1" class="table-col-head" value="'+key+'">'
@@ -360,11 +378,7 @@ const consultarRegistros = function(){
                     // row = '<td>'+dataArray.join('</td><td>')+'</td>';
                     row = '';
                     colKeys.forEach(function(colLabel){
-                        let dbKey = fields[colLabel];
-                        if(dbKey.indexOf(' AS ') >= 0){
-                            dbKey = dbKey.substring(dbKey.indexOf(' AS ')+4);
-                        }
-                        dbKey = dbKey.replace(/[`'"]/g, '').trim();
+                        const dbKey = campoSqlBase(fields[colLabel]);
                         row += '<td>'+(dataArray[dbKey] != null? dataArray[dbKey]: '')+'</td>';
                     });
                     
@@ -584,12 +598,12 @@ function imprimirTabelaCompleta() {
                 return `<th class="header-cell">${value}</th>`;
             }).join('');
             
+            const colunasImpressao = Object.keys(fields).filter(key => key !== 'actions');
             const tableRowsHtml = response.rows.map((dataArray) => {
                 let row = '';
-                Object.keys(dataArray).forEach((key) => {
-                    if (camposBd.indexOf(key) >= 0) {
-                        row += `<td class="data-cell">${dataArray[key] !== null ? dataArray[key] : ''}</td>`;
-                    }
+                colunasImpressao.forEach((colLabel) => {
+                    const valor = dataArray[campoSqlBase(fields[colLabel])];
+                    row += `<td class="data-cell">${valor != null ? valor : ''}</td>`;
                 });
                 return `<tr>${row}</tr>`;
             }).join('');

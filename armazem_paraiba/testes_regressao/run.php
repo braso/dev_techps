@@ -1850,6 +1850,44 @@ function runnerPlacaGridTests(array &$summary): void
         );
     }, $summary);
 
+    runnerRunCase('grid-coluna-expressao', 'coluna calculada nao perde as aspas ao achar o valor', function () use ($appDir): void {
+        /* O chamado: na tela de feriados a coluna DATA aparecia vazia.
+
+           O gridFields traz DATE_FORMAT(feri_tx_data, '%d/%m/%Y ') sem
+           apelido, e o getTableInfo.php devolve a linha indexada por esse
+           texto exato, aspas inclusive. O JS limpava as aspas antes de
+           procurar a chave, nunca achava nada e imprimia celula vazia.
+
+           Vale para todo grid com coluna calculada (celular, ferias,
+           funcionario, parametro, placa...), nao so feriado. */
+        $js = runnerReadFile(dirname($appDir) . '/contex20/js/grid_dinamico.js');
+
+        runnerAssertContains('const campoSqlBase = (expr) => {', $js,
+            'Sumiu o helper que resolve o nome da coluna.');
+
+        /* Sem apelido e com parenteses: devolve o texto inteiro, porque as
+           aspas fazem parte do nome da chave e tambem do SQL do ORDER BY. */
+        runnerAssertMatches('/indexOf\(.\(.\) >= 0\)\{\s*return texto;/', $js,
+            'Uma expressao com parenteses deveria sair do helper sem perder as aspas.');
+
+        /* Os quatro lugares que leem a linha tem de usar o helper: tela, CSV,
+           impressao e a coluna de ordenacao. Nenhum deles pode voltar a
+           limpar as aspas por conta propria. */
+        runnerAssertContains('const dbKey = campoSqlBase(fields[colLabel]);', $js,
+            'As celulas do grid deveriam usar o helper.');
+        runnerAssertContains('const dbField = campoSqlBase(window.tableConfig.fields[headerLabel]);', $js,
+            'O CSV deveria usar o helper.');
+        runnerAssertContains('dataArray[campoSqlBase(fields[colLabel])]', $js,
+            'A impressao deveria usar o helper.');
+        runnerAssertContains('camposBd[key] = campoSqlBase(camposBd[key]);', $js,
+            'O ORDER BY deveria usar o helper.');
+
+        /* A limpeza de aspas existe em dois pontos, os dois dentro do helper. */
+        $aspas = "replace(/[" . chr(96) . chr(39) . chr(34) . "]/g, '')";
+        runnerAssertTrue(substr_count($js, $aspas) === 2,
+            'A limpeza de aspas deveria existir so dentro do campoSqlBase.');
+    }, $summary);
+
     runnerRunCase('placa-grid', 'grid avisa na tela quando a consulta falha', function () use ($appDir): void {
         /* Antes o erro so ia para o console: a tela ficava vazia e parecia
            que nao havia registro, que foi o que atrasou achar este bug. */
