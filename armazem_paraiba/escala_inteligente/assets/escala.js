@@ -10,6 +10,26 @@
     }
 
     ready(function () {
+        // Base semanal: 44h é legado até 15/12/2026; 42h só vale até
+        // 15/12/2027. A data de início do cenário manda na validação.
+        var baseSelect = document.querySelector('select[name="base_jornada"]');
+        var dataInicio = document.querySelector('input[name="data_inicio"]');
+        if (baseSelect && dataInicio) {
+            var syncBaseJornada = function () {
+                var data = dataInicio.value || "";
+                var opt42 = baseSelect.querySelector('option[value="42"]');
+                var opt44 = baseSelect.querySelector('option[value="44"]');
+                if (opt44) opt44.disabled = data >= "2026-12-16";
+                if (opt42) opt42.disabled = data >= "2027-12-16";
+                if (baseSelect.selectedOptions && baseSelect.selectedOptions[0] && baseSelect.selectedOptions[0].disabled) {
+                    baseSelect.value = data >= "2027-12-16" ? "40" : (data >= "2026-12-16" ? "42" : "44");
+                }
+            };
+            dataInicio.addEventListener("change", syncBaseJornada);
+            dataInicio.addEventListener("input", syncBaseJornada);
+            syncBaseJornada();
+        }
+
         // Escala mensal: os dois modos de cadastro são mutuamente exclusivos.
         var modosCadastro = document.querySelectorAll("[data-esci-modo]");
         modosCadastro.forEach(function (checkbox) {

@@ -56,13 +56,17 @@ if (!function_exists('esci_ensure_schema')) {
                 esci_nb_minimo DECIMAL(6,2) NOT NULL DEFAULT 1.00,
                 esci_nb_postos INT NOT NULL DEFAULT 0,
                 esci_nb_pessoas DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+                esci_tx_horarioProprio TINYINT(1) NOT NULL DEFAULT 0,
+                esci_nb_abreMin SMALLINT NOT NULL DEFAULT 0,
+                esci_nb_fechaMin SMALLINT NOT NULL DEFAULT 1440,
+                esci_tx_diasProprios VARCHAR(20) NOT NULL DEFAULT '0,1,2,3,4,5,6',
                 esci_nb_intervaloMin DECIMAL(5,2) NOT NULL DEFAULT 60.00,
                 esci_nb_tempoMedio DECIMAL(6,2) NOT NULL DEFAULT 5.00,
                 esci_nb_ocupacao DECIMAL(5,2) NOT NULL DEFAULT 80.00,
-                esci_nb_custoHora DECIMAL(10,2) NOT NULL DEFAULT 15.00,
-                esci_nb_encargos DECIMAL(5,2) NOT NULL DEFAULT 70.00,
-                esci_nb_adicNoturno DECIMAL(5,2) NOT NULL DEFAULT 20.00,
-                esci_nb_adicDomFeriado DECIMAL(5,2) NOT NULL DEFAULT 100.00,
+                esci_nb_custoHora DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                esci_nb_encargos DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+                esci_nb_adicNoturno DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+                esci_nb_adicDomFeriado DECIMAL(5,2) NOT NULL DEFAULT 0.00,
                 esci_tx_permite5x2 TINYINT(1) NOT NULL DEFAULT 1,
                 esci_tx_permite12x36 TINYINT(1) NOT NULL DEFAULT 1,
                 esci_tx_permite6x1 TINYINT(1) NOT NULL DEFAULT 0,
@@ -234,6 +238,41 @@ if (!function_exists('esci_ensure_schema')) {
                     "esci_funcao",
                     "esci_tx_cargo",
                     "VARCHAR(160) NULL COMMENT 'Cargo do cadastro de operacao'"
+                );
+            }
+            $tinhaHorarioFuncao = bancoColunaExiste($conn, "esci_funcao", "esci_tx_horarioProprio");
+            if (!$tinhaHorarioFuncao) {
+                bancoGarantirColuna(
+                    $conn,
+                    "esci_funcao",
+                    "esci_tx_horarioProprio",
+                    "TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Usa horário diferente da operação'"
+                );
+                bancoGarantirColuna(
+                    $conn,
+                    "esci_funcao",
+                    "esci_nb_abreMin",
+                    "SMALLINT NOT NULL DEFAULT 0 COMMENT 'Abertura da janela da função'"
+                );
+                bancoGarantirColuna(
+                    $conn,
+                    "esci_funcao",
+                    "esci_nb_fechaMin",
+                    "SMALLINT NOT NULL DEFAULT 1440 COMMENT 'Fechamento da janela da função'"
+                );
+                bancoGarantirColuna(
+                    $conn,
+                    "esci_funcao",
+                    "esci_tx_diasProprios",
+                    "VARCHAR(20) NOT NULL DEFAULT '0,1,2,3,4,5,6' COMMENT 'Dias da janela da função'"
+                );
+            }
+            if (!bancoColunaExiste($conn, "esci_funcao", "esci_tx_diasProprios")) {
+                bancoGarantirColuna(
+                    $conn,
+                    "esci_funcao",
+                    "esci_tx_diasProprios",
+                    "VARCHAR(20) NOT NULL DEFAULT '0,1,2,3,4,5,6' COMMENT 'Dias da janela da função'"
                 );
             }
             $tinhaBaseJornada = bancoColunaExiste($conn, "esci_cenario", "esci_tx_baseJornada");
@@ -447,6 +486,15 @@ if (!function_exists('esci_seed_regras')) {
     function esci_seed_regras(): void
     {
         $regras = [
+            [
+                "codigo" => "PRE_EC141_44",
+                "titulo" => "Jornada de 44h semanais (legado)",
+                "fonte" => "CLT art. 58, regra anterior à EC 141/2026",
+                "inicio" => null,
+                "fim" => "2026-12-15",
+                "tipo" => "hard",
+                "parametros" => ["horas_semana" => 44],
+            ],
             [
                 "codigo" => "EC141_JORNADA_42",
                 "titulo" => "Jornada máxima de 42h semanais",

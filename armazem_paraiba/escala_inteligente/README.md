@@ -28,9 +28,10 @@ diversos segmentos. Ele é uma ferramenta de apoio à decisão: **não altera**
    **Tipo** vem do Cargo cadastrado. A base de cobertura é calculada pelo
    sistema.
 4. Informa a demanda por faixa de horário (opcional):
-   - **Pessoas:** quantidade necessária na faixa.
-   - A base da função vem de Postos/Pessoas; a faixa só eleva a necessidade.
-   - Se não houver base nem faixa, o sistema aplica o mínimo automático.
+   - **Pessoas:** quantidade exata na faixa; prevalece sobre a base.
+   - Linha toda em 0 fica **livre** e usa a maior demanda do dia.
+   - Fora das faixas, vale a base de Postos/Pessoas; sem base nem faixa, o
+     sistema aplica o mínimo automático.
 5. Escolhe os padrões permitidos por função: 5x2, 12x36 e 6x1 legado.
 6. Gera a proposta e vê:
    - headcount base + reserva;
@@ -44,7 +45,8 @@ diversos segmentos. Ele é uma ferramenta de apoio à decisão: **não altera**
    Também pode ligar o modo **Todo o cadastro em 5x2**, que não precisa de
    proposta e usa todos os setores (exceto motoristas).
 
-O botão **Criar posto exemplo 24h** monta um cenário completo para demonstração.
+O botão **Criar exemplo 24h** monta um cenário completo para demonstração,
+com base 42h e acordo ilustrativo para 8h24.
 
 ## Legendas e ajudas na tela
 
@@ -79,8 +81,12 @@ mutuamente exclusivos para a escala mensal.
 - **Não cria fictícios** e **não aumenta nem diminui** a quantidade de pessoas:
   usa exatamente quem está cadastrado.
 - Adapta cada pessoa para **5x2** (5 dias de trabalho e 2 folgas por semana).
-- Preserva o horário de início, fim e intervalo já cadastrado. Se o funcionário
+- Preserva o horário de início e o intervalo já cadastrado. Se o funcionário
   não tiver horário no parâmetro/escala, usa um horário padrão 5x2.
+- Com **base 42h + acordo para 8h24 ativo**, a jornada efetiva do cadastro é
+  ajustada para **8h24/dia** a partir de 16/12/2026, mantendo o horário de
+  início e o intervalo. Ex.: 08:00–17:24 com 1h de almoço = 8h24 efetivas.
+- Dias anteriores ao início do cenário não entram na grade mensal.
 - As duas folgas são distribuídas por setor/cargo para não concentrar todo
   mundo no mesmo dia; quem já tem 5x2 mantém as folgas atuais.
 - Não precisa de proposta semanal; a aba **Escala mensal** monta a grade
@@ -107,8 +113,8 @@ Nada é gravado em `entidade`, `parametro`, `escala`, `escala_dia`, ponto ou
 folha. A integração é somente leitura.
 
 A aba **Escala mensal** mostra a grade completa do mês, com nomes, setor/cargo,
-férias, abonos, domingos, feriados e horas previstas. Os botões **Imprimir** e
-**CSV** ficam no topo da grade.
+horário, **tempo de almoço/intervalo**, férias, abonos, domingos, feriados e
+horas previstas. Os botões **Imprimir** e **CSV** ficam no topo da grade.
 
 ## Demo pública (sem login)
 
@@ -120,8 +126,15 @@ Existe uma demonstração pública para enviar a futuros clientes:
 
 - **Sem login**, com sessão própria.
 - Até **2 funções**, com opções para diversas áreas (atendimento, caixa,
-  vendas, estoque, gestão, cozinha, limpeza, posto etc.).
+  vendas, estoque, gestão, cozinha, limpeza, serviços etc.).
+- A quantidade informada é **simultânea**: quantas pessoas precisam estar
+  trabalhando ao mesmo tempo naquela função. O total de pessoas da escala é
+  calculado depois, considerando folgas e turnos.
+- A **simulação padrão** já vem com **1 pessoa em cada função**; basta manter
+  esse valor e gerar o resultado.
 - Gera **5x2** e **12x36** lado a lado.
+- A demo usa premissas ilustrativas de **base 42h + acordo para 8h24**, por
+  isso o 5x2 aparece em 8h24/dia. Não representa uma CCT real.
 - Mostra resultado completo na tela: pessoas, cobertura e escala semanal
   fictícia.
 - Não exibe custo mensal nem alertas de regime na demo.
@@ -207,33 +220,40 @@ Pessoas desejadas > Postos de trabalho > mínimo automático
 
 - **Pessoas desejadas:** se maior que 0, é a base.
 - **Postos:** se pessoas for 0, a base é 1 pessoa por posto.
-- **0/0 operacional:** 1 pessoa em todo horário aberto; as faixas elevam.
+- **0/0 operacional:** 1 pessoa em todo horário aberto; as faixas podem
+  elevar ou reduzir.
 - **0/0 gerência sem faixas:** 1 pessoa no horário administrativo (08–18, seg–sex).
 - **0/0 gerência com faixas:** base 0; as faixas definem a janela e a
   necessidade.
 
-A demanda detalhada é opcional e sempre entra como piso:
+A demanda detalhada é opcional. Fora das faixas vale a base da função; dentro
+de uma faixa preenchida vale a **quantidade exata** informada:
 
 ```text
-necessidade do horário = maior valor entre a base da função e a faixa
+fora da faixa = base da função
+dentro da faixa com valor > 0 = valor da faixa (para cima ou para baixo)
+linha toda em 0 = faixa livre com a maior demanda do dia
 ```
 
-Nunca soma. Exemplos:
+Nunca soma base e faixa. Exemplos:
 
 - 4 postos e 2 pessoas → base 2;
 - 4 postos e 0 pessoas → base 4;
 - base 2 e faixa 3 → 3 no horário da faixa, 2 nos demais;
-- base 4 e faixa 1 → 4 (a faixa não reduz).
+- base 4 e faixa 1 → 1 no horário da faixa, 4 nos demais;
+- três faixas livres em 0 e uma faixa com 3 → as três faixas livres recebem 3.
 
-Pessoas/Postos valem para **todo o horário aberto**. Para uma função com janela
-específica — por exemplo, gerente 08–18 — deixe os dois em 0 e informe a janela
-pelas faixas de demanda.
+Pessoas/Postos valem para **todo o horário aberto da função**. Se a função tem
+uma janela diferente da operação — por exemplo, operação 24h e gerente 08–18,
+de segunda a sexta — use o bloco **Horário específico por função** na aba
+Funções, informando horário e dias. A base e as faixas de demanda são
+consideradas somente dentro dessa janela.
 
 ### Ignorar demanda detalhada
 
 A flag **Ignorar demanda detalhada** vem marcada em cenários novos. Quando
 ativa, o motor ignora as faixas existentes e usa somente a base de
-Postos/Pessoas. Para voltar a usar os picos, desmarque a flag e salve a demanda.
+Postos/Pessoas. Para voltar a usar as faixas de demanda, desmarque a flag e salve a demanda.
 
 ### FTE (cálculo interno) e reserva
 
@@ -267,7 +287,8 @@ pessoas**. Custo e sobrecobertura só desempatam. Um candidato 12x36 conta como
   mostra uma semana base e a coluna **Domingos (4 sem)** com o rodízio de
   folgas dominicais. Em operação 24/7 não é possível todos folgarem no mesmo
   domingo; o sistema mantém a cobertura e alterna as pessoas nas semanas
-  seguintes.
+  seguintes. As folgas são distribuídas ao longo da semana para não concentrar
+  todas nos mesmos dias e sobrecarregar os demais.
 - **12x36:** equipe de 2 pessoas (A/B) cobre um turno de 12h todos os dias;
   média de 42h de presença por pessoa (35h efetivas com intervalo de 2h).
   Turnos que cruzam a meia-noite aparecem no dia de início: o turno de sábado
@@ -301,24 +322,30 @@ na tela do cenário. O gestor vê apenas o resultado da validação em
 
 - EC 141/2026: 5x2, 2 RSR, 42h a partir de 16/12/2026 e 40h a partir de
   16/12/2027.
-- Base semanal configurável: automática pela lei, 42h ou 40h. A escolha
-  manual nunca supera o teto legal da data; 42h após 16/12/2027 gera erro.
+- Base semanal única: **40h, 42h ou 44h**. 44h é legado até 15/12/2026;
+  42h vale até 15/12/2027; 40h a partir de 16/12/2027.
+- Com base **42h + acordo para 8h24 ativo**, os turnos 5x2 são gerados em
+  **8h24/dia (42h/semana)**. Sem o acordo, o 5x2 fica em 8h/dia (40h).
 - A base semanal vale para **5x2, 12x36 e 6x1**.
-- 5x2: 40h em 5 dias de 8h; 42h somente com 8h24 e base legal (CCT/STF).
+- 5x2: 40h em 5 dias de 8h; 42h em 5 dias de 8h24 somente com base legal
+  (CCT/STF); 44h é legado e depende do regime compatível.
 - 12x36 (CLT art. 59-A): média de 42h. Cabe no teto de 42h, mas não no de
   40h; por isso o 12x36 não é gerado quando a base é 40h e a proposta
   informa que o regime precisa de ajuste/negociação.
 - 6x1 como regra em extinção.
 - Intervalo intrajornada e descanso de 11h (referências de validação).
 - Adicional noturno.
-- CCT e base para 8h24 configuráveis.
+- CCT e acordo para 8h24 configuráveis na aba Operação. Com base 42h e acordo
+  ativo, o 5x2 usa 8h24/dia. Se a função também permitir 12x36, o motor compara
+  os dois regimes e escolhe o que melhor atende à demanda, principalmente quando
+  há quantidades exatas por horário.
 
 O catálogo `esci_regra_legal` é versionado por vigência. A validação final é do
 RH/jurídico; o módulo não substitui parecer trabalhista.
 
 ## Testes manuais
 
-1. Abrir o módulo e clicar em **Criar posto exemplo 24h**.
+1. Abrir o módulo e clicar em **Criar exemplo 24h**.
 2. Conferir as abas Operação, Funções, Demanda e Padrões.
 3. Clicar em **Gerar proposta**.
 4. Verificar:

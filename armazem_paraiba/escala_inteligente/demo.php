@@ -152,7 +152,7 @@ $vDemoJs = @filemtime(__DIR__ . "/assets/demo.js") ?: time();
             <h1><?= $temSimulacao ? "Veja sua escala sugerida." : "Descubra quantas pessoas seu negócio precisa." ?></h1>
             <p><?= $temSimulacao
                 ? "Compare as opções 5x2 e 12x36, veja cobertura e a escala semanal. O PDF completo é liberado após um cadastro rápido."
-                : "Informe o funcionamento e até duas funções. O simulador monta uma escala 5x2 e uma 12x36 com pessoas fictícias e cobertura." ?></p>
+                : "Informe o funcionamento e até duas funções. O simulador monta uma escala 5x2 em 8h24 e uma 12x36 com pessoas fictícias e cobertura." ?></p>
             <div class="demo-hero-points">
                 <span>Sem login</span>
                 <span>2 funções</span>
@@ -221,7 +221,8 @@ $vDemoJs = @filemtime(__DIR__ . "/assets/demo.js") ?: time();
                 </div>
 
                 <h3>2. Funções da equipe</h3>
-                <p style="margin-top: -4px; margin-bottom: 14px;">Informe quantas pessoas você precisa em cada função durante o funcionamento. A simulação usa duas funções.</p>
+                <p style="margin-top: -4px; margin-bottom: 4px;">Informe quantas pessoas precisam trabalhar <strong>ao mesmo tempo</strong> em cada função. Exemplo: 2 atendentes = 2 pessoas no balcão no mesmo momento.</p>
+                <p class="demo-small" style="margin-bottom: 14px;">Para a <strong>simulação padrão</strong>, mantenha <strong>1 pessoa</strong> em cada card. O total para cobrir folgas e turnos é calculado depois.</p>
                 <div class="demo-functions-grid">
                     <?php foreach ($dados["funcoes"] as $indice => $funcao): ?>
                         <div class="demo-function-card">
@@ -236,8 +237,9 @@ $vDemoJs = @filemtime(__DIR__ . "/assets/demo.js") ?: time();
                                     </select>
                                 </div>
                                 <div class="demo-field">
-                                    <label for="funcao_<?= $indice ?>_pessoas">Pessoas necessárias</label>
-                                    <input id="funcao_<?= $indice ?>_pessoas" type="number" name="funcoes[<?= $indice ?>][pessoas]" min="1" max="20" step="1" value="<?= intval($funcao["pessoas"]) ?>" required>
+                                    <label for="funcao_<?= $indice ?>_pessoas">Pessoas simultâneas</label>
+                                    <input id="funcao_<?= $indice ?>_pessoas" type="number" name="funcoes[<?= $indice ?>][pessoas]" min="1" max="20" step="1" value="<?= intval($funcao["pessoas"]) ?>" title="Quantidade de pessoas trabalhando ao mesmo tempo" required>
+                                    <small>Trabalhando ao mesmo tempo. Para o padrão, use 1.</small>
                                 </div>
                                 <div class="demo-field">
                                     <label for="funcao_<?= $indice ?>_intervalo">Intervalo (min)</label>
