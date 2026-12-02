@@ -405,14 +405,13 @@ function gerarRelatorio($tipo = 'pdf') {
         // Configuração das colunas
         $larguras = [20, 25, 100, 70, 70];
 
-        // Processa os dados conforme o filtro
-        if ($motivoFiltro && isset($resultado2[$motivoFiltro])) {
-            $funcionarios = $resultado2[$motivoFiltro];
+        // Cabeçalho reutilizado na primeira página e nas quebras de página
+        $imprimirCabecalhoTabela = function (string $titulo, array $funcionarios) use ($pdf, $larguras): void {
             $totalQuantidade = array_sum(array_column($funcionarios, 'quantidade'));
             $totalFuncionarios = count($funcionarios);
 
             $pdf->SetFont('helvetica', 'B', 10);
-            $pdf->Cell(array_sum($larguras), 7, $motivoFiltro, 1, 1, 'C');
+            $pdf->Cell(array_sum($larguras), 7, $titulo, 1, 1, 'C');
 
             $pdf->SetFont('helvetica', 'B', 10);
             $pdf->Cell($larguras[0] + $larguras[1], 7, 'TOTAL', 1, 0, 'C');
@@ -427,8 +426,21 @@ function gerarRelatorio($tipo = 'pdf') {
             $pdf->Cell($larguras[2], 7, 'Nome', 1, 0, 'C');
             $pdf->Cell($larguras[4], 7, 'Tipos', 1, 0, 'C');
             $pdf->Cell($larguras[3], 7, 'Quantidade', 1, 1, 'C');
-
             $pdf->SetFont('helvetica', '', 10);
+        };
+
+        // Processa os dados conforme o filtro
+        if ($motivoFiltro && isset($resultado2[$motivoFiltro])) {
+            $funcionarios = $resultado2[$motivoFiltro];
+
+            if ($pdf->GetY() + 21 > $pdf->getPageHeight() - $pdf->getFooterMargin()) {
+                $pdf->AddPage();
+            }
+            $imprimirCabecalhoTabela($motivoFiltro, $funcionarios);
+
+            // Controle manual das quebras para repetir o cabeçalho em cada página
+            $pdf->SetAutoPageBreak(false);
+
             foreach ($funcionarios as $dados) {
                 $tiposTexto = '';
                 if (!empty($dados['tipos'])) {
@@ -445,9 +457,10 @@ function gerarRelatorio($tipo = 'pdf') {
                 $alturaLinha = max(7, $pdf->GetStringHeight($larguras[4], $tiposTexto));
 
                 // Verifica se há espaço suficiente na página
-                $espacoRestante = $pdf->GetPageHeight() - $pdf->GetY() - $pdf->getFooterMargin();
+                $espacoRestante = $pdf->GetPageHeight() - PDF_MARGIN_BOTTOM - $pdf->GetY();
                 if ($alturaLinha > $espacoRestante) {
                     $pdf->AddPage();
+                    $imprimirCabecalhoTabela($motivoFiltro, $funcionarios);
                 }
 
                 $pdf->Cell($larguras[0], $alturaLinha, $dados['funcionario']['matricula'], 1, 0);
@@ -464,30 +477,16 @@ function gerarRelatorio($tipo = 'pdf') {
                 $pdf->setCellPaddings(0, 0, 0, 0);
                 $pdf->Cell($larguras[3], $alturaLinha, $dados['quantidade'], 1, 1, 'C');
             }
+            $pdf->SetAutoPageBreak(true, PDF_MARGIN_BOTTOM);
         } else {
+            $pdf->SetAutoPageBreak(false);
             foreach ($resultado2 as $motivo => $funcionarios) {
                 if (!empty($funcionarios)) {
-                    $totalQuantidade = array_sum(array_column($funcionarios, 'quantidade'));
-                    $totalFuncionarios = count($funcionarios);
+                    if ($pdf->GetY() + 21 > $pdf->getPageHeight() - $pdf->getFooterMargin()) {
+                        $pdf->AddPage();
+                    }
+                    $imprimirCabecalhoTabela($motivo, $funcionarios);
 
-                    $pdf->SetFont('helvetica', 'B', 10);
-                    $pdf->Cell(array_sum($larguras), 7, $motivo, 1, 1, 'C');
-
-                    $pdf->SetFont('helvetica', 'B', 10);
-                    $pdf->Cell($larguras[0] + $larguras[1], 7, 'TOTAL', 1, 0, 'C');
-                    $pdf->SetFont('helvetica', '', 10);
-                    $pdf->Cell($larguras[2], 7, $totalFuncionarios . ' funcionários', 1, 0, 'C');
-                    $pdf->Cell($larguras[3], 7, ' ', 1, 0, 'C');
-                    $pdf->Cell($larguras[3], 7, $totalQuantidade . ' ocorrências', 1, 1, 'C');
-
-                    $pdf->SetFont('helvetica', 'B', 10);
-                    $pdf->Cell($larguras[0], 7, 'Matrícula', 1, 0, 'C');
-                    $pdf->Cell($larguras[1], 7, 'Ocupação', 1, 0, 'C');
-                    $pdf->Cell($larguras[2], 7, 'Nome', 1, 0, 'C');
-                    $pdf->Cell($larguras[4], 7, 'Tipos', 1, 0, 'C');
-                    $pdf->Cell($larguras[3], 7, 'Quantidade', 1, 1, 'C');
-
-                    $pdf->SetFont('helvetica', '', 10);
                     foreach ($funcionarios as $dados) {
                         $tiposTexto = '';
                         if (!empty($dados['tipos'])) {
@@ -504,9 +503,10 @@ function gerarRelatorio($tipo = 'pdf') {
                         $alturaLinha = max(7, $pdf->GetStringHeight($larguras[4], $tiposTexto));
 
                         // Verifica se há espaço suficiente na página
-                        $espacoRestante = $pdf->GetPageHeight() - $pdf->GetY() - $pdf->getFooterMargin();
+                        $espacoRestante = $pdf->GetPageHeight() - PDF_MARGIN_BOTTOM - $pdf->GetY();
                         if ($alturaLinha > $espacoRestante) {
                             $pdf->AddPage();
+                            $imprimirCabecalhoTabela($motivo, $funcionarios);
                         }
 
                         $pdf->Cell($larguras[0], $alturaLinha, $dados['funcionario']['matricula'], 1, 0);
@@ -532,6 +532,7 @@ function gerarRelatorio($tipo = 'pdf') {
                     $pdf->Ln(5);
                 }
             }
+            $pdf->SetAutoPageBreak(true, PDF_MARGIN_BOTTOM);
         }
 
 

@@ -369,6 +369,38 @@
 						</tfoot>
 					</table>
 				</div>
+				<?php if (!empty($rankingAjustes)) { ?>
+					<div class="table-responsive" style="margin-top: 25px;">
+						<h2 class="titulo2">Ranking de Ajustes</h2>
+						<p style="margin: 0 0 8px 0;">Ordenado do menor para o maior total de ajustes (coluna <b>Total Geral</b> do grid).</p>
+						<table id="tabela-ranking-ajustes" class="table w-auto text-xsmall table-bordered table-striped table-condensed flip-content compact">
+							<thead>
+								<tr>
+									<th>Posição</th>
+									<th>Matrícula</th>
+									<th>Funcionário</th>
+									<th>Ocupação</th>
+									<th>Cargo</th>
+									<th>Setor</th>
+									<th>Total Geral</th>
+								</tr>
+							</thead>
+							<tbody>
+								<?php foreach ($rankingAjustes as $posicao => $registro) { ?>
+									<tr>
+										<td><?= $posicao + 1 ?>º</td>
+										<td><?= htmlspecialchars($registro["matricula"], ENT_QUOTES, "UTF-8") ?></td>
+										<td><?= htmlspecialchars($registro["nome"], ENT_QUOTES, "UTF-8") ?></td>
+										<td><?= htmlspecialchars($registro["ocupacao"], ENT_QUOTES, "UTF-8") ?></td>
+										<td><?= htmlspecialchars($registro["cargo"], ENT_QUOTES, "UTF-8") ?></td>
+										<td><?= htmlspecialchars($registro["setor"], ENT_QUOTES, "UTF-8") ?></td>
+										<td><?= (int)$registro["total"] ?></td>
+									</tr>
+								<?php } ?>
+							</tbody>
+						</table>
+					</div>
+				<?php } ?>
 			<?php } ?>
             <script>
             (function(){

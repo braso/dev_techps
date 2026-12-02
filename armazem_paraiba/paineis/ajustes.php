@@ -645,7 +645,7 @@ function carregarJS(array $arquivos) {
 				var input1 = document.createElement('input');
 				input1.type = 'hidden';
 				input1.name = 'empresa';
-				input1.value = " . (!empty($_POST['empresa']) ? $_POST['empresa'] : '""') . "'; // Valor do primeiro campo
+				input1.value = '" . (!empty($_POST['empresa']) ? $_POST['empresa'] : '') . "'; // Valor do primeiro campo
 				form.appendChild(input1);
 
 				// Criando campo 2
@@ -685,7 +685,7 @@ function carregarJS(array $arquivos) {
 				var input1 = document.createElement('input');
 				input1.type = 'hidden';
 				input1.name = 'empresa';
-				input1.value = " . (!empty($_POST['empresa']) ? $_POST['empresa'] : '""') . "'; // Valor do primeiro campo
+				input1.value = '" . (!empty($_POST['empresa']) ? $_POST['empresa'] : '') . "'; // Valor do primeiro campo
 				form.appendChild(input1);
 
 				// Criando campo 2
@@ -818,6 +818,7 @@ function index() {
 	echo fecha_form($buttons);
 
 	$arquivos = [];
+	$rankingAjustes = [];
 	$resultado = [];
 	$resultado2 = [];
 	$totais = [];
@@ -825,6 +826,16 @@ function index() {
 	$encontrado = false;
 	$path = "./arquivos/ajustes";
 	$periodoRelatorio = ["dataInicio" => "", "dataFim" => ""];
+
+	// Colunas de eventos somadas no "Total Geral" do grid (mesmas usadas no carregarJS)
+	$chavesTotalGeral = [
+		"Inicio de Jornada", "Fim de Jornada",
+		"Inicio de Refeição", "Fim de Refeição",
+		"Inicio de Espera", "Fim de Espera",
+		"Inicio de Descanso", "Fim de Descanso",
+		"Inicio de Repouso", "Fim de Repouso",
+		"Inicio de Repouso Embarcado", "Fim de Repouso Embarcado"
+	];
 
 	if (!empty($_POST["empresa"]) && !empty($_POST["busca_periodo"]) && empty($_POST["reloadOnly"])) {
 		$periodoInicio = new DateTime($_POST["busca_periodo"][0]);
@@ -878,6 +889,23 @@ function index() {
 					if (!empty($operacaoPermitida) && ($json['tipoOperacao'] ?? '') != $operacaoPermitida) continue;
 					if (!empty($setorPermitido) && ($json['setor'] ?? '') != $setorPermitido) continue;
 					if (!empty($subsetorPermitido) && ($json['subsetor'] ?? '') != $subsetorPermitido) continue;
+
+					// Ranking: mesmo Total Geral exibido no grid (inseridos + excluídos)
+					$totalGeralFuncionario = 0;
+					foreach ($chavesTotalGeral as $chaveTotalGeral) {
+						if (isset($json[$chaveTotalGeral]['ativo'], $json[$chaveTotalGeral]['inativo'])) {
+							$totalGeralFuncionario += (int)$json[$chaveTotalGeral]['ativo'];
+							$totalGeralFuncionario += (int)$json[$chaveTotalGeral]['inativo'];
+						}
+					}
+					$rankingAjustes[] = [
+						"matricula" => (string)($json["matricula"] ?? ""),
+						"nome" => (string)($json["nome"] ?? ""),
+						"ocupacao" => (string)($json["ocupacao"] ?? ""),
+						"cargo" => (string)($json["tipoOperacaoNome"] ?? ""),
+						"setor" => (string)($json["setorNome"] ?? ""),
+						"total" => $totalGeralFuncionario
+					];
 
 					// Processa cada chave do JSON
 					foreach ($json as $chave => $valor) {
@@ -957,6 +985,14 @@ function index() {
 				}
 			}
 			$pastaAjuste->close();
+
+			// Menor quantidade de ajustes primeiro; empate fica em ordem alfabética
+			usort($rankingAjustes, function ($a, $b) {
+				if ($a["total"] === $b["total"]) {
+					return strcasecmp($a["nome"], $b["nome"]);
+				}
+				return $a["total"] <=> $b["total"];
+			});
 
 			if (!empty($arquivos)) {
 				$encontrado = true;
@@ -1367,7 +1403,7 @@ function index() {
 			var input1 = document.createElement('input');
 			input1.type = 'hidden';
 			input1.name = 'empresa';
-			input1.value = " . (!empty($_POST['empresa']) ? $_POST['empresa'] : '""') . ";
+			input1.value = '" . (!empty($_POST['empresa']) ? $_POST['empresa'] : '') . "';
 			form.appendChild(input1);
 
 			var input2 = document.createElement('input');
