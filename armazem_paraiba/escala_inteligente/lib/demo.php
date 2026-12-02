@@ -91,7 +91,7 @@ if (!function_exists('esci_demo_defaults')) {
             "abre" => "06:00",
             "fecha" => "22:00",
             "funcoes" => [
-                ["nome" => "Atendente", "pessoas" => 2, "intervalo" => 60],
+                ["nome" => "Atendente", "pessoas" => 1, "intervalo" => 60],
                 ["nome" => "Caixa", "pessoas" => 1, "intervalo" => 60],
             ],
         ];
@@ -214,6 +214,8 @@ if (!function_exists('esci_demo_validar')) {
 if (!function_exists('esci_demo_cenario')) {
     function esci_demo_cenario(array $dados): array
     {
+        // Premissa ilustrativa: base 42h com acordo para 8h24. Não representa
+        // uma CCT real; serve para mostrar o 5x2 em 8h24 na demonstração.
         return [
             "esci_nb_id" => 0,
             "esci_nb_empresa" => 0,
@@ -222,11 +224,11 @@ if (!function_exists('esci_demo_cenario')) {
             "esci_dt_fim" => "2027-06-30",
             "esci_tx_status" => "demo",
             "esci_nb_jornada" => 42.00,
-            "esci_tx_baseJornada" => "auto",
+            "esci_tx_baseJornada" => "42",
             "esci_nb_absenteismo" => 0.00,
-            "esci_tx_possuiCct" => 0,
-            "esci_tx_cctResumo" => "",
-            "esci_tx_base8h24" => "nenhuma",
+            "esci_tx_possuiCct" => 1,
+            "esci_tx_cctResumo" => "Premissa ilustrativa da demonstração",
+            "esci_tx_base8h24" => "cct",
             "esci_tx_escalaMinima" => 0,
             "esci_tx_observacoes" => "Demonstração pública",
         ];
@@ -317,8 +319,9 @@ if (!function_exists('esci_demo_calcular_proposta')) {
             $fid = intval($funcao["esci_nb_id"]);
             $funcoesPorId[$fid] = $funcao;
             $req = $demanda["por_funcao"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0.0);
+            $exato = $demanda["exato"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0);
             $candidatos = esci_gerar_candidatos($cenario, $funcao);
-            $selecionadosFuncao = esci_melhor_selecao($req, $candidatos);
+            $selecionadosFuncao = esci_melhor_selecao($req, $candidatos, $exato);
             foreach ($selecionadosFuncao as &$cand) {
                 $custo = esci_custo_candidato($cenario, $funcao, $cand);
                 $cand["custo_semana"] = $custo["semana"];
@@ -387,7 +390,7 @@ if (!function_exists('esci_demo_calcular_proposta')) {
             "sobra_horas" => round($sobraHoras, 2),
         ];
 
-        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas);
+        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas, $demanda);
         $validacoes = array_map(function ($v) {
             return [
                 "codigo" => $v["codigo"] ?? "",

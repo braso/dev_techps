@@ -142,6 +142,10 @@ if (!function_exists('esci_limite_semanal')) {
             // o teto legal da data.
             return min(42.0, $legal);
         }
+        if ($base === "44") {
+            // A base de 44h é legada e só pode ser usada até 15/12/2026.
+            return min(44.0, $legal);
+        }
         return $legal;
     }
 }
@@ -159,12 +163,57 @@ if (!function_exists('esci_base_jornada_label')) {
     function esci_base_jornada_label(string $base): string
     {
         if ($base === "42") {
-            return "42h — transição";
+            return "42h — 8h24/dia com acordo";
         }
         if ($base === "40") {
-            return "40h — após 2027";
+            return "40h — 8h/dia";
+        }
+        if ($base === "44") {
+            return "44h — legado até 15/12/2026";
         }
         return "Automática pela lei";
+    }
+}
+
+if (!function_exists('esci_base_jornada_efetiva')) {
+    /**
+     * Normaliza a base legada "auto" para a base explícita equivalente.
+     * Bases explícitas são mantidas para que a validação possa apontar
+     * inconsistências (ex.: 44h após 15/12/2026).
+     */
+    function esci_base_jornada_efetiva($base, $jornada, $data): string
+    {
+        $base = strval($base);
+        if (in_array($base, ["40", "42", "44"], true)) {
+            return $base;
+        }
+        $legal = intval(esci_limite_semanal($data, "auto"));
+        $contrato = intval(round(floatval($jornada)));
+        if (in_array($contrato, [40, 42, 44], true)) {
+            return strval(min($contrato, $legal));
+        }
+        return strval($legal);
+    }
+}
+
+if (!function_exists('esci_base_jornada_resumo')) {
+    /**
+     * Texto curto e único sobre a base semanal para cabeçalhos, cards e PDF.
+     */
+    function esci_base_jornada_resumo(string $base, string $base8h24 = "nenhuma"): string
+    {
+        if ($base === "40") {
+            return "40h/semana · 8h/dia";
+        }
+        if ($base === "42") {
+            return $base8h24 !== "nenhuma"
+                ? "42h/semana · 5x2 em 8h24/dia"
+                : "42h/semana · 5x2 em 8h/dia (sem acordo 8h24)";
+        }
+        if ($base === "44") {
+            return "44h/semana · legado até 15/12/2026";
+        }
+        return "Base automática pela lei";
     }
 }
 
@@ -530,10 +579,10 @@ if (!function_exists('esci_default_funcoes')) {
                 "intervalo" => 60,
                 "tempo" => 4,
                 "ocupacao" => 75,
-                "custo" => 16.00,
-                "encargos" => 70,
-                "noturno" => 20,
-                "domferiado" => 100,
+                "custo" => 0.00,
+                "encargos" => 0,
+                "noturno" => 0,
+                "domferiado" => 0,
                 "p5x2" => 1,
                 "p12x36" => 1,
                 "p6x1" => 0,
@@ -553,10 +602,10 @@ if (!function_exists('esci_default_funcoes')) {
                 "intervalo" => 60,
                 "tempo" => 3,
                 "ocupacao" => 80,
-                "custo" => 17.00,
-                "encargos" => 70,
-                "noturno" => 20,
-                "domferiado" => 100,
+                "custo" => 0.00,
+                "encargos" => 0,
+                "noturno" => 0,
+                "domferiado" => 0,
                 "p5x2" => 1,
                 "p12x36" => 1,
                 "p6x1" => 0,
@@ -576,10 +625,10 @@ if (!function_exists('esci_default_funcoes')) {
                 "intervalo" => 60,
                 "tempo" => 5,
                 "ocupacao" => 70,
-                "custo" => 15.00,
-                "encargos" => 70,
-                "noturno" => 20,
-                "domferiado" => 100,
+                "custo" => 0.00,
+                "encargos" => 0,
+                "noturno" => 0,
+                "domferiado" => 0,
                 "p5x2" => 1,
                 "p12x36" => 0,
                 "p6x1" => 0,
@@ -599,10 +648,10 @@ if (!function_exists('esci_default_funcoes')) {
                 "intervalo" => 120,
                 "tempo" => 10,
                 "ocupacao" => 80,
-                "custo" => 28.00,
-                "encargos" => 70,
-                "noturno" => 20,
-                "domferiado" => 100,
+                "custo" => 0.00,
+                "encargos" => 0,
+                "noturno" => 0,
+                "domferiado" => 0,
                 "p5x2" => 1,
                 "p12x36" => 0,
                 "p6x1" => 0,
@@ -631,20 +680,26 @@ if (!function_exists('esci_criar_cenario')) {
     function esci_criar_cenario(array $dados, bool $exemplo = true): int
     {
         $agora = date("Y-m-d H:i:s");
+        $baseJornada = strval($dados["base_jornada"] ?? "42");
+        if (!in_array($baseJornada, ["40", "42", "44"], true)) {
+            $baseJornada = "42";
+        }
+        $jornada = floatval($baseJornada);
         query(
             "INSERT INTO esci_cenario
                 (esci_nb_empresa, esci_tx_nome, esci_dt_inicio, esci_dt_fim, esci_tx_status,
-                 esci_nb_jornada, esci_nb_absenteismo, esci_tx_possuiCct, esci_tx_cctResumo,
+                 esci_nb_jornada, esci_tx_baseJornada, esci_nb_absenteismo, esci_tx_possuiCct, esci_tx_cctResumo,
                  esci_tx_base8h24, esci_tx_observacoes, esci_nb_userCadastro, esci_tx_dataCadastro,
                  esci_tx_dataAtualiza, esci_tx_escalaMinima)
-             VALUES (?,?,?,?, 'rascunho', ?,?,?,?,?,?,?,?,?,?)",
-            "isssddisssissi",
+             VALUES (?,?,?,?, 'rascunho', ?,?,?,?,?,?,?,?,?,?,?)",
+            "isssdsdisssissi",
             [
                 intval($dados["empresa_id"]),
                 strval($dados["nome"]),
                 strval($dados["data_inicio"]),
                 strval($dados["data_fim"]),
-                floatval($dados["jornada"] ?? 42),
+                $jornada,
+                $baseJornada,
                 floatval($dados["absenteismo"] ?? 10),
                 intval($dados["possui_cct"] ?? 0),
                 strval($dados["cct_resumo"] ?? ""),

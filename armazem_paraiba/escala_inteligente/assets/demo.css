@@ -283,6 +283,7 @@ body.demo-body {
     color: #1f2d3d;
 }
 .demo-result-head p { margin: 0; color: #52606d; }
+.demo-result-head .demo-small { margin-top: 3px; max-width: 620px; color: #7b8794; }
 .demo-result-stamp {
     border: 2px solid #f0b35b;
     color: #9a6500;

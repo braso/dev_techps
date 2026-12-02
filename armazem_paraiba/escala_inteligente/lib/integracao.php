@@ -575,6 +575,10 @@ if (!function_exists('esci_min_para_hhmm')) {
 if (!function_exists('esci_trabalha_no_dia')) {
     function esci_trabalha_no_dia(array $slot, string $data, string $inicioCenario): bool
     {
+        // Não monta escala antes do início do cenário.
+        if ($data < $inicioCenario) {
+            return false;
+        }
         if (strval($slot["regime"] ?? "") === "12x36") {
             $inicio = new DateTime($inicioCenario);
             $dia = new DateTime($data);
@@ -679,15 +683,44 @@ if (!function_exists('esci_horario_padrao_5x2')) {
     /**
      * Horário de trabalho para o modo cadastro. Usa o horário já cadastrado;
      * se não existir, monta um turno padrão a partir da jornada diária.
+     * Com base 42h + acordo para 8h24, ajusta a jornada efetiva para 8h24/dia.
      */
-    function esci_horario_padrao_5x2(array $funcionario): array
+    function esci_horario_padrao_5x2(array $funcionario, ?array $cenario = null): array
     {
+        // Base 42h + acordo para 8h24: o 5x2 do cadastro também passa a usar
+        // 8h24/dia a partir de 16/12/2026, mesmo que o cadastro tenha 8h/dia.
+        $forcar8h24 = false;
+        if ($cenario) {
+            $dataInicio = strval($cenario["esci_dt_inicio"] ?? date("Y-m-d"));
+            $baseEfetiva = esci_base_jornada_efetiva(
+                $cenario["esci_tx_baseJornada"] ?? "auto",
+                $cenario["esci_nb_jornada"] ?? 42,
+                $dataInicio
+            );
+            $base8h24 = strval($cenario["esci_tx_base8h24"] ?? "nenhuma");
+            $forcar8h24 = $baseEfetiva === "42"
+                && $base8h24 !== "nenhuma"
+                && $dataInicio >= "2026-12-16";
+        }
+
         if (!empty($funcionario["_horario"])) {
             $horario = $funcionario["_horario"];
+            $inicio = esci_time_to_min($horario["inicio"] ?? "", 480);
+            $fimHorario = esci_time_to_min($horario["fim"] ?? "", 1020);
+            $intervalo = max(0, min(240, esci_time_to_min($horario["intervalo"] ?? "00:00", 0)));
+            if ($forcar8h24) {
+                $presenca = 504 + $intervalo;
+                return [
+                    "inicio" => $inicio,
+                    "fim" => ($inicio + $presenca) % 1440,
+                    "intervalo" => $intervalo,
+                    "origem" => "ajustado_8h24",
+                ];
+            }
             return [
-                "inicio" => esci_time_to_min($horario["inicio"] ?? "", 480),
-                "fim" => esci_time_to_min($horario["fim"] ?? "", 1020),
-                "intervalo" => max(0, min(240, esci_time_to_min($horario["intervalo"] ?? "00:00", 0))),
+                "inicio" => $inicio,
+                "fim" => $fimHorario,
+                "intervalo" => $intervalo,
                 "origem" => "cadastro",
             ];
         }
@@ -695,6 +728,10 @@ if (!function_exists('esci_horario_padrao_5x2')) {
         $jornada = esci_time_to_min($funcionario["enti_tx_jornadaSemanal"] ?? "", 0);
         if ($jornada <= 0) {
             $jornada = 480;
+        }
+        $ajustou8h24 = $forcar8h24;
+        if ($ajustou8h24) {
+            $jornada = 504;
         }
         $turno = strtolower(trim(strval($funcionario["cad_param_turno"] ?? "")));
         $inicios = ["m" => 360, "t" => 780, "n" => 1320, "d" => 480];
@@ -706,7 +743,7 @@ if (!function_exists('esci_horario_padrao_5x2')) {
             "inicio" => $inicio,
             "fim" => ($inicio + $presenca) % 1440,
             "intervalo" => $intervalo,
-            "origem" => "padrao",
+            "origem" => $ajustou8h24 ? "ajustado_8h24" : "padrao",
         ];
     }
 }
@@ -955,7 +992,9 @@ if (!function_exists('esci_montar_escala_mensal')) {
                     if ($intervaloCad >= 0) {
                         $intervalo = min(240, $intervaloCad);
                     }
-                    $origemHorario = "cadastro";
+                    if ($origemHorario !== "ajustado_8h24") {
+                        $origemHorario = "cadastro";
+                    }
                 }
 
                 if ($funcionario) {
@@ -1243,7 +1282,14 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
                     }
                 }
 
-                $horario = esci_horario_padrao_5x2($funcionario);
+                $horario = esci_horario_padrao_5x2($funcionario, $cenario);
+                if (strval($horario["origem"]) === "ajustado_8h24") {
+                    $funcionario["_horario"] = [
+                        "inicio" => esci_min_to_time($horario["inicio"]),
+                        "fim" => esci_min_to_time($horario["fim"]),
+                        "intervalo" => esci_min_to_time($horario["intervalo"]),
+                    ];
+                }
                 $slots[] = [
                     "funcao_id" => $fid,
                     "funcao" => $funcao,

@@ -55,7 +55,7 @@ if (!function_exists('esci_render_heatmap')) {
             . '<span><i class="esci-legend-dot esci-heat-ok"></i> escalado cobre</span>'
             . '<span><i class="esci-legend-dot esci-heat-warn"></i> falta cobertura</span>'
             . '<span><i class="esci-legend-dot esci-heat-over"></i> sobra cobertura</span>'
-            . '<span class="esci-muted">Cada coluna é um bloco de 3h. O número é o pico do bloco.</span>'
+            . '<span class="esci-muted">Cada coluna é um bloco de 3h. O número é a maior demanda do bloco.</span>'
             . '</div>';
 
         foreach ($funcoes as $f) {
@@ -70,7 +70,7 @@ if (!function_exists('esci_render_heatmap')) {
                 . '<div class="table-responsive"><table class="table table-bordered esci-heatmap"><thead><tr>'
                 . '<th>Dia</th><th>Indicador</th>';
             foreach ($blocos as $b) {
-                $html .= '<th title="Pico do bloco de 3h">' . esci_e($b["label"]) . '</th>';
+                $html .= '<th title="Maior demanda do bloco de 3h">' . esci_e($b["label"]) . '</th>';
             }
             $html .= '</tr></thead><tbody>';
             for ($d = 0; $d < 7; $d++) {
@@ -93,7 +93,7 @@ if (!function_exists('esci_render_heatmap')) {
                     if ($v["req"] <= 0 && $v["cov"] <= 0) {
                         $html .= '<td class="esci-heat-empty" title="Sem demanda neste bloco">—</td>';
                     } else {
-                        $html .= '<td class="esci-heat-need" title="Pico necessário no bloco: ' . esci_e(rtrim(rtrim(number_format($v["req"], 1, ',', ''), '0'), ',')) . '">'
+                        $html .= '<td class="esci-heat-need" title="Maior demanda do bloco: ' . esci_e(rtrim(rtrim(number_format($v["req"], 1, ',', ''), '0'), ',')) . '">'
                             . esci_e(rtrim(rtrim(number_format($v["req"], 1, ',', ''), '0'), ','))
                             . '</td>';
                     }
@@ -288,7 +288,7 @@ if (!function_exists('esci_render_escala_nominal')) {
                 . '<h5><i class="fa fa-users"></i> ' . esci_e(esci_funcao_label($f)) . ' <span class="esci-muted">(' . count($funcionarios) . ' pessoa(s))</span></h5>'
                 . '<p class="esci-help">A grade abaixo é a semana 1. A coluna <strong>Domingos (4 sem)</strong> mostra em quais das próximas 4 semanas cada pessoa folga no domingo pelo rodízio.</p>'
                 . '<div class="table-responsive"><table class="table table-bordered esci-roster"><thead><tr>'
-                . '<th>Funcionário</th><th>Regime</th><th>Horário</th><th>Almoço</th><th>Horas/sem</th>';
+                . '<th>Funcionário</th><th>Regime</th><th>Horário</th><th title="Tempo de almoço/intervalo descontado da jornada efetiva">Almoço/intervalo</th><th>Horas/sem</th>';
             foreach ($dias as $dl) {
                 $html .= '<th>' . esci_e($dl) . '</th>';
             }
@@ -438,6 +438,7 @@ if (!function_exists('esci_render_escala_mensal')) {
                 . '<th class="esci-monthly-col-type">Vínculo</th>'
                 . '<th class="esci-monthly-col-regime">Regime</th>'
                 . '<th class="esci-monthly-col-time">Horário</th>'
+                . '<th class="esci-monthly-col-break" title="Tempo de almoço/intervalo descontado da jornada efetiva">Almoço</th>'
                 . '<th class="esci-monthly-col-hours">Horas</th>';
 
             foreach ($mensal["dias"] as $dia) {
@@ -468,6 +469,8 @@ if (!function_exists('esci_render_escala_mensal')) {
                 $origemTipo = strval($pessoa["origem_horario"] ?? "sugerido");
                 if ($origemTipo === "cadastro") {
                     $origem = "horário do cadastro";
+                } elseif ($origemTipo === "ajustado_8h24") {
+                    $origem = "horário ajustado 8h24";
                 } elseif ($origemTipo === "padrao") {
                     $origem = "horário padrão 5x2";
                 } else {
@@ -486,6 +489,7 @@ if (!function_exists('esci_render_escala_mensal')) {
                     . '<td><span class="esci-badge esci-badge-regime">' . esci_e($regime) . '</span></td>'
                     . '<td class="esci-monthly-time-col"><strong>' . esci_e($pessoa["horario"] ?? "") . '</strong>'
                     . '<small>' . esci_e($origem) . '</small></td>'
+                    . '<td class="esci-monthly-break">' . (intval($pessoa["intervalo"] ?? 0) > 0 ? intval($pessoa["intervalo"]) . ' min' : '—') . '</td>'
                     . '<td class="esci-monthly-hours"><strong>' . esci_e(esci_min_para_hhmm($pessoa["horas_min"] ?? 0)) . '</strong>'
                     . '<small>Dom: ' . intval($pessoa["domingos_trabalhados"] ?? 0) . ' trab.</small></td>';
 

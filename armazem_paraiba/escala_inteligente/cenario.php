@@ -34,17 +34,11 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
         $nome = trim(strval($_POST["nome"] ?? ""));
         $inicio = trim(strval($_POST["data_inicio"] ?? ""));
         $fim = trim(strval($_POST["data_fim"] ?? ""));
-        $jornada = max(20, min(44, floatval($_POST["jornada"] ?? 42)));
-        $baseJornada = strval($_POST["base_jornada"] ?? "auto");
-        if (!in_array($baseJornada, ["auto", "42", "40"], true)) {
-            $baseJornada = "auto";
+        $baseJornada = strval($_POST["base_jornada"] ?? "42");
+        if (!in_array($baseJornada, ["40", "42", "44"], true)) {
+            $baseJornada = "42";
         }
-        $jornadaAntes = $jornada;
-        if ($baseJornada === "40" && $jornada > 40) {
-            $jornada = 40;
-        } elseif ($baseJornada === "42" && $jornada > 42) {
-            $jornada = 42;
-        }
+        $jornada = floatval($baseJornada);
         $absenteismo = max(0, min(80, floatval($_POST["absenteismo"] ?? 10)));
         $possuiCct = !empty($_POST["possui_cct"]) ? 1 : 0;
         $cctResumo = trim(strval($_POST["cct_resumo"] ?? ""));
@@ -53,9 +47,21 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
         if (!in_array($base8h24, ["nenhuma", "cct", "stf"], true)) {
             $base8h24 = "nenhuma";
         }
+        if ($base8h24 === "cct" && !$possuiCct) {
+            esci_flash("Para usar CCT/acordo coletivo como base do 8h24, marque também 'Possui CCT ativa'.", "danger");
+            esci_redirect($base . "/cenario.php?id=" . $id . "&tab=operacao");
+        }
 
         if ($nome === "" || $inicio === "" || $fim === "" || strtotime($fim) < strtotime($inicio)) {
             esci_flash("Revise nome e período do cenário.", "danger");
+            esci_redirect($base . "/cenario.php?id=" . $id . "&tab=operacao");
+        }
+        if ($baseJornada === "44" && $inicio >= "2026-12-16") {
+            esci_flash("A base de 44h é legada e só pode ser usada até 15/12/2026. Escolha 42h ou 40h.", "danger");
+            esci_redirect($base . "/cenario.php?id=" . $id . "&tab=operacao");
+        }
+        if ($baseJornada === "42" && $inicio >= "2027-12-16") {
+            esci_flash("A base de 42h não é permitida a partir de 16/12/2027. Escolha 40h.", "danger");
             esci_redirect($base . "/cenario.php?id=" . $id . "&tab=operacao");
         }
 
@@ -107,11 +113,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
                 [$id, $d, $op["aberto"], $op["abre"], $op["fecha"], $op["24h"]]
             );
         }
-        $msgOperacao = "Operação atualizada.";
-        if (abs($jornadaAntes - $jornada) > 0.01) {
-            $msgOperacao .= " Jornada ajustada para " . rtrim(rtrim(number_format($jornada, 2, ',', ''), '0'), ',') . "h para respeitar a base escolhida.";
-        }
-        esci_flash($msgOperacao, "success");
+        esci_flash("Operação atualizada.", "success");
         esci_redirect($base . "/cenario.php?id=" . $id . "&tab=operacao");
     }
 
@@ -180,16 +182,40 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
             if ($p5x2 + $p12x36 + $p6x1 === 0) {
                 $p5x2 = 1;
             }
+            $horarioProprio = !empty($dados["horario_proprio"]) ? 1 : 0;
+            $abreFuncao = $horarioProprio ? esci_time_to_min($dados["abre_funcao"] ?? "", -1) : 0;
+            $fechaFuncao = $horarioProprio ? esci_time_to_min($dados["fecha_funcao"] ?? "", -1) : 1440;
+            if ($horarioProprio && ($abreFuncao < 0 || $fechaFuncao < 0 || $fechaFuncao <= $abreFuncao)) {
+                esci_flash("Revise o horário próprio da função: o fechamento precisa ser maior que a abertura.", "danger");
+                esci_redirect($base . "/cenario.php?id=" . $id . "&tab=funcoes");
+            }
+            $diasFuncao = [];
+            if ($horarioProprio && is_array($dados["dias_funcao"] ?? null)) {
+                foreach ($dados["dias_funcao"] as $diaFuncao) {
+                    $diaFuncao = intval($diaFuncao);
+                    if ($diaFuncao >= 0 && $diaFuncao <= 6) {
+                        $diasFuncao[$diaFuncao] = true;
+                    }
+                }
+                $diasFuncao = array_keys($diasFuncao);
+                sort($diasFuncao);
+            }
+            if (empty($diasFuncao)) {
+                $diasFuncao = [0, 1, 2, 3, 4, 5, 6];
+            }
+            $diasFuncaoStr = implode(",", $diasFuncao);
             query(
                 "UPDATE esci_funcao
                     SET esci_tx_nome = ?, esci_tx_tipo = ?, esci_tx_cargo = ?,
                         esci_nb_postos = ?, esci_nb_pessoas = ?,
                         esci_nb_intervaloMin = ?, esci_nb_custoHora = ?, esci_nb_encargos = ?,
                         esci_nb_adicNoturno = ?, esci_nb_adicDomFeriado = ?, esci_tx_permite5x2 = ?,
-                        esci_tx_permite12x36 = ?, esci_tx_permite6x1 = ?
+                        esci_tx_permite12x36 = ?, esci_tx_permite6x1 = ?,
+                        esci_tx_horarioProprio = ?, esci_nb_abreMin = ?, esci_nb_fechaMin = ?,
+                        esci_tx_diasProprios = ?
                   WHERE esci_nb_id = ? AND esci_nb_cenario = ?",
-                "sss" . "i" . str_repeat("d", 6) . str_repeat("i", 5),
-                [$nome, $tipo, $cargo, $postos, $pessoas, $intervalo, $custo, $encargos, $noturno, $domferiado, $p5x2, $p12x36, $p6x1, $fid, $id]
+                "sss" . "i" . str_repeat("d", 6) . str_repeat("i", 6) . "s" . str_repeat("i", 2),
+                [$nome, $tipo, $cargo, $postos, $pessoas, $intervalo, $custo, $encargos, $noturno, $domferiado, $p5x2, $p12x36, $p6x1, $horarioProprio, $abreFuncao, $fechaFuncao, $diasFuncaoStr, $fid, $id]
             );
         }
         query("UPDATE esci_cenario SET esci_tx_status = 'rascunho', esci_tx_dataAtualiza = NOW() WHERE esci_nb_id = ?", "i", [$id]);
@@ -214,7 +240,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
                  esci_nb_tempoMedio, esci_nb_ocupacao, esci_nb_custoHora, esci_nb_encargos,
                  esci_nb_adicNoturno, esci_nb_adicDomFeriado, esci_tx_permite5x2,
                  esci_tx_permite12x36, esci_tx_permite6x1, esci_nb_ordem, esci_tx_ativo)
-             VALUES (?,?,?,?,1,60,5,80,15,70,20,100,1,1,0,?,1)",
+             VALUES (?,?,?,?,1,60,5,80,0,0,0,0,1,1,0,?,1)",
             "isssi",
             [$id, $nome, $tipo, $cargo, $ordem]
         );
@@ -259,8 +285,16 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
                 }
                 $modo = "pessoas";
                 $valores = [];
+                $todosZero = true;
                 foreach (esci_dias_semana() as $d => $label) {
-                    $valores[(string)$d] = max(0, floatval($linha[$d] ?? 0));
+                    $v = max(0, floatval($linha[$d] ?? 0));
+                    $valores[(string)$d] = $v;
+                    if ($v > 0.001) {
+                        $todosZero = false;
+                    }
+                }
+                if ($todosZero) {
+                    $modo = "livre";
                 }
                 $preparadas[] = [
                     "inicio" => $inicio,
@@ -350,12 +384,14 @@ $propostaDesatualizada = $proposta && strval($cenario["esci_tx_status"] ?? "") !
 $flash = esci_take_flash();
 $dias = esci_dias_semana();
 $diasFull = esci_dias_semana_full();
-$baseJornada = strval($cenario["esci_tx_baseJornada"] ?? "auto");
-if (!in_array($baseJornada, ["auto", "42", "40"], true)) {
-    $baseJornada = "auto";
-}
+$baseJornada = esci_base_jornada_efetiva(
+    $cenario["esci_tx_baseJornada"] ?? "auto",
+    $cenario["esci_nb_jornada"] ?? 0,
+    $cenario["esci_dt_inicio"]
+);
 $limite = esci_limite_semanal($cenario["esci_dt_inicio"], $baseJornada);
 $base8h24 = strval($cenario["esci_tx_base8h24"] ?? "nenhuma");
+$base8h24Resumo = $cenario["esci_dt_inicio"] >= "2026-12-16" ? $base8h24 : "nenhuma";
 $possuiCct = intval($cenario["esci_tx_possuiCct"] ?? 0) === 1;
 $escalaMinima = intval($cenario["esci_tx_escalaMinima"] ?? 0) === 1;
 $gerarCadastro = intval($cenario["esci_tx_gerarCadastro"] ?? 0) === 1;
@@ -393,7 +429,7 @@ cabecalho("Escala Inteligente");
                 <span class="esci-dot">•</span>
                 <?= esci_e(esci_data_br($cenario["esci_dt_inicio"])) ?> a <?= esci_e(esci_data_br($cenario["esci_dt_fim"])) ?>
                 <span class="esci-dot">•</span>
-                <span title="Base semanal aplicada ao cálculo. A lei prevê 42h até 15/12/2027 e 40h a partir de 16/12/2027.">Base semanal: <strong><?= esci_e(esci_limite_label($cenario["esci_dt_inicio"], $baseJornada)) ?></strong> <span class="esci-muted">(<?= esci_e(esci_base_jornada_label($baseJornada)) ?>)</span></span>
+                <span title="Base semanal aplicada ao cálculo. A lei prevê 44h até 15/12/2026, 42h até 15/12/2027 e 40h a partir de 16/12/2027.">Base semanal: <strong><?= esci_e(esci_base_jornada_resumo($baseJornada, $base8h24Resumo)) ?></strong></span>
                 <span class="esci-dot">•</span>
                 <span class="esci-badge <?= $possuiCct ? "esci-badge-ok" : "esci-badge-soft" ?>" title="<?= $possuiCct ? "A empresa possui CCT ativa; o sistema usa essa informação nos alertas" : "Nenhuma CCT marcada; alguns padrões podem exigir validação" ?>"><?= $possuiCct ? "Com CCT" : "Sem CCT" ?></span>
                 <?php if ($gerarCadastro): ?>
@@ -419,9 +455,9 @@ cabecalho("Escala Inteligente");
     <ul class="nav nav-tabs esci-tabs">
         <?php
         $tabs = [
-            "operacao" => ["1", "Operação", "fa-clock-o", "Dias, horários e jornada contratual"],
+            "operacao" => ["1", "Operação", "fa-clock-o", "Dias, horários e jornada semanal"],
             "funcoes" => ["2", "Funções", "fa-users", "Quem compõe a operação e quanto custa"],
-            "demanda" => ["3", "Demanda e picos", "fa-line-chart", "Necessidade de pessoas por horário"],
+            "demanda" => ["3", "Demanda por horário", "fa-line-chart", "Quantidade de pessoas por faixa de horário"],
             "padroes" => ["4", "Padrões", "fa-balance-scale", "5x2, 12x36, 6x1 e elegibilidade por função"],
             "resultado" => ["5", "Resultado", "fa-check-square-o", "Cobertura, headcount, custo e alertas"],
             "mensal" => ["6", "Escala mensal", "fa-calendar", "Escala do mês com funcionários do cadastro e impressão"],
@@ -445,8 +481,8 @@ cabecalho("Escala Inteligente");
             <div class="esci-card">
                 <div class="esci-card-title">
                     <span class="esci-kicker">Passo 1</span>
-                    <h3>Horário do posto</h3>
-                    <p>Informe quando o posto abre, se funciona 24h e qual a jornada contratual. A base semanal pode seguir a lei automaticamente, 42h ou 40h.</p>
+                    <h3>Horário de funcionamento</h3>
+                    <p>Informe o funcionamento, a jornada semanal e se existe acordo para 8h24. A base é validada pela data de início do cenário.</p>
                 </div>
                 <form method="post" action="<?= esci_e($base . "/cenario.php?id=" . $id) ?>" class="esci-integration-box esci-integration-form">
                     <?php
@@ -554,33 +590,28 @@ cabecalho("Escala Inteligente");
                         </div>
                     </div>
                     <div class="row">
-                        <div class="col-sm-3">
-                            <label>Jornada contratual (h/sem)</label>
-                            <input type="number" name="jornada" class="form-control" value="<?= esci_e($cenario["esci_nb_jornada"]) ?>" min="20" max="44" step="0.5">
-                            <small class="esci-help">Carga semanal do contrato. Base aplicada: <?= esci_e(esci_limite_label($cenario["esci_dt_inicio"], $baseJornada)) ?>.</small>
-                        </div>
-                        <div class="col-sm-3">
-                            <label>Base semanal de cálculo</label>
+                        <div class="col-sm-4">
+                            <label>Jornada semanal (base de cálculo)</label>
                             <select name="base_jornada" class="form-control">
-                                <option value="auto" <?= $baseJornada === "auto" ? "selected" : "" ?>>Automática pela lei</option>
-                                <option value="42" <?= $baseJornada === "42" ? "selected" : "" ?>>42h — transição</option>
-                                <option value="40" <?= $baseJornada === "40" ? "selected" : "" ?>>40h — após 2027</option>
+                                <option value="40" <?= $baseJornada === "40" ? "selected" : "" ?>>40h — 8h/dia</option>
+                                <option value="42" <?= $baseJornada === "42" ? "selected" : "" ?>>42h — 8h24/dia com acordo</option>
+                                <option value="44" <?= $baseJornada === "44" ? "selected" : "" ?>>44h — legado até 15/12/2026</option>
                             </select>
-                            <small class="esci-help">42h até 15/12/2027; 40h a partir de 16/12/2027. A escolha manual nunca supera o teto legal e ajusta a jornada contratual para baixo se necessário.</small>
+                            <small class="esci-help">Uma única base para o cenário. 40h: 8h/dia. 42h: 8h24/dia quando houver acordo para 8h24. 44h: legado.</small>
                         </div>
-                        <div class="col-sm-3">
+                        <div class="col-sm-4">
                             <label>Absenteísmo/férias (%)</label>
                             <input type="number" name="absenteismo" class="form-control" value="<?= esci_e($cenario["esci_nb_absenteismo"]) ?>" min="0" max="50" step="0.5">
                             <small class="esci-help">Faltas/férias estimadas. Gera a reserva de pessoas.</small>
                         </div>
-                        <div class="col-sm-3">
-                            <label>Base para 8h24</label>
+                        <div class="col-sm-4">
+                            <label>Acordo para 8h24</label>
                             <select name="base8h24" class="form-control">
-                                <option value="nenhuma" <?= $base8h24 === "nenhuma" ? "selected" : "" ?>>Nenhuma — 8h/dia (40h)</option>
+                                <option value="nenhuma" <?= $base8h24 === "nenhuma" ? "selected" : "" ?>>Nenhum — usar 8h/dia</option>
                                 <option value="cct" <?= $base8h24 === "cct" ? "selected" : "" ?>>CCT/acordo coletivo</option>
                                 <option value="stf" <?= $base8h24 === "stf" ? "selected" : "" ?>>Decisão judicial (STF)</option>
                             </select>
-                            <small class="esci-help">Sem base legal, o motor não cria turnos de 8h24.</small>
+                            <small class="esci-help">Com base 42h e este acordo ativo, os turnos 5x2 são gerados em 8h24/dia (42h/semana). Sem acordo, ficam em 8h/dia. Se a função também permitir 12x36, o motor compara os dois e escolhe o que melhor atende à demanda.</small>
                         </div>
                     </div>
                     <div class="row">
@@ -599,7 +630,7 @@ cabecalho("Escala Inteligente");
                     <?= esci_render_help_details(
                         "Como preencher o funcionamento",
                         "<ul>"
-                        . "<li><strong>Aberto:</strong> desmarque se o posto não funciona naquele dia.</li>"
+                        . "<li><strong>Aberto:</strong> desmarque se o negócio não funciona naquele dia.</li>"
                         . "<li><strong>24h:</strong> marque se funciona sem interrupção; os horários ficam desabilitados.</li>"
                         . "<li><strong>Abre/Fecha:</strong> horário de abertura e fechamento. Use HH:MM, por exemplo 08:00 e 22:00.</li>"
                         . "<li>Para operação que vira a noite, marque <strong>24h</strong>. Janelas parciais que cruzam a meia-noite ainda não são suportadas.</li>"
@@ -610,7 +641,7 @@ cabecalho("Escala Inteligente");
                             <thead>
                                 <tr>
                                     <th title="Dia da semana">Dia</th>
-                                    <th title="Desmarque se o posto fecha neste dia">Aberto</th>
+                                    <th title="Desmarque se a operação fecha neste dia">Aberto</th>
                                     <th title="Marque se funciona sem interrupção">24h</th>
                                     <th title="Horário de abertura">Abre</th>
                                     <th title="Horário de fechamento">Fecha</th>
@@ -636,7 +667,7 @@ cabecalho("Escala Inteligente");
                         <div class="col-sm-12">
                             <label>Observações</label>
                             <textarea name="observacoes" class="form-control" rows="2"><?= esci_e($cenario["esci_tx_observacoes"]) ?></textarea>
-                            <small class="esci-help">Picos, obras, feriados, regras locais ou premissas que o gestor precisa lembrar.</small>
+                            <small class="esci-help">Demanda, obras, feriados, regras locais ou premissas que o gestor precisa lembrar.</small>
                         </div>
                     </div>
                     <div class="esci-form-actions">
@@ -650,17 +681,18 @@ cabecalho("Escala Inteligente");
             <div class="esci-card">
                 <div class="esci-card-title">
                     <span class="esci-kicker">Passo 2</span>
-                    <h3>Funções do posto</h3>
+                    <h3>Funções da operação</h3>
                     <p>Informe quantos <strong>postos de trabalho</strong> a função possui e, se quiser, quantas <strong>pessoas</strong> deseja para ela. Se os dois ficarem em 0, o sistema gera o mínimo automático. As faixas de demanda podem elevar a necessidade.</p>
                 </div>
-                <p class="esci-legend-line"><strong>Legenda rápida:</strong> <strong>Função</strong> = Ocupação do cadastro de funcionário; <strong>Tipo</strong> = Cargo do cadastro; <strong>Postos</strong> = quantidade de locais de trabalho; <strong>Pessoas</strong> = quantas pessoas você quer para a função em todo horário aberto (vence os postos); <strong>Base automática</strong> = 0/0 usa o mínimo do sistema; <strong>Almoço/intervalo</strong> = minutos descontados da presença; <strong>Adicionais</strong> = % sobre a hora; <strong>5x2/12x36/6x1</strong> = padrões permitidos. Para uma janela específica (ex.: gerente 08–18), deixe Postos/Pessoas em 0 e use as faixas de demanda.</p>
+                <p class="esci-legend-line"><strong>Legenda rápida:</strong> <strong>Função</strong> = Ocupação do cadastro de funcionário; <strong>Tipo</strong> = Cargo do cadastro; <strong>Postos</strong> = quantidade de locais de trabalho; <strong>Pessoas</strong> = quantas pessoas você quer para a função em todo horário aberto (vence os postos); <strong>Base automática</strong> = 0/0 usa o mínimo do sistema; <strong>Almoço/intervalo</strong> = minutos descontados da presença; <strong>Adicionais</strong> = % sobre a hora; <strong>5x2/12x36/6x1</strong> = padrões permitidos. Se a função tiver horário diferente da operação (ex.: gerente 08–18), use o bloco <strong>Horário específico por função</strong>.</p>
                 <?= esci_render_help_details(
                     "O que significa cada coluna?",
                     "<ul>"
                     . "<li><strong>Função:</strong> Ocupação do cadastro de funcionário (Motorista, Ajudante, Funcionário, Terceirizado etc.).</li>"
                     . "<li><strong>Tipo:</strong> Cargo cadastrado no módulo de Cargo. Ex.: Gerente Administrativo, Motorista de Bitrem, Frentista.</li>"
                     . "<li><strong>Postos:</strong> quantidade de locais de trabalho da função. Ex.: 4 bombas, 2 guichês, 3 consultórios.</li>"
-                    . "<li><strong>Pessoas:</strong> quantas pessoas você quer para a função em todo horário aberto. Ex.: 2 frentistas para 4 bombas, 1 médico para 2 consultórios. Se preenchido, vence os postos. Para uma janela específica (ex.: gerente 08–18), deixe 0 e informe a demanda por faixa.</li>"
+                    . "<li><strong>Pessoas:</strong> quantas pessoas você quer para a função em todo horário aberto. Ex.: 2 frentistas para 4 bombas, 1 médico para 2 consultórios. Se preenchido, vence os postos.</li>"
+                    . "<li><strong>Horário específico por função:</strong> use quando a função não segue o horário da operação. Ex.: operação 24h, gerente 08–18. A base e as faixas são consideradas somente dentro dessa janela.</li>"
                     . "<li><strong>Base automática:</strong> se postos e pessoas ficarem em 0, o sistema usa o mínimo automático. A gerência usa 1 pessoa no horário administrativo padrão (08–18, seg–sex) quando não há demanda.</li>"
                     . "<li><strong>Almoço/intervalo:</strong> tempo de pausa dentro do turno. Ex.: presença 08–18 (10h) com 2h de almoço = 8h efetivas de trabalho.</li>"
                     . "<li><strong>Custo/hora:</strong> custo bruto da hora, antes dos encargos.</li>"
@@ -745,6 +777,60 @@ cabecalho("Escala Inteligente");
                             </table>
                         </div>
                         <p class="esci-help"><strong>Base da função:</strong> pessoas &gt; postos &gt; mínimo automático. Ex.: 4 postos e 2 pessoas = 2; 4 postos e 0 pessoas = 4; 0/0 = mínimo automático.</p>
+
+                        <hr>
+                        <h4 class="esci-subtitle">Horário específico por função</h4>
+                        <p class="esci-muted">Use quando a função não segue o horário da operação. Ex.: a operação é 24h, mas o gerente trabalha das 08:00 às 18:00. O sistema calcula a demanda da função somente dentro dessa janela.</p>
+                        <div class="table-responsive">
+                            <table class="table table-bordered esci-table">
+                                <thead>
+                                    <tr>
+                                        <th>Função</th>
+                                        <th title="Marque para a função ter um horário diferente da operação">Horário próprio</th>
+                                        <th title="Início da janela da função">Abre</th>
+                                        <th title="Fim da janela da função">Fecha</th>
+                                        <th title="Dias em que a função funciona">Dias</th>
+                                        <th>Leitura</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($funcoes as $f): $fidHorario = intval($f["esci_nb_id"]); ?>
+                                        <?php
+                                        $temHorarioProprio = intval($f["esci_tx_horarioProprio"] ?? 0) === 1;
+                                        $abreHorario = $temHorarioProprio
+                                            ? intval($f["esci_nb_abreMin"] ?? 480)
+                                            : 480;
+                                        $fechaHorario = $temHorarioProprio
+                                            ? intval($f["esci_nb_fechaMin"] ?? 1080)
+                                            : 1080;
+                                        ?>
+                                        <tr>
+                                            <td><strong><?= esci_e(esci_funcao_label($f)) ?></strong></td>
+                                            <td class="esci-center">
+                                                <input type="checkbox" name="funcoes[<?= $fidHorario ?>][horario_proprio]" value="1" <?= $temHorarioProprio ? "checked" : "" ?>>
+                                            </td>
+                                            <td><input type="text" name="funcoes[<?= $fidHorario ?>][abre_funcao]" class="form-control esci-time" value="<?= esci_e(esci_min_to_time($abreHorario)) ?>" maxlength="5" title="Abertura da função. Ex.: 08:00"></td>
+                                            <td><input type="text" name="funcoes[<?= $fidHorario ?>][fecha_funcao]" class="form-control esci-time" value="<?= esci_e(esci_min_to_time($fechaHorario)) ?>" maxlength="5" title="Fechamento da função. Ex.: 18:00"></td>
+                                            <td class="esci-days-check">
+                                                <?php
+                                                $diasFuncaoAtuais = $temHorarioProprio
+                                                    ? array_map("intval", explode(",", strval($f["esci_tx_diasProprios"] ?? "0,1,2,3,4,5,6")))
+                                                    : array_keys($dias);
+                                                ?>
+                                                <?php foreach ($dias as $d => $dl): ?>
+                                                    <label title="<?= esci_e($dl) ?>">
+                                                        <input type="checkbox" name="funcoes[<?= $fidHorario ?>][dias_funcao][]" value="<?= intval($d) ?>" <?= in_array(intval($d), $diasFuncaoAtuais, true) ? "checked" : "" ?>>
+                                                        <?= esci_e($dl) ?>
+                                                    </label>
+                                                <?php endforeach; ?>
+                                            </td>
+                                            <td><small class="esci-muted"><?= $temHorarioProprio ? "Janela própria da função." : "Segue o horário da operação." ?></small></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+
                         <div class="esci-form-actions">
                             <button type="submit" class="btn btn-primary"><i class="fa fa-save"></i> Salvar funções</button>
                             <a href="<?= esci_e($base . "/cenario.php?id=" . $id . "&tab=demanda") ?>" class="btn btn-default">Ir para demanda <i class="fa fa-arrow-right"></i></a>
@@ -782,19 +868,19 @@ cabecalho("Escala Inteligente");
             <div class="esci-card">
                 <div class="esci-card-title">
                     <span class="esci-kicker">Passo 3</span>
-                    <h3>Demanda e picos</h3>
-                    <p>Cada linha é uma faixa de horário. Preencha a quantidade de <strong>pessoas</strong> por dia. Se não quiser detalhar nada, mantenha a opção <strong>Não exigir demanda detalhada</strong> marcada.</p>
+                    <h3>Demanda por horário</h3>
+                    <p>Cada linha é uma faixa de horário. Preencha a quantidade de <strong>pessoas</strong> por dia. Se a linha ficar toda em <strong>0</strong>, ela fica <strong>livre</strong>: o sistema usa a maior demanda do dia naquele horário. Se não quiser detalhar nada, mantenha a opção <strong>Ignorar demanda detalhada</strong> marcada.</p>
                 </div>
 
-                <p class="esci-legend-line"><strong>Legenda rápida:</strong> cada coluna é um dia; os valores são <strong>pessoas</strong>; faixas não podem se sobrepor. A necessidade do horário é o <strong>maior valor</strong> entre a base da função (Postos/Pessoas) e a faixa de demanda.</p>
+                <p class="esci-legend-line"><strong>Legenda rápida:</strong> cada coluna é um dia; os valores são <strong>quantidades exatas</strong> de pessoas e prevalecem sobre a base. Linha toda em <strong>0</strong> = faixa <strong>livre</strong>: o sistema usa a maior demanda do dia. Faixas não podem se sobrepor. Para uma função com horário diferente da operação (ex.: gerente 08–18), use <strong>Horário específico por função</strong> na aba Funções.</p>
                 <?= esci_render_help_details(
                     "Como preencher a demanda",
                     "<ol>"
                     . "<li>Cada linha é uma <strong>faixa de horário</strong>. Ex.: 18:00–22:00.</li>"
-                    . "<li>Preencha a quantidade de <strong>pessoas</strong> em cada dia da semana. Zero significa que a faixa não exige ninguém naquele dia.</li>"
+                    . "<li>Preencha a quantidade de <strong>pessoas</strong> em cada dia. O valor é uma quantidade exata: se a base da função for 2 e a faixa pedir 1, naquele horário vale 1.</li>"
+                    . "<li>Se todos os dias da linha ficarem em <strong>0</strong>, a faixa fica <strong>livre</strong>: o sistema usa a maior demanda do dia e distribui o restante nos outros horários.</li>"
                     . "<li>As faixas não podem se sobrepor.</li>"
-                    . "<li>A base vem da aba <strong>Funções</strong>: Pessoas &gt; Postos &gt; mínimo automático.</li>"
-                    . "<li>Se a faixa pedir mais que a base, vale a faixa. Se pedir menos, vale a base. O sistema nunca soma os dois.</li>"
+                    . "<li>A base vem da aba <strong>Funções</strong>: Pessoas &gt; Postos &gt; mínimo automático. Fora das faixas, a base continua valendo.</li>"
                     . "<li>Use o botão de seta para copiar o valor de domingo para os outros dias e o X para remover a faixa.</li>"
                     . "<li><strong>Ignorar demanda detalhada:</strong> se marcada, as faixas são ignoradas e o sistema usa somente a base de Postos/Pessoas.</li>"
                     . "</ol>"
@@ -852,7 +938,7 @@ cabecalho("Escala Inteligente");
                                             Postos: <?= esci_e($f["esci_nb_postos"] ?? 0) ?> ·
                                             Pessoas: <?= esci_e($f["esci_nb_pessoas"] ?? 0) ?>
                                         </p>
-                                        <small class="esci-help">Informe pessoas por faixa. A base da função é o piso; a faixa pode elevar.</small>
+                                        <small class="esci-help">Informe pessoas por faixa. O valor da faixa prevalece sobre a base. Linha toda em 0 fica livre e usa a maior demanda do dia.</small>
                                     </div>
                                     <button type="button" class="btn btn-default btn-sm esci-add-faixa" data-target="faixas-<?= $fid ?>" data-template="tpl-faixa-<?= $fid ?>" title="Cria uma nova faixa de horário para esta função">
                                         <i class="fa fa-plus"></i> Adicionar faixa
@@ -864,19 +950,32 @@ cabecalho("Escala Inteligente");
                                             <tr>
                                                 <th title="Início da faixa de horário">Início</th>
                                                 <th title="Fim da faixa de horário">Fim</th>
-                                                <?php foreach ($dias as $dl): ?><th title="Necessidade neste dia"><?= esci_e($dl) ?></th><?php endforeach; ?>
+                                                <?php foreach ($dias as $dl): ?><th title="Quantidade exata neste dia. Linha toda em 0 fica livre e usa a maior demanda do dia"><?= esci_e($dl) ?></th><?php endforeach; ?>
                                                 <th></th>
                                             </tr>
                                         </thead>
                                         <tbody id="faixas-<?= $fid ?>">
                                             <?php foreach ($rows as $i => $row): ?>
+                                                <?php
+                                                $rowTodosZero = true;
+                                                foreach (($row["valores"] ?? []) as $vRow) {
+                                                    if (floatval($vRow) > 0.001) {
+                                                        $rowTodosZero = false;
+                                                        break;
+                                                    }
+                                                }
+                                                $ehLivre = in_array(strval($row["esci_tx_modo"] ?? ""), ["livre", "pico"], true) || $rowTodosZero;
+                                                ?>
                                                 <tr class="esci-faixa-row">
                                                     <td><input type="text" name="faixas[<?= $fid ?>][<?= $i ?>][inicio]" class="form-control esci-time" value="<?= esci_e(esci_min_to_time($row["esci_nb_inicioMin"])) ?>" maxlength="5" title="Início da faixa. Ex.: 18:00" required></td>
                                                     <td><input type="text" name="faixas[<?= $fid ?>][<?= $i ?>][fim]" class="form-control esci-time" value="<?= esci_e(esci_min_to_time($row["esci_nb_fimMin"])) ?>" maxlength="5" title="Fim da faixa. Ex.: 22:00" required></td>
                                                     <?php foreach ($dias as $d => $dl): $v = $row["valores"][(string)$d] ?? ($row["valores"][$d] ?? 0); ?>
-                                                        <td><input type="number" name="faixas[<?= $fid ?>][<?= $i ?>][<?= $d ?>]" class="form-control esci-demand-input" value="<?= esci_e($v) ?>" min="0" step="0.01" title="Necessidade de <?= esci_e($dl) ?> em pessoas"></td>
+                                                        <td><input type="number" name="faixas[<?= $fid ?>][<?= $i ?>][<?= $d ?>]" class="form-control esci-demand-input" value="<?= esci_e($v) ?>" min="0" step="0.01" title="Quantidade exata de pessoas em <?= esci_e($dl) ?>. Deixe toda a linha em 0 para deixar a faixa livre"></td>
                                                     <?php endforeach; ?>
                                                     <td class="esci-nowrap">
+                                                        <?php if ($ehLivre): ?>
+                                                            <span class="esci-badge esci-badge-warn" title="Sem quantidade definida: usa a maior demanda do dia">Livre</span>
+                                                        <?php endif; ?>
                                                         <button type="button" class="btn btn-default btn-xs esci-copy-row" title="Copiar domingo para todos os dias"><i class="fa fa-arrows-h"></i></button>
                                                         <button type="button" class="btn btn-default btn-xs esci-btn-danger esci-remove-faixa" title="Remover"><i class="fa fa-times"></i></button>
                                                     </td>
@@ -908,9 +1007,9 @@ cabecalho("Escala Inteligente");
                     </form>
                     <div class="esci-note">
                         <i class="fa fa-info-circle"></i>
-                        A necessidade de cada horário é o <strong>maior valor</strong> entre a base da função
-                        (Postos/Pessoas) e a faixa de demanda. O sistema não soma os dois.
-                        Se a função não tiver base nem faixa, aplica o mínimo automático.
+                        Fora das faixas, vale a base da função (Postos/Pessoas). Dentro de uma faixa
+                        preenchida, vale a <strong>quantidade exata</strong> informada, para cima ou para baixo.
+                        Linha toda em zero fica <strong>livre</strong> e usa a maior demanda do dia. O sistema não soma base e faixa.
                     </div>
                 <?php endif; ?>
             </div>
@@ -925,7 +1024,7 @@ cabecalho("Escala Inteligente");
                 <div class="esci-pattern-legend">
                     <div>
                         <h5><i class="fa fa-calendar-check-o"></i> 5x2</h5>
-                        <p>Cinco dias de trabalho e dois de folga, que podem ser consecutivos ou não. Pode ser fixo (ex.: seg–sex) ou rotativo. Turnos de 8h (40h) ou 8h24 (42h, com base legal).</p>
+                        <p>Cinco dias de trabalho e dois de folga, que podem ser consecutivos ou não. Pode ser fixo (ex.: seg–sex) ou rotativo. Turnos de 8h (40h) ou 8h24 (42h, quando a base for 42h e houver acordo ativo). Quando a função também permite 12x36, o motor compara os dois regimes e escolhe o que melhor atende à demanda.</p>
                     </div>
                     <div>
                         <h5><i class="fa fa-clock-o"></i> 12x36</h5>
@@ -992,7 +1091,7 @@ cabecalho("Escala Inteligente");
                                     <td><?= intval($f["esci_tx_permite6x1"]) ? '<span class="esci-badge esci-badge-warn">Sim</span>' : '<span class="esci-badge esci-badge-soft">Não</span>' ?></td>
                                     <td><small class="esci-muted">
                                         <?php if ($cenario["esci_dt_fim"] >= "2026-12-16"): ?>
-                                            A partir de 16/12/2026, 6x1 não é regra geral. 5x2 e 12x36 seguem o limite de <?= esci_e(esci_limite_label($cenario["esci_dt_inicio"])) ?>.
+                                            A partir de 16/12/2026, 6x1 não é regra geral. 5x2 e 12x36 seguem a base de <?= esci_e(esci_base_jornada_resumo($baseJornada, $base8h24Resumo)) ?>.
                                         <?php else: ?>
                                             Cenário anterior à EC 141/2026: 6x1 ainda pode ser simulado, mas deve ser migrado.
                                         <?php endif; ?>
@@ -1042,7 +1141,7 @@ cabecalho("Escala Inteligente");
                     <div>
                         <span class="esci-kicker">Resultado</span>
                         <h3>Proposta v<?= intval($proposta["esci_nb_versao"]) ?></h3>
-                        <p class="esci-muted">Gerada em <?= esci_e(date('d/m/Y H:i', strtotime($proposta["esci_tx_dataCadastro"]))) ?> · <?= esci_e(esci_limite_label($cenario["esci_dt_inicio"], $baseJornada)) ?> de base semanal</p>
+                        <p class="esci-muted">Gerada em <?= esci_e(date('d/m/Y H:i', strtotime($proposta["esci_tx_dataCadastro"]))) ?> · <?= esci_e(esci_base_jornada_resumo($baseJornada, $base8h24Resumo)) ?> como base semanal</p>
                     </div>
                     <div class="esci-result-actions">
                         <form method="post" action="<?= esci_e($base . "/cenario.php?id=" . $id) ?>">
@@ -1141,7 +1240,7 @@ cabecalho("Escala Inteligente");
                                 <?php if ($escalaMinimaProposta): ?>
                                     A flag <strong>Ignorar demanda detalhada</strong> estava marcada; as faixas não foram consideradas.
                                 <?php else: ?>
-                                    Se houver faixas de demanda, a necessidade do horário é o <strong>maior valor</strong> entre a base e a faixa; nunca a soma.
+                                    Faixas preenchidas definem a <strong>quantidade exata</strong> do horário e prevalecem sobre a base. Faixas com todos os dias em zero ficam <strong>livres</strong> e recebem a maior demanda do dia. O sistema não soma base e faixa.
                                 <?php endif; ?>
                             </p>
                             <p>A gerência sem base explícita e sem faixas usa 1 pessoa no horário administrativo padrão (08–18, seg–sex). O horário do turno é a <strong>presença</strong> (ex.: 08–18). O almoço/intervalo é descontado das <strong>horas efetivas</strong> e do custo (ex.: 10h de presença − 2h de almoço = 8h efetivas); a escala nominal usa a presença.</p>
@@ -1153,7 +1252,8 @@ cabecalho("Escala Inteligente");
                         </div>
                         <div>
                             <h4><i class="fa fa-shield"></i> Limites</h4>
-                            <p>O cenário usa o limite de <?= esci_e(esci_limite_label($cenario["esci_dt_inicio"])) ?>. 8h24 só entra se houver CCT/decisão judicial marcada.</p>
+                            <p>O cenário usa <?= esci_e(esci_base_jornada_resumo($baseJornada, $base8h24Resumo)) ?>. 8h24 só entra na base 42h e com CCT/decisão judicial marcada.</p>
+                            <p>Se a função permitir 5x2 e 12x36, o motor compara os dois regimes e escolhe o que melhor atende à demanda, evitando excesso de pessoas nos horários com quantidade exata.</p>
                             <p>12x36 tem média de 42h; após 16/12/2027 o teto de 40h exige adequação e validação específica.</p>
                         </div>
                     </div>
@@ -1233,7 +1333,7 @@ cabecalho("Escala Inteligente");
                                 <?= esci_e($cenario["empr_tx_nome"] ?? "Empresa") ?> ·
                                 <?= esci_e(esci_data_br($mensal["inicio"])) ?> a <?= esci_e(esci_data_br($mensal["fim"])) ?> ·
                                 <?php if (!$modoCadastro): ?>
-                                    <?= esci_e(esci_limite_label($cenario["esci_dt_inicio"], $baseJornada)) ?> de base semanal ·
+                                    <?= esci_e(esci_base_jornada_resumo($baseJornada, $base8h24Resumo)) ?> como base semanal ·
                                 <?php endif; ?>
                                 <?= esci_e($origemMensal) ?> ·
                                 emitido em <?= date("d/m/Y H:i") ?>

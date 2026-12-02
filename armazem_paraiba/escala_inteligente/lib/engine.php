@@ -28,6 +28,8 @@ if (!function_exists('esci_calcular_demanda')) {
     {
         $porFuncao = [];
         $horasFuncao = [];
+        $exatoPorFuncao = [];
+        $livrePorFuncao = [];
         $ignorarDemanda = intval($cenario["esci_tx_escalaMinima"] ?? 0) === 1;
 
         foreach ($funcoes as $f) {
@@ -38,6 +40,38 @@ if (!function_exists('esci_calcular_demanda')) {
             $janela = strval($baseInfo["janela"] ?? "todas");
             $diasBase = $baseInfo["dias"] ?? null;
             $req = array_fill(0, ESCI_TOTAL_BUCKETS, 0.0);
+            $exato = array_fill(0, ESCI_TOTAL_BUCKETS, 0);
+            $livre = array_fill(0, ESCI_TOTAL_BUCKETS, 0);
+
+            // Horário específico da função: a função pode funcionar em uma
+            // janela diferente da operação (ex.: operação 24h, gerente 08–18).
+            $funcaoInicio = null;
+            $funcaoFim = null;
+            $diasFuncao = null;
+            if (intval($f["esci_tx_horarioProprio"] ?? 0) === 1) {
+                $fi = max(0, min(1440, intval($f["esci_nb_abreMin"] ?? 0)));
+                $ff = max(0, min(1440, intval($f["esci_nb_fechaMin"] ?? 1440)));
+                if ($ff > $fi) {
+                    $funcaoInicio = $fi;
+                    $funcaoFim = $ff;
+                    $diasFuncao = [];
+                    foreach (explode(",", strval($f["esci_tx_diasProprios"] ?? "0,1,2,3,4,5,6")) as $diaFuncao) {
+                        $diaFuncao = intval($diaFuncao);
+                        if ($diaFuncao >= 0 && $diaFuncao <= 6) {
+                            $diasFuncao[$diaFuncao] = true;
+                        }
+                    }
+                    $diasFuncao = array_keys($diasFuncao);
+                    sort($diasFuncao);
+                    if (empty($diasFuncao)) {
+                        $diasFuncao = [0, 1, 2, 3, 4, 5, 6];
+                    }
+                    // A janela própria manda nos dias também: não aplica a
+                    // restrição administrativa de seg–sex da gerência.
+                    $janela = "todas";
+                    $diasBase = null;
+                }
+            }
 
             // Base da função: pessoas desejadas > postos > mínimo automático.
             // A gerência sem base/demanda usa 1 pessoa no horário administrativo
@@ -46,12 +80,22 @@ if (!function_exists('esci_calcular_demanda')) {
                 if (is_array($diasBase) && !in_array($d, $diasBase, true)) {
                     continue;
                 }
+                if (is_array($diasFuncao) && !in_array($d, $diasFuncao, true)) {
+                    continue;
+                }
                 $op = $operacao[$d] ?? null;
                 if (!$op || empty($op["aberto"])) {
                     continue;
                 }
                 $inicio = !empty($op["24h"]) ? 0 : intval($op["abre"]);
                 $fim = !empty($op["24h"]) ? 1440 : intval($op["fecha"]);
+                if ($funcaoInicio !== null) {
+                    $inicio = max($inicio, $funcaoInicio);
+                    $fim = min($fim, $funcaoFim);
+                    if ($fim <= $inicio) {
+                        continue;
+                    }
+                }
                 for ($b = 0; $b < ESCI_BUCKETS_DIA; $b++) {
                     $minuto = $b * ESCI_BUCKET_MIN;
                     if ($minuto < $inicio || $minuto >= $fim) {
@@ -64,20 +108,49 @@ if (!function_exists('esci_calcular_demanda')) {
                 }
             }
 
-            // Faixas de demanda: sempre consideradas. O horário usa o maior
-            // valor entre a base e a faixa, nunca a soma.
-            foreach (($ignorarDemanda ? [] : ($faixas[$fid] ?? [])) as $faixa) {
+            // Separa as faixas normais das faixas livres. Uma faixa com todos
+            // os dias em 0 (ou marcada como "livre") não define quantidade:
+            // ela recebe a maior demanda do dia. Valores > 0 definem a
+            // quantidade exata da faixa.
+            $faixasFuncao = $ignorarDemanda ? [] : ($faixas[$fid] ?? []);
+            $faixasDemanda = [];
+            $faixasLivres = [];
+            foreach ($faixasFuncao as $faixa) {
+                $modoFaixa = strval($faixa["esci_tx_modo"] ?? "pessoas");
+                $valoresFaixa = is_array($faixa["valores"] ?? null) ? $faixa["valores"] : [];
+                $todosZero = true;
+                foreach ($valoresFaixa as $valorFaixa) {
+                    if (floatval($valorFaixa) > 0.001) {
+                        $todosZero = false;
+                        break;
+                    }
+                }
+                if (in_array($modoFaixa, ["livre", "pico"], true) || ($modoFaixa !== "volume" && $todosZero)) {
+                    $faixasLivres[] = $faixa;
+                } else {
+                    $faixasDemanda[] = $faixa;
+                }
+            }
+
+            foreach ($faixasDemanda as $faixa) {
                 $inicio = max(0, min(1440, intval($faixa["esci_nb_inicioMin"])));
                 $fim = max(0, min(1440, intval($faixa["esci_nb_fimMin"])));
+                if ($funcaoInicio !== null) {
+                    $inicio = max($inicio, $funcaoInicio);
+                    $fim = min($fim, $funcaoFim);
+                }
                 if ($fim <= $inicio) {
                     continue;
                 }
-                $modo = strval($faixa["esci_tx_modo"]);
+                $modo = strval($faixa["esci_tx_modo"] ?? "pessoas");
                 $valores = is_array($faixa["valores"] ?? null) ? $faixa["valores"] : [];
 
                 foreach ($valores as $dia => $valor) {
                     $dia = intval($dia);
                     if ($dia < 0 || $dia > 6) {
+                        continue;
+                    }
+                    if (is_array($diasFuncao) && !in_array($dia, $diasFuncao, true)) {
                         continue;
                     }
                     $op = $operacao[$dia] ?? null;
@@ -88,6 +161,11 @@ if (!function_exists('esci_calcular_demanda')) {
                     $opFim = !empty($op["24h"]) ? 1440 : intval($op["fecha"]);
 
                     $valor = max(0, floatval($valor));
+                    if ($valor <= 0.001) {
+                        // Zero em uma faixa mista mantém a base do horário.
+                        continue;
+                    }
+                    $exatoFaixa = $modo !== "volume";
                     if ($modo === "volume") {
                         // Compatibilidade com faixas antigas; a migração já
                         // converte para pessoas.
@@ -107,14 +185,78 @@ if (!function_exists('esci_calcular_demanda')) {
                             continue;
                         }
                         $idx = $dia * ESCI_BUCKETS_DIA + $b;
-                        if ($necessidade > $req[$idx]) {
+                        if ($exatoFaixa) {
+                            // A faixa prevalece sobre a base, para cima ou
+                            // para baixo, e vira uma quantidade exata.
+                            $req[$idx] = $necessidade;
+                            $exato[$idx] = 1;
+                        } elseif ($necessidade > $req[$idx]) {
                             $req[$idx] = $necessidade;
                         }
                     }
                 }
             }
 
+            // Guarda a maior demanda de cada dia antes de aplicar as faixas
+            // livres. Assim, uma faixa sem quantidade recebe o mesmo nível do
+            // horário mais exigente daquele dia (o máximo possível).
+            $maxDia = array_fill(0, ESCI_DIAS, 0.0);
+            for ($d = 0; $d < ESCI_DIAS; $d++) {
+                for ($b = 0; $b < ESCI_BUCKETS_DIA; $b++) {
+                    $maxDia[$d] = max($maxDia[$d], floatval($req[$d * ESCI_BUCKETS_DIA + $b]));
+                }
+            }
+
+            foreach ($faixasLivres as $faixa) {
+                $inicio = max(0, min(1440, intval($faixa["esci_nb_inicioMin"])));
+                $fim = max(0, min(1440, intval($faixa["esci_nb_fimMin"])));
+                if ($funcaoInicio !== null) {
+                    $inicio = max($inicio, $funcaoInicio);
+                    $fim = min($fim, $funcaoFim);
+                }
+                if ($fim <= $inicio) {
+                    continue;
+                }
+                $valores = is_array($faixa["valores"] ?? null) ? $faixa["valores"] : [];
+                foreach ($valores as $dia => $valor) {
+                    $dia = intval($dia);
+                    if ($dia < 0 || $dia > 6) {
+                        continue;
+                    }
+                    if (is_array($diasFuncao) && !in_array($dia, $diasFuncao, true)) {
+                        continue;
+                    }
+                    $op = $operacao[$dia] ?? null;
+                    if (!$op || empty($op["aberto"])) {
+                        continue;
+                    }
+                    $opInicio = !empty($op["24h"]) ? 0 : intval($op["abre"]);
+                    $opFim = !empty($op["24h"]) ? 1440 : intval($op["fecha"]);
+                    $necessidade = $maxDia[$dia] > 0.001 ? $maxDia[$dia] : max(1.0, $base);
+
+                    for ($b = 0; $b < ESCI_BUCKETS_DIA; $b++) {
+                        $minuto = $b * ESCI_BUCKET_MIN;
+                        if ($minuto < $inicio || $minuto >= $fim) {
+                            continue;
+                        }
+                        if ($minuto < $opInicio || $minuto >= $opFim) {
+                            continue;
+                        }
+                        $idx = $dia * ESCI_BUCKETS_DIA + $b;
+                        if (!empty($exato[$idx])) {
+                            continue;
+                        }
+                        if ($necessidade > $req[$idx]) {
+                            $req[$idx] = $necessidade;
+                        }
+                        $livre[$idx] = 1;
+                    }
+                }
+            }
+
             $porFuncao[$fid] = $req;
+            $exatoPorFuncao[$fid] = $exato;
+            $livrePorFuncao[$fid] = $livre;
             $horasFuncao[$fid] = array_sum($req) * (ESCI_BUCKET_MIN / 60);
         }
 
@@ -122,6 +264,8 @@ if (!function_exists('esci_calcular_demanda')) {
             "por_funcao" => $porFuncao,
             "horas_funcao" => $horasFuncao,
             "horas" => array_sum($horasFuncao),
+            "exato" => $exatoPorFuncao,
+            "livre" => $livrePorFuncao,
         ];
     }
 }
@@ -306,20 +450,24 @@ if (!function_exists('esci_gerar_candidatos')) {
     {
         $cands = [];
         $inicioCenario = strval($cenario["esci_dt_inicio"] ?? date("Y-m-d"));
-        $baseJornada = strval($cenario["esci_tx_baseJornada"] ?? "auto");
-        if (!in_array($baseJornada, ["auto", "42", "40"], true)) {
-            $baseJornada = "auto";
-        }
+        $baseJornada = esci_base_jornada_efetiva(
+            $cenario["esci_tx_baseJornada"] ?? "auto",
+            $cenario["esci_nb_jornada"] ?? 42,
+            $inicioCenario
+        );
         $limiteLegal = esci_limite_semanal($inicioCenario, $baseJornada);
         $jornadaContrato = max(1, floatval($cenario["esci_nb_jornada"] ?? 42));
         $limite = min($limiteLegal, $jornadaContrato);
         $base8h24 = strval($cenario["esci_tx_base8h24"] ?? "nenhuma");
         $permite8h24 = ($base8h24 !== "nenhuma") && ($inicioCenario >= "2026-12-16");
+        // Quando a base escolhida é 42h e existe acordo válido para 8h24,
+        // o 5x2 deve ser gerado em 8h24/dia (42h/semana), não em 8h/dia.
+        $forcar8h24 = ($baseJornada === "42") && $permite8h24 && $limite >= 42;
         $permite6x1 = intval($funcao["esci_tx_permite6x1"] ?? 0) === 1 && $inicioCenario < "2026-12-16";
         $intervalo = max(0, min(240, floatval($funcao["esci_nb_intervaloMin"] ?? 60)));
         $intervaloHoras = $intervalo / 60;
 
-        // Horários de início realistas para posto. Inclui 08:00, 10:00 e 12:00
+        // Horários de início realistas para a operação. Inclui 08:00, 10:00 e 12:00
         // porque o turno de presença pode ser maior que a jornada efetiva
         // (ex.: 08–18 com 2h de almoço).
         // 24h com turnos de 9h de presença: 06-15, 15-24 e 23-08.
@@ -334,12 +482,12 @@ if (!function_exists('esci_gerar_candidatos')) {
             $combinacoes = esci_combinacoes([0, 1, 2, 3, 4, 5, 6], 5);
             $duracoes = [];
             if ($limite >= 40) {
-                $duracoes[] = 8.0;
+                $duracoes[] = $forcar8h24 ? 8.4 : 8.0;
             }
             if ($limite >= 30 && $limite < 40) {
                 $duracoes[] = 6.0;
             }
-            if ($permite8h24 && $limite >= 42) {
+            if ($permite8h24 && $limite >= 42 && !$forcar8h24) {
                 $duracoes[] = 8.4;
             }
             foreach ($combinacoes as $dias) {
@@ -570,7 +718,7 @@ if (!function_exists('esci_assinatura_selecao')) {
 }
 
 if (!function_exists('esci_avaliar_selecao')) {
-    function esci_avaliar_selecao(array $selecionados, array $req): array
+    function esci_avaliar_selecao(array $selecionados, array $req, array $exato = []): array
     {
         $contagem = array_fill(0, ESCI_TOTAL_BUCKETS, 0);
         $headcount = 0;
@@ -588,6 +736,7 @@ if (!function_exists('esci_avaliar_selecao')) {
 
         $deficit = 0.0;
         $sobra = 0.0;
+        $sobraExata = 0.0;
         for ($i = 0; $i < ESCI_TOTAL_BUCKETS; $i++) {
             $necessario = floatval($req[$i] ?? 0);
             $atual = $contagem[$i];
@@ -595,6 +744,9 @@ if (!function_exists('esci_avaliar_selecao')) {
                 $deficit += $necessario - $atual;
             } elseif ($atual > $necessario + 0.001) {
                 $sobra += $atual - $necessario;
+                if (!empty($exato[$i])) {
+                    $sobraExata += $atual - $necessario;
+                }
             }
         }
 
@@ -603,6 +755,7 @@ if (!function_exists('esci_avaliar_selecao')) {
             "headcount" => $headcount,
             "custo" => round($custo, 2),
             "sobra" => round($sobra, 4),
+            "sobra_exata" => round($sobraExata, 4),
         ];
     }
 }
@@ -622,6 +775,13 @@ if (!function_exists('esci_avaliacao_melhor')) {
         if (abs($a["deficit"] - $b["deficit"]) > 0.01) {
             return $a["deficit"] < $b["deficit"];
         }
+        // Quantidades exatas (faixas preenchidas) vêm antes de economizar
+        // pessoas: se o gestor pediu 1, a proposta tenta não colocar 2.
+        $aExata = floatval($a["sobra_exata"] ?? 0);
+        $bExata = floatval($b["sobra_exata"] ?? 0);
+        if (abs($aExata - $bExata) > 0.01) {
+            return $aExata < $bExata;
+        }
         if (intval($a["headcount"]) !== intval($b["headcount"])) {
             return intval($a["headcount"]) < intval($b["headcount"]);
         }
@@ -638,7 +798,7 @@ if (!function_exists('esci_greedy_selecao')) {
      * cobertura por pessoa; "cobertura" prioriza volume; "custo" mantém o
      * comportamento antigo para comparação.
      */
-    function esci_greedy_selecao(array $req, array $cands, string $estrategia = "pessoas"): array
+    function esci_greedy_selecao(array $req, array $cands, string $estrategia = "pessoas", array $exato = []): array
     {
         if (empty($cands) || array_sum($req) <= 0) {
             return [];
@@ -652,17 +812,22 @@ if (!function_exists('esci_greedy_selecao')) {
             $melhor = null;
             $melhorScore = -INF;
             $melhorSobra = PHP_INT_MAX;
+            $melhorSobraExata = PHP_INT_MAX;
             $melhorCusto = INF;
 
             foreach ($cands as $cand) {
                 $coberto = 0.0;
                 $sobra = 0;
+                $sobraExata = 0;
                 foreach (($cand["cobertura"] ?? []) as $idx) {
                     $d = $deficit[$idx] ?? 0;
                     if ($d > 0.001) {
                         $coberto += min($d, 1.0);
                     } else {
                         $sobra++;
+                        if (!empty($exato[$idx])) {
+                            $sobraExata++;
+                        }
                     }
                 }
                 if ($coberto <= 0.0001) {
@@ -681,10 +846,14 @@ if (!function_exists('esci_greedy_selecao')) {
 
                 $melhorou = $score > $melhorScore + 0.0000001;
                 $empate = abs($score - $melhorScore) <= 0.0000001;
-                if ($melhorou || ($empate && ($sobra < $melhorSobra || ($sobra === $melhorSobra && $custo < $melhorCusto)))) {
+                $desempate = $sobraExata < $melhorSobraExata
+                    || ($sobraExata === $melhorSobraExata && ($sobra < $melhorSobra
+                        || ($sobra === $melhorSobra && $custo < $melhorCusto)));
+                if ($melhorou || ($empate && $desempate)) {
                     $melhor = $cand;
                     $melhorScore = $score;
                     $melhorSobra = $sobra;
+                    $melhorSobraExata = $sobraExata;
                     $melhorCusto = $custo;
                 }
             }
@@ -709,14 +878,14 @@ if (!function_exists('esci_melhorar_por_adicao')) {
      * Tenta inserir um candidato e remover os que ficaram redundantes. Pode
      * trocar três 5x2 (3 pessoas) por uma equipe 12x36 (2 pessoas).
      */
-    function esci_melhorar_por_adicao(array $selecionados, array $req, array $cands): array
+    function esci_melhorar_por_adicao(array $selecionados, array $req, array $cands, array $exato = []): array
     {
         if (empty($selecionados) || empty($cands)) {
             return $selecionados;
         }
 
         $atual = $selecionados;
-        $atualAv = esci_avaliar_selecao($atual, $req);
+        $atualAv = esci_avaliar_selecao($atual, $req, $exato);
         $ordens = ["custo_desc", "custo_asc", "hc_desc", "hc_asc"];
 
         for ($volta = 0; $volta < 3; $volta++) {
@@ -727,8 +896,8 @@ if (!function_exists('esci_melhorar_por_adicao')) {
                 foreach ($ordens as $ordem) {
                     $trial = $atual;
                     $trial[] = $cand;
-                    $trial = esci_remover_sobrecobertura($trial, $req, $ordem);
-                    $av = esci_avaliar_selecao($trial, $req);
+                    $trial = esci_remover_sobrecobertura($trial, $req, $ordem, $exato);
+                    $av = esci_avaliar_selecao($trial, $req, $exato);
                     if (esci_avaliacao_melhor($av, $melhorAv)) {
                         $melhor = $trial;
                         $melhorAv = $av;
@@ -752,7 +921,7 @@ if (!function_exists('esci_melhor_selecao')) {
      * Compara soluções puras (só 5x2, só 12x36, só 6x1) e combinações. Escolhe
      * a que cobre tudo com o menor número de pessoas.
      */
-    function esci_melhor_selecao(array $req, array $cands): array
+    function esci_melhor_selecao(array $req, array $cands, array $exato = []): array
     {
         if (empty($cands) || array_sum($req) <= 0) {
             return [];
@@ -773,7 +942,7 @@ if (!function_exists('esci_melhor_selecao')) {
         };
 
         foreach (["pessoas", "cobertura", "custo"] as $estrategia) {
-            $adicionar(esci_greedy_selecao($req, $cands, $estrategia));
+            $adicionar(esci_greedy_selecao($req, $cands, $estrategia, $exato));
         }
 
         foreach (["12x36", "5x2", "6x1"] as $regime) {
@@ -781,7 +950,7 @@ if (!function_exists('esci_melhor_selecao')) {
                 return strval($cand["regime"] ?? "") === $regime;
             }));
             if (!empty($subset)) {
-                $adicionar(esci_greedy_selecao($req, $subset, "pessoas"));
+                $adicionar(esci_greedy_selecao($req, $subset, "pessoas", $exato));
             }
         }
 
@@ -791,15 +960,15 @@ if (!function_exists('esci_melhor_selecao')) {
         $melhor = null;
         $melhorAv = null;
         foreach ($solucoes as $sol) {
-            $sol = esci_ajustar_dias_candidatos($sol, $req);
+            $sol = esci_ajustar_dias_candidatos($sol, $req, $exato);
 
             // A ordem de remoção muda quem sobra. Testar as principais ordens
             // evita descartar uma equipe 12x36 e ficar com mais gente no 5x2.
             $melhorOrdem = null;
             $melhorOrdemAv = null;
             foreach (["hc_desc", "hc_asc", "custo_desc", "custo_asc"] as $ordem) {
-                $trial = esci_remover_sobrecobertura($sol, $req, $ordem);
-                $av = esci_avaliar_selecao($trial, $req);
+                $trial = esci_remover_sobrecobertura($sol, $req, $ordem, $exato);
+                $av = esci_avaliar_selecao($trial, $req, $exato);
                 if ($melhorOrdem === null || esci_avaliacao_melhor($av, $melhorOrdemAv)) {
                     $melhorOrdem = $trial;
                     $melhorOrdemAv = $av;
@@ -809,8 +978,8 @@ if (!function_exists('esci_melhor_selecao')) {
                 continue;
             }
 
-            $sol = esci_reduzir_headcount_rebalanceando($melhorOrdem, $req);
-            $av = esci_avaliar_selecao($sol, $req);
+            $sol = esci_reduzir_headcount_rebalanceando($melhorOrdem, $req, $exato);
+            $av = esci_avaliar_selecao($sol, $req, $exato);
             if ($melhor === null || esci_avaliacao_melhor($av, $melhorAv)) {
                 $melhor = $sol;
                 $melhorAv = $av;
@@ -821,9 +990,9 @@ if (!function_exists('esci_melhor_selecao')) {
             return [];
         }
 
-        $melhor = esci_melhorar_por_adicao($melhor, $req, $cands);
-        $melhor = esci_ajustar_dias_candidatos($melhor, $req);
-        $melhor = esci_remover_sobrecobertura($melhor, $req, "hc_desc");
+        $melhor = esci_melhorar_por_adicao($melhor, $req, $cands, $exato);
+        $melhor = esci_ajustar_dias_candidatos($melhor, $req, $exato);
+        $melhor = esci_remover_sobrecobertura($melhor, $req, "hc_desc", $exato);
         return $melhor;
     }
 }
@@ -834,18 +1003,42 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
      * todo mundo no mesmo dia/horário. Mantém 5 dias de trabalho (5x2) e
      * escolhe o conjunto de folgas que reduz sobrecobertura sem criar déficit.
      */
-    function esci_ajustar_dias_candidatos(array $selecionados, array $req): array
+    function esci_ajustar_dias_candidatos(array $selecionados, array $req, array $exato = []): array
     {
         if (empty($selecionados)) {
             return $selecionados;
         }
 
         $contagem = array_fill(0, ESCI_TOTAL_BUCKETS, 0);
+        $offCount = array_fill(0, 7, 0);
+        $totalOffSlots = 0;
         foreach ($selecionados as $cand) {
             foreach ($cand["cobertura"] as $idx) {
                 $contagem[$idx]++;
             }
+            $regime = strval($cand["regime"] ?? "");
+            if (
+                ($regime === "5x2" || $regime === "6x1")
+                && intval($cand["headcount"] ?? 1) === 1
+                && in_array(count($cand["dias"] ?? []), [5, 6], true)
+            ) {
+                foreach (range(0, 6) as $d) {
+                    if (!in_array($d, $cand["dias"], true)) {
+                        $offCount[$d]++;
+                        $totalOffSlots++;
+                    }
+                }
+            }
         }
+        $targetOff = $totalOffSlots > 0 ? ($totalOffSlots / 7) : 0.0;
+        $offPenalty = function (array $counts) use ($targetOff): float {
+            $pen = 0.0;
+            foreach ($counts as $count) {
+                $diff = floatval($count) - $targetOff;
+                $pen += $diff * $diff;
+            }
+            return $pen;
+        };
 
         for ($passada = 0; $passada < 3; $passada++) {
             $mudou = false;
@@ -867,6 +1060,11 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
                 foreach ($cand["cobertura"] as $idx) {
                     $contagem[$idx]--;
                 }
+                foreach (range(0, 6) as $d) {
+                    if (!in_array($d, $cand["dias"], true)) {
+                        $offCount[$d]--;
+                    }
+                }
 
                 $melhorDias = $cand["dias"];
                 $melhorCobertura = $cand["cobertura"];
@@ -878,6 +1076,7 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
                     $covSet = array_fill_keys($cov, true);
                     $deficit = 0.0;
                     $sobra = 0.0;
+                    $sobraExata = 0.0;
                     for ($i = 0; $i < ESCI_TOTAL_BUCKETS; $i++) {
                         $atual = $contagem[$i] + (isset($covSet[$i]) ? 1 : 0);
                         $necessario = floatval($req[$i] ?? 0);
@@ -885,6 +1084,9 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
                             $deficit += $necessario - $atual;
                         } elseif ($atual > $necessario + 0.001) {
                             $sobra += $atual - $necessario;
+                            if (!empty($exato[$i])) {
+                                $sobraExata += $atual - $necessario;
+                            }
                         }
                     }
                     // Evita colocar gente em dia sem demanda (ex.: gerente no
@@ -899,11 +1101,27 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
                             $diasSemDemanda++;
                         }
                     }
+                    // Distribui as folgas ao longo da semana. Sem esse termo,
+                    // o motor tende a concentrar todas as folgas nos mesmos
+                    // dias e sobrecarregar os demais.
+                    $offTrial = $offCount;
+                    foreach (range(0, 6) as $d) {
+                        if (!in_array($d, $dias, true)) {
+                            $offTrial[$d]++;
+                        }
+                    }
+                    $penalidadeFolgas = $offPenalty($offTrial);
+
                     // Preferência legal: uma das folgas deve ser, se possível,
                     // no domingo. O déficit continua tendo peso maior; o bônus
                     // só decide entre alternativas que já cobrem a demanda.
                     $trabalhaDomingo = in_array(0, $dias, true) ? 1 : 0;
-                    $score = ($deficit * 1000) + $sobra + ($diasSemDemanda * 10) + ($trabalhaDomingo * 5);
+                    $score = ($deficit * 1000000)
+                        + ($sobraExata * 1000)
+                        + ($penalidadeFolgas * 200)
+                        + $sobra
+                        + ($diasSemDemanda * 10)
+                        + ($trabalhaDomingo * 5);
                     if ($score < $melhorScore) {
                         $melhorScore = $score;
                         $melhorDias = $dias;
@@ -920,6 +1138,11 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
                 foreach ($melhorCobertura as $idx) {
                     $contagem[$idx]++;
                 }
+                foreach (range(0, 6) as $d) {
+                    if (!in_array($d, $melhorDias, true)) {
+                        $offCount[$d]++;
+                    }
+                }
             }
             if (!$mudou) {
                 break;
@@ -931,7 +1154,7 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
 }
 
 if (!function_exists('esci_remover_sobrecobertura')) {
-    function esci_remover_sobrecobertura(array $selecionados, array $req, string $ordem = "custo_desc"): array
+    function esci_remover_sobrecobertura(array $selecionados, array $req, string $ordem = "custo_desc", array $exato = []): array
     {
         if (empty($selecionados)) {
             return $selecionados;
@@ -946,11 +1169,25 @@ if (!function_exists('esci_remover_sobrecobertura')) {
 
         for ($passada = 0; $passada < 2; $passada++) {
             $mudou = false;
-            usort($selecionados, function ($a, $b) use ($ordem) {
+            usort($selecionados, function ($a, $b) use ($ordem, $contagem, $req, $exato) {
                 $ca = floatval($a["custo_semana"] ?? 0);
                 $cb = floatval($b["custo_semana"] ?? 0);
                 $ha = max(1, intval($a["headcount"] ?? 1));
                 $hb = max(1, intval($b["headcount"] ?? 1));
+                $impactoExato = function (array $cand) use ($contagem, $req, $exato): int {
+                    $n = 0;
+                    foreach (($cand["cobertura"] ?? []) as $idx) {
+                        if (!empty($exato[$idx]) && ($contagem[$idx] ?? 0) > floatval($req[$idx] ?? 0) + 0.001) {
+                            $n++;
+                        }
+                    }
+                    return $n;
+                };
+                $ia = $impactoExato($a);
+                $ib = $impactoExato($b);
+                if ($ia !== $ib) {
+                    return $ib <=> $ia;
+                }
 
                 if ($ordem === "custo_asc") {
                     return $ca <=> $cb;
@@ -996,12 +1233,13 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
      * Tenta remover uma pessoa por vez e redistribuir as folgas dos que ficam.
      * Só aceita a remoção se a cobertura continuar 100%.
      */
-    function esci_reduzir_headcount_rebalanceando(array $selecionados, array $req): array
+    function esci_reduzir_headcount_rebalanceando(array $selecionados, array $req, array $exato = []): array
     {
         if (count($selecionados) <= 1) {
             return $selecionados;
         }
 
+        $avAntes = esci_avaliar_selecao($selecionados, $req, $exato);
         for ($volta = 0; $volta < 10; $volta++) {
             usort($selecionados, function ($a, $b) {
                 return floatval($b["custo_semana"] ?? 0) <=> floatval($a["custo_semana"] ?? 0);
@@ -1011,7 +1249,7 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
                 $trial = $selecionados;
                 unset($trial[$i]);
                 $trial = array_values($trial);
-                $trial = esci_ajustar_dias_candidatos($trial, $req);
+                $trial = esci_ajustar_dias_candidatos($trial, $req, $exato);
 
                 $contagem = array_fill(0, ESCI_TOTAL_BUCKETS, 0);
                 foreach ($trial as $cand) {
@@ -1023,8 +1261,13 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
                 for ($b = 0; $b < ESCI_TOTAL_BUCKETS; $b++) {
                     $deficit += max(0, floatval($req[$b] ?? 0) - $contagem[$b]);
                 }
-                if ($deficit <= 0.01) {
+                $avTrial = esci_avaliar_selecao($trial, $req, $exato);
+                if (
+                    $deficit <= 0.01
+                    && floatval($avTrial["sobra_exata"]) <= floatval($avAntes["sobra_exata"]) + 0.01
+                ) {
                     $selecionados = $trial;
+                    $avAntes = $avTrial;
                     $removeu = true;
                     break;
                 }
@@ -1039,7 +1282,7 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
 }
 
 if (!function_exists('esci_validar_proposta')) {
-    function esci_validar_proposta(array $cenario, array $funcoes, array $selecionados, array $metricas): array
+    function esci_validar_proposta(array $cenario, array $funcoes, array $selecionados, array $metricas, array $demanda = []): array
     {
         $out = [];
         $add = function (string $codigo, string $sev, string $msg, string $entidade = '') use (&$out) {
@@ -1056,10 +1299,11 @@ if (!function_exists('esci_validar_proposta')) {
 
         $inicio = strval($cenario["esci_dt_inicio"] ?? date("Y-m-d"));
         $fim = strval($cenario["esci_dt_fim"] ?? $inicio);
-        $baseJornada = strval($cenario["esci_tx_baseJornada"] ?? "auto");
-        if (!in_array($baseJornada, ["auto", "42", "40"], true)) {
-            $baseJornada = "auto";
-        }
+        $baseJornada = esci_base_jornada_efetiva(
+            $cenario["esci_tx_baseJornada"] ?? "auto",
+            $cenario["esci_nb_jornada"] ?? 42,
+            $inicio
+        );
         $limite = esci_limite_semanal($inicio, $baseJornada);
         $jornada = floatval($cenario["esci_nb_jornada"] ?? 42);
         $possuiCct = intval($cenario["esci_tx_possuiCct"] ?? 0) === 1;
@@ -1071,6 +1315,53 @@ if (!function_exists('esci_validar_proposta')) {
         if (empty($funcoes)) {
             $add("SEM_FUNCOES", "erro", "Nenhuma função ativa no cenário. Cadastre pelo menos uma função.");
         }
+
+        // Faixas preenchidas são quantidades exatas. Se a combinação de turnos
+        // não conseguir evitar toda a sobreposição, o gestor precisa saber.
+        $exatoDemanda = is_array($demanda["exato"] ?? null) ? $demanda["exato"] : [];
+        $reqDemanda = is_array($demanda["por_funcao"] ?? null) ? $demanda["por_funcao"] : [];
+        if (!empty($exatoDemanda) && !empty($reqDemanda)) {
+            $covDemanda = [];
+            foreach ($selecionados as $cand) {
+                $fidCand = intval($cand["funcao_id"] ?? 0);
+                if (!isset($covDemanda[$fidCand])) {
+                    $covDemanda[$fidCand] = array_fill(0, ESCI_TOTAL_BUCKETS, 0.0);
+                }
+                foreach (($cand["cobertura"] ?? []) as $idx) {
+                    if ($idx >= 0 && $idx < ESCI_TOTAL_BUCKETS) {
+                        $covDemanda[$fidCand][$idx]++;
+                    }
+                }
+            }
+            foreach ($exatoDemanda as $fidExato => $mascara) {
+                $fidExato = intval($fidExato);
+                if (!isset($reqDemanda[$fidExato]) || !is_array($mascara)) {
+                    continue;
+                }
+                $excesso = 0.0;
+                foreach ($mascara as $idx => $isExato) {
+                    if (empty($isExato)) {
+                        continue;
+                    }
+                    $coberto = floatval($covDemanda[$fidExato][$idx] ?? 0);
+                    $necessario = floatval($reqDemanda[$fidExato][$idx] ?? 0);
+                    if ($coberto > $necessario + 0.001) {
+                        $excesso += $coberto - $necessario;
+                    }
+                }
+                if ($excesso > 0.01) {
+                    $funcaoExata = $funcoes[$fidExato] ?? null;
+                    $nomeExato = $funcaoExata ? esci_funcao_label($funcaoExata) : "Função";
+                    $add(
+                        "EXATO_ACIMA",
+                        "alerta",
+                        "Em {$nomeExato}, há horário com quantidade exata acima do solicitado. A proposta não conseguiu evitar toda a sobreposição; ajuste os horários/intervalos ou as faixas.",
+                        $nomeExato
+                    );
+                }
+            }
+        }
+
         if ($limite < 42) {
             foreach ($funcoes as $f) {
                 if (intval($f["esci_tx_permite12x36"] ?? 0) === 1) {
@@ -1086,11 +1377,14 @@ if (!function_exists('esci_validar_proposta')) {
         if (empty($selecionados)) {
             $add("SEM_COBERTURA", "erro", "Não foi possível montar uma proposta de cobertura. Verifique a demanda e os padrões permitidos.");
         }
+        if ($baseJornada === "44" && $inicio >= "2026-12-16") {
+            $add("BASE_44_ILEGAL", "erro", "A base de 44h é legada e só é permitida até 15/12/2026. Use 42h ou 40h.");
+        }
         if ($baseJornada === "42" && $inicio >= "2027-12-16") {
-            $add("BASE_42_ILEGAL", "erro", "A base de 42h não é permitida a partir de 16/12/2027. Use a base de 40h ou a automática.");
+            $add("BASE_42_ILEGAL", "erro", "A base de 42h não é permitida a partir de 16/12/2027. Use a base de 40h.");
         }
         if ($jornada > $limite + 0.01) {
-            $add("JORNADA_ACIMA_LIMITE", "erro", "A jornada contratual de " . number_format($jornada, 2, ',', '') . "h excede o limite de " . number_format($limite, 0) . "h para " . esci_data_br($inicio) . ".");
+            $add("JORNADA_ACIMA_LIMITE", "erro", "A base semanal de " . number_format($jornada, 2, ',', '') . "h excede o limite de " . number_format($limite, 0) . "h para " . esci_data_br($inicio) . ".");
         }
         if ($base8h24 === "cct" && !$possuiCct) {
             $add("BASE_8H24_SEM_CCT", "erro", "A base legal para 8h24 foi marcada como CCT, mas o cenário não indica CCT ativa.");
@@ -1099,7 +1393,42 @@ if (!function_exists('esci_validar_proposta')) {
             $add("BASE_8H24_STF", "info", "A distribuição de 42h em 8h24 está apoiada em decisão judicial. Confirme a vigência e o alcance antes de usar na prática.");
         }
         if ($base8h24 === "nenhuma" && $jornada > 40.01 && $inicio >= "2026-12-16") {
-            $add("SEM_BASE_8H24", "alerta", "Jornada contratual de 42h: sem CCT ou base judicial, a proposta usa turnos de 8h (40h) para não criar 8h24 sem base legal.");
+            $add("SEM_BASE_8H24", "alerta", "Base semanal de 42h sem acordo para 8h24: a proposta usa turnos de 8h (40h) para não criar 8h24 sem base legal.");
+        }
+        if ($baseJornada === "42" && $base8h24 !== "nenhuma" && $limite >= 42) {
+            $comparouRegimes = false;
+            foreach ($funcoes as $funcaoBase) {
+                if (
+                    intval($funcaoBase["esci_tx_permite5x2"] ?? 0) === 1
+                    && intval($funcaoBase["esci_tx_permite12x36"] ?? 0) === 1
+                ) {
+                    $comparouRegimes = true;
+                }
+            }
+            $tem5x2Selecionado = false;
+            $tem12x36Selecionado = false;
+            foreach ($selecionados as $candSel) {
+                $regimeSel = strval($candSel["regime"] ?? "");
+                if ($regimeSel === "5x2") {
+                    $tem5x2Selecionado = true;
+                } elseif ($regimeSel === "12x36") {
+                    $tem12x36Selecionado = true;
+                }
+            }
+            if ($tem5x2Selecionado) {
+                $add("FORCA_8H24", "info", "Base de 42h com acordo para 8h24: os turnos 5x2 são calculados em 8h24 por dia (42h/semana).");
+            }
+            if ($comparouRegimes) {
+                $mensagemRegimes = "As funções que permitem 5x2 e 12x36 foram comparadas.";
+                if ($tem12x36Selecionado && !$tem5x2Selecionado) {
+                    $mensagemRegimes .= " A proposta usou 12x36 porque ele atende melhor as quantidades exatas por horário.";
+                } elseif ($tem12x36Selecionado && $tem5x2Selecionado) {
+                    $mensagemRegimes .= " A proposta combinou 5x2 e 12x36 conforme a melhor cobertura.";
+                } else {
+                    $mensagemRegimes .= " A proposta usou 5x2 porque ele atende melhor as quantidades exatas por horário.";
+                }
+                $add("COMPARA_5X2_12X36", "info", $mensagemRegimes);
+            }
         }
 
         $tem12x36 = false;
@@ -1242,8 +1571,9 @@ if (!function_exists('esci_gerar_proposta')) {
             $fid = intval($f["esci_nb_id"]);
             $funcoesPorId[$fid] = $f;
             $req = $demanda["por_funcao"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0.0);
+            $exato = $demanda["exato"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0);
             $cands = esci_gerar_candidatos($cenario, $f);
-            $sel = esci_melhor_selecao($req, $cands);
+            $sel = esci_melhor_selecao($req, $cands, $exato);
             foreach ($sel as &$cand) {
                 // As folgas podem ter mudado; o adicional de domingo/feriado
                 // e o custo precisam ser recalculados.
@@ -1317,7 +1647,7 @@ if (!function_exists('esci_gerar_proposta')) {
             "sobra_horas" => round($sobraHoras, 2),
         ];
 
-        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas);
+        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas, $demanda);
 
         $propostaId = 0;
         if ($persistir) {

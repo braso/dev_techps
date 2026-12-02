@@ -26,7 +26,11 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
         $empresaId = intval($_POST["empresa_id"] ?? 0);
         $inicio = trim(strval($_POST["data_inicio"] ?? ""));
         $fim = trim(strval($_POST["data_fim"] ?? ""));
-        $jornada = floatval($_POST["jornada"] ?? 42);
+        $baseJornada = strval($_POST["base_jornada"] ?? "42");
+        if (!in_array($baseJornada, ["40", "42", "44"], true)) {
+            $baseJornada = "42";
+        }
+        $jornada = floatval($baseJornada);
         $absenteismo = floatval($_POST["absenteismo"] ?? 10);
         $possuiCct = !empty($_POST["possui_cct"]) ? 1 : 0;
         $cctResumo = trim(strval($_POST["cct_resumo"] ?? ""));
@@ -48,8 +52,20 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
             esci_flash("A data final não pode ser anterior à data inicial.", "danger");
             esci_redirect($base . "/index.php");
         }
+        if ($baseJornada === "44" && $inicio >= "2026-12-16") {
+            esci_flash("A base de 44h é legada e só pode ser usada até 15/12/2026. Escolha 42h ou 40h.", "danger");
+            esci_redirect($base . "/index.php");
+        }
+        if ($baseJornada === "42" && $inicio >= "2027-12-16") {
+            esci_flash("A base de 42h não é permitida a partir de 16/12/2027. Escolha 40h.", "danger");
+            esci_redirect($base . "/index.php");
+        }
         if (!in_array($base8h24, ["nenhuma", "cct", "stf"], true)) {
             $base8h24 = "nenhuma";
+        }
+        if ($base8h24 === "cct" && !$possuiCct) {
+            esci_flash("Para usar CCT/acordo coletivo como base do 8h24, marque também 'Possui CCT ativa'.", "danger");
+            esci_redirect($base . "/index.php");
         }
 
         $id = esci_criar_cenario([
@@ -58,6 +74,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
             "data_inicio" => $inicio,
             "data_fim" => $fim,
             "jornada" => $jornada,
+            "base_jornada" => $baseJornada,
             "absenteismo" => $absenteismo,
             "possui_cct" => $possuiCct,
             "cct_resumo" => $cctResumo,
@@ -99,6 +116,7 @@ while ($rs && ($r = mysqli_fetch_assoc($rs))) {
 cabecalho("Escala Inteligente");
 ?>
 <link rel="stylesheet" href="<?= esci_e(esci_asset("escala.css")) ?>">
+<script src="<?= esci_e(esci_asset("escala.js")) ?>"></script>
 
 <div class="esci-page">
 
@@ -113,7 +131,7 @@ cabecalho("Escala Inteligente");
             <span class="esci-kicker"><i class="fa fa-building-o"></i> Dimensionamento de equipes para diversos segmentos</span>
             <h2>Quantas pessoas o seu negócio precisa?</h2>
             <p>
-                Informe o horário de funcionamento, os picos de movimento e os padrões que a empresa aceita.
+                Informe o horário de funcionamento, a demanda por horário e os padrões que a empresa aceita.
                 O módulo calcula a cobertura, o headcount, o custo estimado e os pontos de atenção da escala mais adequada.
             </p>
             <div class="esci-hero-points">
@@ -126,6 +144,10 @@ cabecalho("Escala Inteligente");
         <div class="esci-hero-actions">
             <form method="post" action="<?= esci_e($base . "/index.php") ?>">
                 <input type="hidden" name="esci_acao" value="criar_exemplo">
+                <input type="hidden" name="base_jornada" value="42">
+                <input type="hidden" name="base8h24" value="cct">
+                <input type="hidden" name="possui_cct" value="1">
+                <input type="hidden" name="cct_resumo" value="Exemplo ilustrativo">
                 <button type="submit" class="btn btn-success btn-lg">
                     <i class="fa fa-magic"></i> Criar exemplo 24h
                 </button>
@@ -136,7 +158,7 @@ cabecalho("Escala Inteligente");
             <a href="<?= esci_e($base . "/demo.php") ?>" target="_blank" rel="noopener" class="btn btn-default btn-lg">
                 <i class="fa fa-external-link"></i> Abrir demo público
             </a>
-            <small>O exemplo já vem com funções típicas de operação. Edite conforme o seu segmento.</small>
+            <small>O exemplo usa base 42h e acordo ilustrativo para 8h24. Edite as funções e a operação conforme o seu segmento.</small>
         </div>
     </div>
 
@@ -165,6 +187,14 @@ cabecalho("Escala Inteligente");
                 $status = strval($c["esci_tx_status"] ?? "rascunho");
                 $statusLabel = $status === "calculado" ? "Calculado" : "Rascunho";
                 $statusClass = $status === "calculado" ? "esci-badge-ok" : "esci-badge-soft";
+                $baseCard = esci_base_jornada_efetiva(
+                    $c["esci_tx_baseJornada"] ?? "auto",
+                    $c["esci_nb_jornada"] ?? 0,
+                    $c["esci_dt_inicio"]
+                );
+                $base8h24Card = $c["esci_dt_inicio"] >= "2026-12-16"
+                    ? strval($c["esci_tx_base8h24"] ?? "nenhuma")
+                    : "nenhuma";
                 ?>
                 <div class="esci-scenario-card">
                     <div class="esci-scenario-head">
@@ -196,8 +226,7 @@ cabecalho("Escala Inteligente");
 
                     <div class="esci-scenario-meta">
                         <span title="Funções cadastradas no cenário"><strong><?= intval($c["qtd_funcoes"]) ?></strong> funções</span>
-                        <span title="Carga horária semanal prevista no contrato"><strong><?= esci_e(rtrim(rtrim(number_format(floatval($c["esci_nb_jornada"]), 2, ',', ''), '0'), ',')) ?>h</strong> jornada</span>
-                        <span title="Base semanal aplicada ao cálculo"><strong><?= esci_e(esci_limite_label($c["esci_dt_inicio"], strval($c["esci_tx_baseJornada"] ?? "auto"))) ?></strong> base semanal</span>
+                        <span title="<?= esci_e(esci_base_jornada_resumo($baseCard, $base8h24Card)) ?>"><strong><?= esci_e($baseCard) ?>h</strong> base semanal</span>
                     </div>
 
                     <?php if ($p): ?>
@@ -234,7 +263,7 @@ cabecalho("Escala Inteligente");
             <div class="esci-card-title">
                 <span class="esci-kicker">Novo cenário</span>
                 <h3>Comece pelo básico</h3>
-                <p>Depois você ajusta as funções, os picos e os padrões de escala.</p>
+                <p>Depois você ajusta as funções, as faixas de demanda e os padrões de escala.</p>
             </div>
             <form method="post" action="<?= esci_e($base . "/index.php") ?>" class="esci-form">
                 <input type="hidden" name="esci_acao" value="criar">
@@ -266,9 +295,13 @@ cabecalho("Escala Inteligente");
                         <small class="esci-help">Fim do período simulado.</small>
                     </div>
                     <div class="col-sm-3">
-                        <label>Jornada contratual (h/sem)</label>
-                        <input type="number" name="jornada" class="form-control" value="42" min="20" max="44" step="0.5">
-                        <small class="esci-help">Carga semanal do contrato. É a base para dimensionar as jornadas, não a soma da demanda.</small>
+                        <label>Jornada semanal</label>
+                        <select name="base_jornada" class="form-control">
+                            <option value="40">40h — 8h/dia</option>
+                            <option value="42" selected>42h — 8h24/dia com acordo</option>
+                            <option value="44">44h — legado até 15/12/2026</option>
+                        </select>
+                        <small class="esci-help">Base única do cenário. A data de início valida o limite legal.</small>
                     </div>
                     <div class="col-sm-3">
                         <label>Absenteísmo/férias (%)</label>
@@ -278,13 +311,13 @@ cabecalho("Escala Inteligente");
                 </div>
                 <div class="row">
                     <div class="col-sm-4">
-                        <label>Base para 8h24</label>
+                        <label>Acordo para 8h24</label>
                         <select name="base8h24" class="form-control">
-                            <option value="nenhuma">Nenhuma — usar 8h/dia (40h)</option>
+                            <option value="nenhuma">Nenhum — usar 8h/dia</option>
                             <option value="cct">CCT/acordo coletivo</option>
                             <option value="stf">Decisão judicial (STF)</option>
                         </select>
-                        <small class="esci-help">Só escolha CCT/STF se houver autorização para 8h24. Sem base, usa 8h/dia (40h).</small>
+                        <small class="esci-help">Com base 42h e este acordo ativo, os turnos 5x2 são gerados em 8h24/dia. Sem acordo, ficam em 8h/dia.</small>
                     </div>
                     <div class="col-sm-4">
                         <label>Resumo da CCT</label>
@@ -302,8 +335,8 @@ cabecalho("Escala Inteligente");
                 <div class="row">
                     <div class="col-sm-12">
                         <label>Observações</label>
-                        <textarea name="observacoes" class="form-control" rows="2" placeholder="Particularidades da operação, picos, obras, feriados..."></textarea>
-                        <small class="esci-help">Use para registrar picos, obras, feriados, regras locais ou premissas da simulação.</small>
+                        <textarea name="observacoes" class="form-control" rows="2" placeholder="Particularidades da operação, demanda, obras, feriados..."></textarea>
+                        <small class="esci-help">Use para registrar demanda, obras, feriados, regras locais ou premissas da simulação.</small>
                     </div>
                 </div>
                 <button type="submit" class="btn btn-primary">
@@ -321,7 +354,7 @@ cabecalho("Escala Inteligente");
                 <li>
                     <span>1</span>
                     <div>
-                        <strong>Operação e picos</strong>
+                        <strong>Operação e demanda</strong>
                         <p>Horário de abertura, 24h, movimento por faixa e mínimo por função.</p>
                     </div>
                 </li>

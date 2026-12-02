@@ -67,6 +67,7 @@ if (!function_exists('esci_demo_render_resultado')) {
             . '<span class="demo-kicker">Resultado da simulação</span>'
             . '<h2>' . esci_e($dados["nome_negocio"]) . '</h2>'
             . '<p>' . esci_demo_render_operacao($dados) . ' · 2 funções</p>'
+            . '<p class="demo-small">Premissas ilustrativas: base semanal de 42h e acordo para 8h24. Não representam uma CCT real.</p>'
             . '</div>'
             . '<div class="demo-result-stamp">SIMULAÇÃO<br>GRATUITA</div>'
             . '</div>';
@@ -74,7 +75,7 @@ if (!function_exists('esci_demo_render_resultado')) {
         $html .= '<div class="demo-functions-line">';
         foreach ($dados["funcoes"] as $funcao) {
             $html .= '<span><strong>' . esci_e($funcao["nome"]) . '</strong> · '
-                . intval($funcao["pessoas"]) . ' pessoa(s) · intervalo '
+                . intval($funcao["pessoas"]) . ' pessoa(s) simultânea(s) · intervalo '
                 . intval($funcao["intervalo"]) . ' min</span>';
         }
         $html .= '</div>';
@@ -141,7 +142,7 @@ if (!function_exists('esci_demo_render_lead_form')) {
             . '<span>Faça o cadastro abaixo e a TechPS entra em contato com você.</span>'
             . '</div>'
             . '<ul>'
-            . '<li>PDF em A4 paisagem com as duas opções: 5x2 e 12x36.</li>'
+            . '<li>PDF em A4 paisagem com as duas opções: 5x2 em 8h24 e 12x36.</li>'
             . '<li>Watermark de simulação e resumo executivo.</li>'
             . '<li>Atendimento para uma simulação completa com os dados reais do seu negócio.</li>'
             . '</ul>'
