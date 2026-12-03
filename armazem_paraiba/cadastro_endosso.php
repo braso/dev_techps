@@ -9,7 +9,7 @@
 
 	date_default_timezone_set('America/Sao_Paulo');
 
-	include "funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
+	require_once __DIR__."/funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
 	include_once "check_permission.php";
 	
 	$chkEndossoEmpresa = query("SHOW COLUMNS FROM endosso LIKE 'endo_nb_empresa';");

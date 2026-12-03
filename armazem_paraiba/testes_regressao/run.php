@@ -241,7 +241,7 @@ function runnerSourceContracts(): void
             '/ajuste_pontofuncionario.php',
         ],
         'espelho_ponto.php' => [
-            'include "funcoes_ponto.php"',
+            'require_once __DIR__."/funcoes_ponto.php"',
             'verificaPermissao(\'/espelho_ponto.php\')',
             'buscarEspelho()',
             'ajuste_ponto.php',
@@ -258,7 +258,7 @@ function runnerSourceContracts(): void
             'MASCARA_PERIODO_MES_ATUAL',
         ],
         'endosso.php' => [
-            'include "funcoes_ponto.php"',
+            'require_once __DIR__."/funcoes_ponto.php"',
             'verificaPermissao(\'/endosso.php\')',
             'buscarEndosso()',
             'endossoOrdemPagamento(',
@@ -518,6 +518,231 @@ function runnerOrdemPagamentoTests(array &$summary): void
             strpos($nucleo, 'query(') === false && strpos($nucleo, '$_POST[') === false,
             'O nucleo tem de permanecer puro: sem acesso a banco e sem $_POST.'
         );
+    }, $summary);
+}
+
+/**
+ * Regras do espelho que decidem o numero antes de o endosso existir.
+ *
+ * O endosso so distribui o que o espelho entrega. Se he100, he50 ou o saldo
+ * diario chegarem errados, a ordem de pagamento vai reparti-los com perfeicao
+ * e o fechamento sai errado do mesmo jeito. Estes casos guardam as regras do
+ * espelho que ninguem vigiava.
+ */
+function runnerEspelhoRegrasTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+    require_once dirname($appDir) . '/contex20/funcoes.php';
+
+    /* ── "Ignorar campos": item exato, nao pedaco de palavra ───────────── */
+
+    runnerRunCase('ignorar-campos', 'lista vazia nao ignora nada', function (): void {
+        foreach ([null, "", "   "] as $valor) {
+            runnerAssertSame(false, parametroIgnoraCampo(["para_tx_ignorarCampos" => $valor], "espera"),
+                'Parametro sem "Ignorar campos" nao pode ignorar campo nenhum.');
+        }
+        runnerAssertSame(false, parametroIgnoraCampo([], "espera"),
+            'Funcionario sem a chave no array tambem nao ignora nada.');
+    }, $summary);
+
+    runnerRunCase('ignorar-campos', 'repousoEmbarcado nao arrasta o repouso comum', function (): void {
+        /* Era o caso do strpos: strpos("repousoEmbarcado", "repouso") da 0, e
+           o repouso comum era ignorado junto sem ninguem ter pedido. Isso muda
+           a jornada efetiva e portanto o saldo que o endosso paga. */
+        $motorista = ["para_tx_ignorarCampos" => "repousoEmbarcado"];
+        runnerAssertSame(true,  parametroIgnoraCampo($motorista, "repousoEmbarcado"), 'O marcado tem de ser ignorado.');
+        runnerAssertSame(false, parametroIgnoraCampo($motorista, "repouso"),          'O repouso comum NAO foi marcado.');
+    }, $summary);
+
+    runnerRunCase('ignorar-campos', 'le a lista inteira, em qualquer posicao', function (): void {
+        $motorista = ["para_tx_ignorarCampos" => "espera,descanso,mdc"];
+        foreach (["espera", "descanso", "mdc"] as $campo) {
+            runnerAssertSame(true, parametroIgnoraCampo($motorista, $campo), "{$campo} esta na lista.");
+        }
+        foreach (["repouso", "repousoEmbarcado"] as $campo) {
+            runnerAssertSame(false, parametroIgnoraCampo($motorista, $campo), "{$campo} nao esta na lista.");
+        }
+        runnerAssertSame(true, parametroIgnoraCampo(["para_tx_ignorarCampos" => " espera , mdc "], "mdc"),
+            'Espaco em volta do item nao pode mudar o resultado.');
+    }, $summary);
+
+    /* ── ADI 5322 x "Ignorar campos" ───────────────────────────────────── */
+
+    runnerRunCase('adi5322', 'a ADI 5322 vale com ou sem "Ignorar campos" preenchido', function () use ($appDir): void {
+        /* Havia dois caminhos para montar o que sai da jornada, e so o caminho
+           de quem NAO tinha "Ignorar campos" consultava a ADI. Marcar qualquer
+           caixa ali - inclusive so o MDC - desligava a ADI, mudava a jornada
+           efetiva e, por ela, o saldo diario que o endosso paga. */
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        $ini = strpos($fonte, 'O que sai da jornada para dar a jornada efetiva');
+        runnerAssertTrue($ini !== false, 'Sumiu o trecho que monta o que sai da jornada.');
+        $fim = strpos($fonte, '$jornadaEfetiva = $totalNaoJornada->diff', $ini);
+        runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do trecho.');
+        $trecho = substr($fonte, $ini, $fim - $ini);
+
+        runnerAssertContains('para_tx_adi5322', $trecho,
+            'A ADI 5322 tem de ser consultada no caminho unico, nao num dos ramos.');
+        runnerAssertSame(
+            1,
+            substr_count($trecho, 'para_tx_adi5322'),
+            'A ADI 5322 voltou a ser decidida em mais de um lugar dentro do mesmo trecho.'
+        );
+        runnerAssertSame(
+            1,
+            substr_count($trecho, 'foreach(["espera", "descanso", "repouso"'),
+            'O que sai da jornada tem de ser montado por um laco unico, nao por ramos.'
+        );
+        runnerAssertContains('parametroIgnoraCampo($motorista, $campo)', $trecho,
+            'A conferencia de "Ignorar campos" tem de ser por item exato.');
+    }, $summary);
+
+    /* ── Hora comparada como tempo, nunca como texto ───────────────────── */
+
+    runnerRunCase('hora-como-numero', 'o parser tolerante devolve null em vez de derrubar a tela', function (): void {
+        runnerAssertSame(120, endossoMinutosOuNulo("02:00"), 'Hora valida tem de ser lida.');
+        runnerAssertSame(-125, endossoMinutosOuNulo("-02:05"), 'Hora negativa tem de ser lida.');
+        /* Campo em branco vale 00:00 por desenho: parametro nao preenchido e
+           00:00, e 00:00 ja significa recurso desligado. Valor sujo e outra
+           coisa: ali o certo e null, para quem chama decidir. */
+        foreach (["", "   ", null] as $vazio) {
+            runnerAssertSame(0, endossoMinutosOuNulo($vazio),
+                'Campo em branco tem de valer 00:00.');
+        }
+        foreach (["abc", "2", "2:0", "02:60:00", "--02:00"] as $sujeira) {
+            runnerAssertSame(null, endossoMinutosOuNulo($sujeira),
+                "Valor que nao e hora tem de virar null: |{$sujeira}|");
+        }
+    }, $summary);
+
+    runnerRunCase('hora-como-numero', 'nenhuma hora e comparada como texto no espelho', function () use ($appDir): void {
+        /* "10:00" >= "9:00" e falso em texto e verdadeiro em tempo. Hoje os
+           valores diarios tem sempre duas casas de hora, entao o erro nao
+           aparece - e e exatamente esse tipo de acerto por acidente que volta
+           a morder quando um valor cresce. */
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+        $proibidos = [
+            '$aRetorno["diffSaldo"] >= $motorista["para_tx_maxHESemanalDiario"]',
+            '$intervaloEsp > substr($aRetorno["diffSaldo"], 1)',
+        ];
+        foreach ($proibidos as $proibido) {
+            runnerAssertSame(0, substr_count($fonte, $proibido),
+                "Voltou a comparar hora como texto: {$proibido}");
+        }
+        runnerAssertContains('endossoMinutosOuNulo($motorista["para_tx_maxHESemanalDiario"]', $fonte,
+            'O limite diario de H.E. tem de ser lido em minutos.');
+        runnerAssertContains('endossoMinutos($intervaloEsp) > endossoMinutos($deficitDia)', $fonte,
+            'A espera e o deficit do dia tem de ser comparados em minutos.');
+    }, $summary);
+
+    /* ── Desconto por faltas nao justificadas ──────────────────────────── */
+
+    runnerRunCase('desconto-faltas', 'o desconto por faltas N.J. sai do saldo, nao so da tela', function (): void {
+        /* O espelho diz "Serao descontadas X", o endosso imprime o valor na
+           coluna de descontos e a tela de cadastro avisa que "ja sera
+           descontado" - mas nenhum calculo o retirava do saldo. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "20:00",
+            "saldoPeriodo"     => "00:00",
+            "he50"             => "00:00",
+            "he100"            => "00:00",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "04:00",
+        ]);
+        runnerAssertSame("04:00", $r["descontoFaltas"], 'O valor descontado tem de sair gravado.');
+        runnerAssertSame("16:00", $r["saldoFinal"],
+            'Saldo 20:00 com 04:00 de falta N.J. tem de fechar em 16:00. Trilha: ' . implode(' | ', $r["trilha"]));
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'soma com o desconto manual de atrasos', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"      => "20:00",
+            "saldoPeriodo"       => "00:00",
+            "regimeBancoHoras"   => true,
+            "descontoSolicitado" => "03:00",
+            "descontoFaltas"     => "04:00",
+        ]);
+        runnerAssertSame("13:00", $r["saldoFinal"], 'Os dois descontos saem do saldo.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'sem banco de horas o fechamento ainda zera', function (): void {
+        /* Sem regime de banco de horas nada atravessa o fechamento: a falta se
+           resolve na folha e nao vira saldo negativo de horas. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "10:00",
+            "saldoPeriodo"     => "00:00",
+            "regimeBancoHoras" => false,
+            "descontoFaltas"   => "40:00",
+        ]);
+        runnerAssertSame("00:00", $r["saldoFinal"], 'Sem banco de horas, o saldo final e sempre 00:00.');
+    }, $summary);
+
+    /* ── Leitura de endosso antigo ─────────────────────────────────────── */
+
+    runnerRunCase('endosso-formato', 'a leitura de endosso antigo nao depende da lista exata de chaves', function (): void {
+        /* Era um switch sobre array_keys($totalResumo), com um case por versao
+           do arquivo. Campo novo no endosso = nenhum case casa = cai no
+           default. Como o case da versao atual estava vazio, o erro ficava
+           invisivel. */
+        $fonte = runnerReadFile(dirname(__DIR__, 2) . '/contex20/funcoes.php');
+        runnerAssertSame(0, substr_count($fonte, 'versoesEndosso'),
+            'Voltou o switch por versao: campo novo no endosso quebra a leitura do antigo.');
+        runnerAssertSame(0, substr_count($fonte, 'switch(array_keys('),
+            'Voltou a casar a lista exata de chaves.');
+        foreach (['saldo_perdoado', 'desconto_faltas_nao_justificadas', 'he50APagar', 'saldoFinal'] as $campo) {
+            runnerAssertContains($campo, $fonte, "A leitura tem de preencher {$campo} quando falta.");
+        }
+    }, $summary);
+
+    /* ── O CSV do espelho ──────────────────────────────────────────────── */
+
+    runnerRunCase('csv-espelho', 'o CSV nao chama hora trabalhada de "a pagar"', function () use ($appDir): void {
+        /* O relatorio em HTML da mesma tela sempre mostrou os valores pagos
+           (HESemanalAPagar/HEExAPagar). O CSV mostrava he50/he100, que e hora
+           trabalhada, debaixo do rotulo "a pagar" - e contradizia o relatorio
+           que vai junto no mesmo fechamento. */
+        $fonte = runnerReadFile($appDir . '/csv_relatorio_espelho.php');
+
+        runnerAssertMatches(
+            '/"Horas Extras \(50%\) - a pagar:","\$totalResumo\[he50APagar\]"/',
+            $fonte,
+            'O rotulo "a pagar" tem de mostrar o valor pago.'
+        );
+        runnerAssertMatches(
+            '/"Horas Extras \(100%\) - a pagar:","\$totalResumo\[he100APagar\]"/',
+            $fonte,
+            'O rotulo "a pagar" tem de mostrar o valor pago.'
+        );
+        runnerAssertContains('- trabalhadas:', $fonte,
+            'A hora trabalhada nao pode se perder: ela ganha linha propria.');
+    }, $summary);
+
+    /* ── Cache dos paineis ─────────────────────────────────────────────── */
+
+    runnerRunCase('painel-cache', 'o limpador cobre toda raiz de cache que os paineis gravam', function () use ($appDir): void {
+        /* Os paineis gravam JSON derivado e nada os invalida. Corrigir um
+           calculo e nao limpar faz o painel mostrar o numero velho, com toda a
+           aparencia de que a correcao nao funcionou. Se alguem criar uma raiz
+           de cache nova e nao avisar o limpador, este teste quebra. */
+        require_once $appDir . '/limpar_cache_paineis.php';
+
+        $raizes = cachePaineisRaizes();
+        $fontes = [
+            runnerReadFile($appDir . '/funcoes_ponto.php'),
+            runnerReadFile($appDir . '/paineis/funcoes_paineis.php'),
+        ];
+        preg_match_all('#"\./(arquivos/[a-z_]+)"#', implode("\n", $fontes), $achadas);
+        $usadas = array_values(array_unique($achadas[1]));
+
+        $faltando = array_diff($usadas, $raizes);
+        runnerAssertSame([], array_values($faltando),
+            'Raiz de cache que os paineis gravam e o limpador nao conhece: ' . implode(', ', $faltando));
+
+        foreach (cachePaineisProtegidos() as $protegido) {
+            runnerAssertTrue(!in_array($protegido, $raizes, true),
+                "O limpador nunca pode apagar {$protegido}: nao e cache, e o documento do fechamento.");
+        }
     }, $summary);
 }
 
@@ -899,7 +1124,7 @@ function runnerPlacaProximaTests(array &$summary): void
         /* O require antes do include que arrasta o conecta, pelo mesmo motivo
            de sempre: o dispatcher do POST roda dentro daquele include. */
         $posRequire = strpos($ajuste, 'placa_proxima.php');
-        $posPonto = strpos($ajuste, 'include_once "funcoes_ponto.php"');
+        $posPonto = strpos($ajuste, 'require_once __DIR__."/funcoes_ponto.php"');
         runnerAssertTrue($posPonto !== false, 'O ajuste mudou a forma de incluir o funcoes_ponto.php.');
         runnerAssertTrue(
             $posRequire < $posPonto,
@@ -1000,17 +1225,34 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
     runnerRunCase('integration', 'escala: a formula do dia do ciclo existe num lugar so', function (): void {
         global $appDir;
 
-        $ponto = runnerReadFile($appDir . '/funcoes_ponto.php');
+        /* A conferencia era por numero de chamadas dentro do funcoes_ponto.php,
+           fixado em 2. O commit a3b82d9 unificou os dois pontos num so e o teste
+           passou a falhar justamente porque a duplicacao que ele vigiava acabou.
+           O que importa nao e quantas chamadas existem, e que ninguem volte a
+           escrever a formula a mao: toda resolucao do dia do ciclo tem de passar
+           pelo diaSemanaDiaDoCiclo(). */
+        $arquivos = ['/funcoes_ponto.php', '/funcoes_dia_semana.php'];
+        $chamadas = 0;
+        foreach ($arquivos as $arquivo) {
+            $fonte = runnerReadFile($appDir . $arquivo);
+            runnerAssertSame(
+                0,
+                preg_match_all('/floor\(\$\w+\s*\/\s*\$\w+\["esca_nb_periodicidade"\]\)/', $fonte),
+                "A formula do dia do ciclo voltou a ser escrita a mao dentro do {$arquivo}."
+            );
+            $chamadas += substr_count($fonte, 'diaSemanaDiaDoCiclo(');
+        }
 
-        runnerAssertSame(
-            0,
-            substr_count($ponto, 'floor($diferenca/$motorista["esca_nb_periodicidade"])'),
-            'A formula do dia do ciclo voltou a ser escrita a mao dentro do funcoes_ponto.php.'
+        runnerAssertTrue(
+            $chamadas > 0,
+            'Ninguem mais chama o diaSemanaDiaDoCiclo(): o dia da escala saiu da funcao compartilhada.'
         );
+
+        /* E a funcao continua existindo num lugar so. */
         runnerAssertSame(
-            2,
-            substr_count($ponto, 'diaSemanaDiaDoCiclo('),
-            'Os dois lugares que resolvem o dia da escala deveriam chamar o diaSemanaDiaDoCiclo().'
+            1,
+            substr_count(runnerReadFile($appDir . '/funcoes_dia_semana.php'), 'function diaSemanaDiaDoCiclo'),
+            'A funcao do dia do ciclo foi duplicada.'
         );
     }, $summary);
 
@@ -2035,7 +2277,7 @@ function runnerDsrViradaTests(array &$summary): void
 
         /* Fim do ramo: a primeira linha do ramo contrario, o do dia COM jornada
            prevista. Ancorar no "}else{" nao serve: ha outro no meio. */
-        $fim = strpos($fonte, 'if(!empty($motorista["para_tx_maxHESemanalDiario"])', $ini);
+        $fim = strpos($fonte, '$limiteDiarioHE = endossoMinutosOuNulo(', $ini);
         runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do ramo.');
 
         $ramo = substr($fonte, $ini, $fim - $ini);
@@ -2106,6 +2348,7 @@ runnerRunCase('source-contracts', 'arquivos principais mantem contratos sensivei
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
+runnerEspelhoRegrasTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);

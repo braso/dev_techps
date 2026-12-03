@@ -4,7 +4,7 @@
 		error_reporting(E_ALL);
 */
 
-	include "funcoes_ponto.php";
+	require_once __DIR__."/funcoes_ponto.php";
 
 	function cadastra_abono(){
 		// Conferir se os campos obrigatórios estão preenchidos{

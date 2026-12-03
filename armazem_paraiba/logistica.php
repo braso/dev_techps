@@ -5,7 +5,7 @@
         error_reporting(E_ALL);
     //}*/
     include_once "load_env.php";
-    include_once "funcoes_ponto.php";
+    require_once __DIR__."/funcoes_ponto.php";
     include_once "conecta.php"; // Incluindo a conexão
 
     // =====================================================

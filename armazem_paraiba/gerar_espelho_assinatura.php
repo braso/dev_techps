@@ -4,7 +4,7 @@ ini_set("display_errors", 1);
 error_reporting(E_ALL);
 
 include "conecta.php";
-include "funcoes_ponto.php";
+require_once __DIR__."/funcoes_ponto.php";
 
 if (empty($_GET["id_motorista"])) {
     die("ID do funcionário não fornecido.");

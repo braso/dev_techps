@@ -3,7 +3,7 @@
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
 
-    include "funcoes_ponto.php";
+    require_once __DIR__."/funcoes_ponto.php";
     include_once __DIR__."/check_permission.php";
 
 function cadastraPonto(){

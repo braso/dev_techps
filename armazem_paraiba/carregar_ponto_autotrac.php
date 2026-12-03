@@ -9,7 +9,7 @@
     //}*/
 
 	
-	include_once "funcoes_ponto.php";
+	require_once __DIR__."/funcoes_ponto.php";
 
 	$dominiosAutotrac = ["/comav"];
 	if(!in_array($_ENV["CONTEX_PATH"], $dominiosAutotrac) && is_bool(strpos($_SERVER["HTTP_HOST"], "localhost"))){

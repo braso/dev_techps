@@ -4,7 +4,7 @@
 		error_reporting(E_ALL);
 	//*/
 
-	include "funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
+	require_once __DIR__."/funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
 	
 	function endosso_mes_sql(string $buscaData): string{
 		$ym = preg_replace('/[^0-9\\-]/', '', $buscaData);

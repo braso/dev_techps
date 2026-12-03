@@ -62,10 +62,13 @@
         ["Adicional Noturno:","$totalResumo[adicionalNoturno]","","P","Pré-Assinalada","","","","","","","","","","","",""],
         ["Espera Indenizada:","$totalResumo[esperaIndenizada]","","T","Outras fontes de marcação","","","","","","","","","","","",""],
         ["","","","DSR","Descanso Semanal Remunerado e Abono","","","","","","","","","","","",""],
-        ["Horas Extras (50%) - a pagar:","$totalResumo[he50]","","*","Registros excluídos manualmente","","","","","","","","","","","",""],
+        ["Horas Extras (50%) - a pagar:","$totalResumo[he50APagar]","","*","Registros excluídos manualmente","","","","","","","","","","","",""],
         ["Horas descontadas manualmente:",$totalResumo["desconto_manual"],"","D+1","Jornada terminada nos dias seguintes","","","","","","","","","","","","","Impressão Doc.:",date("d/m/Y \T H:i:s")."(UTC-3)"],
         ["Horas descontadas por faltas N.J.:",$totalResumo["desconto_faltas_nao_justificadas"],"","","","","","","","","","","","","","","","",""],
-        ["Horas Extras (100%) - a pagar:","$totalResumo[he100]","","","","","","","","","","","","","","","","",""]
+        ["Horas Extras (100%) - a pagar:","$totalResumo[he100APagar]","","","","","","","","","","","","","","","","",""],
+        ["Horas Extras (50%) - trabalhadas:","$totalResumo[he50]","","","","","","","","","","","","","","","",""],
+        ["Horas Extras (100%) - trabalhadas:","$totalResumo[he100]","","","","","","","","","","","","","","","",""],
+        ["Saldo Final:","$totalResumo[saldoFinal]","","","","","","","","","","","","","","","",""]
     ];
 
     fputcsv($arquivo, $totalDias, ";");

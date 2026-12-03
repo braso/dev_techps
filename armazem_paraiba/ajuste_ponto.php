@@ -172,7 +172,7 @@
 		exit;
 	}
 
-	include_once "funcoes_ponto.php";
+	require_once __DIR__."/funcoes_ponto.php";
 
 	function cadastrarAjuste(){
 		try{

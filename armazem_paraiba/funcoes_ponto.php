@@ -9,6 +9,9 @@
 	//*/
 	// Os helpers precisam ser incluidos antes do conecta.php: o contex20/funcoes.php executa a
 	// acao do POST durante o include e algumas acoes (ex.: buscarEspelho) chamam diaDetalhePonto.
+	// O calculo de pagamento e a conferencia de "Ignorar campos" sao compartilhados.
+	require_once __DIR__."/../contex20/calculo_endosso.php";
+
 	if(file_exists(__DIR__."/trocadeturno/helpers_troca_turno.php")){
 		include_once __DIR__."/trocadeturno/helpers_troca_turno.php";
 	}
@@ -965,10 +968,9 @@
 				if(date("w", strtotime($data)) == "6"){
 					$jornadaPrevistaOriginal = $motorista["enti_tx_jornadaSabado"];
 				}elseif(date("w", strtotime($data)) == "0"){
-					// if($ehDomingoFeriadoFacultativo){
-					// 	$jornadaPrevistaOriginal = $motorista["para_tx_jornadaDomingoFacultativo"];
-					// }else{
-					// }
+					/* Domingo em "horas por dia" nao tem jornada prevista. O facultativo e
+					   aplicado depois, no trecho do $ehDomingoFeriadoFacultativo, por isso
+					   aqui fica 00:00 mesmo. */
 					$jornadaPrevistaOriginal = "00:00";
 				}else{
 					$jornadaPrevistaOriginal = $motorista["enti_tx_jornadaSemanal"];
@@ -1045,7 +1047,11 @@
 				$aRetorno["diffSaldo"] = getSaldoDiario($jornadaPrevista, "00:00");
 
 				if($ehDomingoFeriadoFacultativo){
-					$aRetorno["jornadaPrevista"] = "00:00 <a><i style='color:green;' title='{$motorista["para_tx_jornadaDomingoFacultativo"]} Facultativo' class='color_green fa fa-info-circle'></i></a>";
+					/* Dia facultativo SEM batida: nada e previsto, e por isso o saldo do
+					   dia fica zerado em vez de acusar falta. Com batida o previsto passa
+					   a ser a jornada facultativa - a coluna muda porque o caso e outro,
+					   e o titulo passa a dizer isso em vez de deixar a duvida. */
+					$aRetorno["jornadaPrevista"] = "00:00 <a><i style='color:green;' title='Facultativo: sem jornada registrada, nada e previsto. Havendo jornada, a prevista passa a ser {$motorista["para_tx_jornadaDomingoFacultativo"]}.' class='color_green fa fa-info-circle'></i></a>";
 				}
 
 				if(
@@ -1069,7 +1075,7 @@
 		//}
 
 		if($ehDomingoFeriadoFacultativo){
-			$aRetorno["jornadaPrevista"] = "{$motorista["para_tx_jornadaDomingoFacultativo"]} <a><i style='color:green;' title='Facultativo' class='color_green fa fa-info-circle'></i></a>";
+			$aRetorno["jornadaPrevista"] = "{$motorista["para_tx_jornadaDomingoFacultativo"]} <a><i style='color:green;' title='Facultativo: houve jornada registrada, entao a prevista do dia e {$motorista["para_tx_jornadaDomingoFacultativo"]}. Sem jornada registrada seria 00:00.' class='color_green fa fa-info-circle'></i></a>";
 			$jornadaPrevistaNum = strval($motorista["para_tx_jornadaDomingoFacultativo"]);
 		}
 
@@ -1130,7 +1136,7 @@
 					continue;
 				}
 				
-				if(empty($motorista["para_tx_ignorarCampos"]) || is_bool(strpos($motorista["para_tx_ignorarCampos"], $campo))){
+				if(!parametroIgnoraCampo($motorista, $campo)){
 					$registros[$campo."Completo"] = organizarIntervalos($data, $registros["inicio".ucfirst($campo)], $registros["fim".ucfirst($campo)]);
 				}else{
 					$registros[$campo."Completo"] = organizarIntervalos($data, [], []);
@@ -1224,23 +1230,25 @@
 				$registros["refeicaoCompleto"]["totalIntervalo"]
 			];
 
-			//Ignorar intervalos que tenham sido marcados para ignorar no parâmetro{
-				if(!empty($motorista["enti_nb_parametro"]) && !empty($motorista["para_tx_ignorarCampos"])){
-					$campos = ["espera", "descanso", "repouso"/*, "repousoEmbarcado"*/];
-					foreach($campos as $campo){
-						if(is_bool(strpos($motorista["para_tx_ignorarCampos"], $campo))){
-							$totalNaoJornada[] = $registros[$campo."Completo"]["totalIntervalo"];
-						}
-					}
-				}else{
-					$totalNaoJornada = [
-						$registros["refeicaoCompleto"]["totalIntervalo"],
-						(($motorista["para_tx_adi5322"] == "nao")? $registros["esperaCompleto"]["totalIntervalo"]: "00:00"),
-						$registros["descansoCompleto"]["totalIntervalo"],
-						$registros["repousoCompleto"]["totalIntervalo"]
-					];
+			/* ── O que sai da jornada para dar a jornada efetiva ───────────────
+			   Isto eram dois caminhos: um para quem tinha "Ignorar campos"
+			   preenchido e outro para quem nao tinha. So o segundo consultava a
+			   ADI 5322, entao marcar qualquer caixa ali - inclusive so o MDC -
+			   desligava a ADI, mudava a jornada efetiva e portanto o saldo diario,
+			   que e o numero que o endosso paga depois. Agora e um caminho so e
+			   cada campo responde ao seu proprio motivo. */
+			foreach(["espera", "descanso", "repouso"/*, "repousoEmbarcado"*/] as $campo){
+				if(parametroIgnoraCampo($motorista, $campo)){
+					continue;
 				}
-			//}
+				/* ADI 5322: com a tese aplicada a espera conta como jornada, logo
+				   nao e descontada dela. */
+				if($campo === "espera" && ($motorista["para_tx_adi5322"] ?? "nao") !== "nao"){
+					continue;
+				}
+				$totalNaoJornada[] = $registros[$campo."Completo"]["totalIntervalo"];
+			}
+
 			
 			
 			if(!empty($registros["inicioJornada"][0])){
@@ -1372,11 +1380,13 @@
 					$indenizarEspera = operarHorarios([$intervaloEsp, "02:00"], "-")[0] != '-';
 					//Compensar com o intervalo de espera caso o saldo diário esteja negativo{
 						if($aRetorno["diffSaldo"][0] == "-"){
-							if($intervaloEsp > substr($aRetorno["diffSaldo"], 1)){
-								$transferir = substr($aRetorno["diffSaldo"], 1);
-							}else{
-								$transferir = $intervaloEsp;
-							}
+							/* Transfere o menor entre a espera disponivel e o deficit do dia.
+							   Era comparado como texto: "9:00" > "10:00" da verdadeiro em texto
+							   e falso em tempo. */
+							$deficitDia = substr($aRetorno["diffSaldo"], 1);
+							$transferir = (endossoMinutos($intervaloEsp) > endossoMinutos($deficitDia))
+								? $deficitDia
+								: $intervaloEsp;
 							$intervaloEsp = operarHorarios([$intervaloEsp, $transferir], "-");
 							$aRetorno["diffSaldo"] = operarHorarios([$aRetorno["diffSaldo"], $transferir], "+");
 						}
@@ -1471,10 +1481,14 @@
 						$aRetorno["he100"] = "00:00";
 					}
 				}else{
-					if(!empty($motorista["para_tx_maxHESemanalDiario"]) 
-						&& $motorista["para_tx_maxHESemanalDiario"] != "00:00" 
-						&& $aRetorno["diffSaldo"] >= $motorista["para_tx_maxHESemanalDiario"]
-					){// saldo diário >= limite de horas extras 100%
+					/* Limite diario de "H.E. Semanal": o que passar dele vira H.E. 100%.
+					   00:00, vazio ou valor invalido desligam o recurso - e isso e o
+					   comportamento desejado, nao um descuido. A hora e comparada em
+					   minutos: como texto, "10:00" era menor que "9:00".  */
+					$limiteDiarioHE = endossoMinutosOuNulo($motorista["para_tx_maxHESemanalDiario"] ?? "");
+					if($limiteDiarioHE !== null && $limiteDiarioHE > 0
+						&& (endossoMinutosOuNulo($aRetorno["diffSaldo"]) ?? PHP_INT_MIN) >= $limiteDiarioHE
+					){
 						$aRetorno["he100"] = operarHorarios([$aRetorno["diffSaldo"], $motorista["para_tx_maxHESemanalDiario"]], "-");
 					}else{
 						$aRetorno["he100"] = "00:00";
@@ -1487,7 +1501,7 @@
 		
 
 		//MÁXIMA DIREÇÃO CONTÍNUA{
-			if((empty($motorista["para_tx_ignorarCampos"]) || is_bool(strpos($motorista["para_tx_ignorarCampos"], "mdc"))) && in_array($motorista["enti_tx_ocupacao"], ["Ajudante", "Motorista"])){
+			if(!parametroIgnoraCampo($motorista, "mdc") && in_array($motorista["enti_tx_ocupacao"], ["Ajudante", "Motorista"])){
 				$intervalos = [];
 				$interAtivo = null;
 				$jornadaFechada = false;

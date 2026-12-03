@@ -1,5 +1,5 @@
 <?php
-	include_once "funcoes_ponto.php";
+	require_once __DIR__."/funcoes_ponto.php";
 
 	// Função para criar/atualizar tabelas se não existir
 	function criarTabelaSolicitacoes() {

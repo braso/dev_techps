@@ -82,7 +82,10 @@ if (!defined("ENDOSSO_REGRA_VERSAO")) {
 	define("ENDOSSO_SEM_BANCO_ZERA_SEMPRE", true);
 }
 
-if (!function_exists("endossoMinutos")) {
+/* A guarda nomeia a PRIMEIRA funcao do bloco. Nomear outra deixaria o
+   endossoMinutosOuNulo sem ser declarado caso algum outro arquivo venha a
+   definir endossoMinutos sozinho. */
+if (!function_exists("endossoMinutosOuNulo")) {
 	/**
 	 * "hh:mm" (ou "-hh:mm") para minutos.
 	 *
@@ -90,6 +93,20 @@ if (!function_exists("endossoMinutos")) {
 	 * numero enfeitado. O nucleo aceita a sujeira na entrada e nunca a produz
 	 * na saida.
 	 */
+	/**
+	 * Como endossoMinutos, mas devolve null em vez de lancar quando o valor
+	 * nao e uma hora. Serve para ler campo de parametro, que pode estar vazio
+	 * ou sujo: ali o certo e tratar como "recurso desligado", e nao derrubar
+	 * a tela inteira do espelho.
+	 */
+	function endossoMinutosOuNulo($valor): ?int {
+		try {
+			return endossoMinutos($valor);
+		} catch (InvalidArgumentException $e) {
+			return null;
+		}
+	}
+
 	function endossoMinutos($valor): int {
 		$s = trim(preg_replace('/\x{00A0}/u', " ", strip_tags((string)$valor)));
 		if ($s === "") {
@@ -210,21 +227,33 @@ if (!function_exists("endossoOrdemPagamento")) {
 
 		$totalPago = $pago100 + $pago50;
 
-		/* ── Regra 4: saldo final ──────────────────────────────────────── */
-		if (!$comBanco && ENDOSSO_SEM_BANCO_ZERA_SEMPRE) {
-			$saldoFinal = 0;
-			$trilha[] = "Saldo final: sem regime de banco de horas, nada atravessa o fechamento -> 00:00";
-		} else {
-			$saldoFinal = $saldoBruto - $totalPago;
-			$trilha[] = "Saldo final = bruto " . endossoHoras($saldoBruto)
-				. " - pago " . endossoHoras($totalPago) . " = " . endossoHoras($saldoFinal);
-		}
+		/* ── Regra 4: descontos e saldo final ─────────────────────────────
+		   Os descontos saem do saldo antes do fechamento. O desconto por faltas
+		   nao justificadas so era exibido: o espelho diz "Serao descontadas X",
+		   o endosso imprime o valor na coluna de descontos e a tela de cadastro
+		   avisa que "ja sera descontado" - mas nenhum calculo o retirava do
+		   saldo. Agora retira, junto com o desconto manual de atrasos. */
+		$saldoFinal = $saldoBruto - $totalPago;
+		$trilha[] = "Saldo final = bruto " . endossoHoras($saldoBruto)
+			. " - pago " . endossoHoras($totalPago) . " = " . endossoHoras($saldoFinal);
 
-		/* ── Desconto manual de atrasos ────────────────────────────────── */
 		if ($descontoManual > 0) {
 			$saldoFinal -= $descontoManual;
 			$trilha[] = "Desconto de atrasos " . endossoHoras($descontoManual)
-				. " -> saldo final " . endossoHoras($saldoFinal);
+				. " -> " . endossoHoras($saldoFinal);
+		}
+		if ($descontoFaltas > 0) {
+			$saldoFinal -= $descontoFaltas;
+			$trilha[] = "Desconto por faltas nao justificadas " . endossoHoras($descontoFaltas)
+				. " -> " . endossoHoras($saldoFinal);
+		}
+
+		/* Sem regime de banco de horas nada atravessa o fechamento: o que nao
+		   foi pago nao vira credito, e o que foi descontado se resolve na folha
+		   e nao no banco de horas. */
+		if (!$comBanco && ENDOSSO_SEM_BANCO_ZERA_SEMPRE) {
+			$saldoFinal = 0;
+			$trilha[] = "Sem regime de banco de horas: nada atravessa o fechamento -> 00:00";
 		}
 
 		/* ── Zerar saldo negativo ──────────────────────────────────────
