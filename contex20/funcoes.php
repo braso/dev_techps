@@ -122,6 +122,38 @@ if(function_exists("index")){
 	 * efetiva e, por consequencia, o saldo que o endosso paga. Aqui a
 	 * comparacao e por item exato da lista.
 	 */
+	/**
+	 * O Acordo Sindical esta vigente no dia informado?
+	 *
+	 * "Fim do Acordo" e campo obrigatorio na tela de parametros e nao era lido
+	 * por nenhum calculo. Com isso, acordo vencido seguia concedendo o limite de
+	 * jornada efetiva de 12:00 em vez de 10:00, para sempre.
+	 *
+	 * So o FIM e conferido. O "Inicio do Acordo" tem segundo uso: ele e a
+	 * ancora do ciclo do endosso (cadastro_endosso.php e endosso.php usam
+	 * para_tx_inicioAcordo como data inicial do ciclo). Conferir o inicio aqui
+	 * misturaria os dois sentidos e poderia tirar o limite de 12:00 de dias que
+	 * o cliente nunca quis excluir. Os dois usos deveriam ser separados em
+	 * campos diferentes; enquanto nao forem, aqui so vale o fim.
+	 *
+	 * Fim em branco significa acordo sem prazo: segue vigente.
+	 */
+	function parametroAcordoVigente(array $motorista, string $data): bool{
+		if(($motorista["para_tx_acordo"] ?? "nao") !== "sim"){
+			return false;
+		}
+		$fim = trim(strval($motorista["para_tx_fimAcordo"] ?? ""));
+		if($fim === "" || $fim === "0000-00-00"){
+			return true;
+		}
+		$tsFim = strtotime($fim);
+		$tsDia = strtotime(substr(trim($data), 0, 10));
+		if($tsFim === false || $tsDia === false){
+			return true;
+		}
+		return $tsDia <= $tsFim;
+	}
+
 	function parametroIgnoraCampo(array $motorista, string $campo): bool{
 		$lista = trim(strval($motorista["para_tx_ignorarCampos"] ?? ""));
 		if($lista === ""){
@@ -191,13 +223,16 @@ if(function_exists("index")){
 		}
 
 		// Campos que passaram a existir depois; ausente significa 00:00.
-		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado"] as $campo){
+		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado", "limite_banco"] as $campo){
 			if(!isset($resumo[$campo]) || $resumo[$campo] === ""){
 				$resumo[$campo] = "00:00";
 			}
 		}
 		if(!isset($resumo["regra_pagamento"])){
 			$resumo["regra_pagamento"] = "";
+		}
+		if(!isset($resumo["excedeu_limite_banco"])){
+			$resumo["excedeu_limite_banco"] = "nao";
 		}
 
 		/* Formatos antigos nao gravaram o que foi pago. Nao havendo valor a

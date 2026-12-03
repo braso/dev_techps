@@ -131,7 +131,7 @@
 		$condMotorista = (!empty($_POST["busca_motorista"])) ? " AND entidade.enti_nb_id = ".intval($_POST["busca_motorista"]) : "";
 		
 		$motoristas = mysqli_fetch_all(query(
-			"SELECT DISTINCT entidade.enti_nb_id, entidade.*, parametro.para_tx_pagarHEExComPerNeg, parametro.para_tx_tolerancia
+			"SELECT DISTINCT entidade.enti_nb_id, entidade.*, parametro.*
 			 FROM entidade
 			 JOIN endosso ON entidade.enti_nb_id = endosso.endo_nb_entidade
 			 LEFT JOIN parametro ON entidade.enti_nb_parametro = parametro.para_nb_id
@@ -369,7 +369,7 @@
 			$condCargoSetor .= " AND enti_subSetor_id = ".intval($_POST["busca_subsetor"]);
 		}
 
-		$sqlMotorista = "SELECT entidade.*, parametro.para_tx_pagarHEExComPerNeg, parametro.para_tx_inicioAcordo, parametro.para_nb_qDias, parametro.para_tx_tolerancia FROM entidade"
+		$sqlMotorista = "SELECT entidade.*, parametro.* FROM entidade"
 				." LEFT JOIN parametro ON enti_nb_parametro = para_nb_id"
 				." WHERE enti_tx_status = 'ativo'"
 					." AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')"
@@ -526,6 +526,7 @@
 						"he100"                     => $totalResumo["he100"] ?? "00:00",
 						"regimeBancoHoras"          => (($motorista["para_tx_banco"] ?? "") === "sim"),
 						"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
+						"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 						"pagamentoSolicitado"       => $endossoCompleto["endo_tx_max50APagar"],
 					]);
 					$pago50 = $reconstruido["pago50"];

@@ -356,6 +356,7 @@
 			"regimeBancoHoras"          => (($motorista["para_tx_banco"] ?? "") === "sim"),
 			"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
+			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 
 		$totalResumo["he50APagar"]    = $previa["pago50"];
@@ -375,6 +376,15 @@
 			." (saldo final {$previa["saldoFinal"]})."
 			." O máximo que pode ser pago a este(a) funcionário(a) é: {$_POST["extraPago"]}"
 		);
+
+		if(!empty($previa["excedeuLimiteBanco"])){
+			set_status(
+				"Atenção: o saldo final de {$previa["saldoFinal"]} passa do limite de"
+				." {$previa["limiteBanco"]} declarado no parâmetro do banco de horas."
+				." O sistema não corta nada por conta própria — a decisão de compensar,"
+				." pagar ou perdoar é de quem fecha."
+			);
+		}
 
 		index();
 		exit;
@@ -576,6 +586,7 @@ function cadastrar(){
 				"descontoSolicitado"        => $descontarAtrasos ? ($_POST["horas_a_descontar"] ?? "") : "",
 				"zerarSaldoNegativo"        => (($_POST["zerarSaldoNegativo"] ?? "nao") === "sim"),
 				"descontoFaltas"            => $descFaltasNaoJustificadas,
+				"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 			]);
 
 			$totalResumo["desconto_manual"] = $pagamento["descontoManual"];
@@ -599,6 +610,10 @@ function cadastrar(){
 			   correcao futura nao reinterprete o passado. */
 			$totalResumo["saldo_perdoado"]  = $pagamento["perdoado"];
 			$totalResumo["regra_pagamento"] = $pagamento["regra"];
+		/* O teto do banco de horas nao corta nada: fica gravado para a conferencia
+		   e aparece em aviso na tela. */
+		$totalResumo["limite_banco"]        = $pagamento["limiteBanco"];
+		$totalResumo["excedeu_limite_banco"] = $pagamento["excedeuLimiteBanco"]? "sim": "nao";
 
 			$limitToApply = $pagamento["tetoAplicado"];
 
@@ -791,6 +806,7 @@ function legendaEndosso(): string{
 		["Descontar atrasos?", "<b>Sim</b> libera \"Horas a descontar\". E <b>cobranca do funcionario</b>: entra no resumo como desconto e reduz o saldo final."],
 		["Horas a descontar", "Quanto descontar (hh:mm). O sinal e ignorado, o valor sempre subtrai. O link soma o periodo dia a dia e, se fechar negativo, preenche com esse valor."],
 		["Zerar saldos negativos?", "<b>Sim</b>: quem terminar com o <b>saldo final</b> (acumulado) negativo sai com 00:00 e comeca o proximo periodo do zero. A empresa absorve, <u>nao</u> e desconto e nao vai para a folha. Zera so o saldo final, nao o saldo do periodo. O valor absorvido fica gravado no endosso em <code>saldo_perdoado</code>, para conferencia depois. Vale para todos os funcionarios da gravacao e volta para <b>Nao</b> a cada vez que a tela abre."],
+		["Limite do banco de horas", "Vem do <b>parâmetro</b>, no campo <i>Quantidade de Horas Limite</i> que abre junto com o regime de banco de horas. Quando o saldo final passa desse limite, para qualquer um dos lados, a tela avisa e o endosso guarda o registro em <code>excedeu_limite_banco</code>. O sistema <u>não corta</u> hora nenhuma por conta própria: compensar, pagar ou perdoar é decisão de quem fecha."],
 		["Regime de banco de horas", "Nao e desta tela, e do <b>parametro</b> do funcionario. <b>Com</b> regime: a HE 50% vai para o banco em vez de ser paga, e o saldo atravessa o fechamento, podendo ficar negativo. <b>Sem</b> regime: a HE 50% e paga com o que sobrar do saldo e o saldo final fecha em 00:00 - nada passa para o periodo seguinte."],
 		["Cadastrar Endosso", "Grava o fechamento. O <b>saldo final</b> gravado aqui e o <b>saldo anterior</b> do proximo endosso do funcionario: e por isso que o que acontece nesta tela atravessa os meses seguintes."],
 	];

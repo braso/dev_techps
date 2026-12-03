@@ -1265,7 +1265,12 @@
 			$jornadaEfetiva = $totalNaoJornada->diff($jornadaIntervalo);
 			$jornadaEfetiva = formatToTime($jornadaEfetiva->days*24+$jornadaEfetiva->h, $jornadaEfetiva->i);
 
-			$limiteJorEfetiva = ((isset($motorista["para_tx_acordo"]) && $motorista["para_tx_acordo"] == "sim")? "12:00": "10:00");
+			/* Com Acordo Sindical vigente o limite da jornada efetiva e 12:00; sem
+			   acordo, ou com acordo vencido, e 10:00. O vencimento nao era
+			   conferido: "Fim do Acordo" e obrigatorio na tela e nenhum calculo o
+			   lia, entao acordo vencido valia para sempre. Isto muda marcacao de
+			   nao conformidade, nao muda hora paga. */
+			$limiteJorEfetiva = parametroAcordoVigente($motorista, $data)? "12:00": "10:00";
 			$aRetorno["diffJornadaEfetiva"] = verificaLimiteTempo($jornadaEfetiva, $limiteJorEfetiva);
 
 			//LEMBRETE DE JORNADA (apenas sinal visual; não é não conformidade){
@@ -1275,7 +1280,7 @@
 				   caso de o parâmetro ter sido alterado fora da tela. */
 				$lembreteJornadaAtivo = (($motorista["para_tx_lembreteJornada"] ?? "nao") === "sim");
 				$lembreteJornadaTempo = strval($motorista["para_tx_lembreteJornadaTempo"] ?? "");
-				$opcoesLembreteJornada = ((($motorista["para_tx_acordo"] ?? "") === "sim")
+				$opcoesLembreteJornada = (parametroAcordoVigente($motorista, $data)
 					? ["10:00", "10:30", "11:00", "11:30"]
 					: ["09:00", "09:30"]);
 

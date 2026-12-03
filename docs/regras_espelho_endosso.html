@@ -266,12 +266,88 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
       <tr><td><span class="badge b-ok">P11</span></td><td><b>Limite diário 00:00 equivalia a sem limite</b></td><td>Não era defeito: a especificação diz que 00:00 desliga o recurso. Era o comportamento desejado.</td></tr>
       <tr><td><span class="badge b-ok">P12</span></td><td><b>Jornada prevista de domingo aparecia diferente</b></td><td>Revisto. Os dois valores conferem com o cálculo de cada caso &mdash; sem batida nada é previsto, com batida o previsto é a jornada facultativa. Nenhum número mudou; o que mudou foi o título, que agora explica a diferença. O código morto do domingo saiu.</td></tr>
       <tr><td><span class="badge b-ok">P13</span></td><td><b>Horas comparadas como texto</b></td><td>Corrigido nos dois pontos. O limite diário de H.E. e a transferência da espera são comparados em minutos. Um teste impede a volta da comparação de texto.</td></tr>
-      <tr><td><span class="badge b-warn">P14</span></td><td><b>Campos de parâmetro nunca lidos</b></td><td><code>para_tx_banco</code> era o mais importante e passou a ser lido &mdash; era ele que decidia se a H.E. 50&#37; é paga e se o saldo atravessa o fechamento, e nenhum cálculo o consultava. Os demais campos não foram auditados um por um.</td></tr>
+      <tr><td><span class="badge b-ok">P14</span></td><td><b>Campos de parâmetro nunca lidos</b></td><td>Auditado por inteiro: das <b>43 colunas</b> de parâmetro, <b>11</b> eram salvas pela tela e não tinham nenhum leitor. Duas delas eram <b>regra</b>, e as duas são <u>obrigatórias</u> na tela &mdash; passaram a ser lidas. As outras nove são descritivas e estão listadas abaixo, para ninguém voltar a chamá-las de defeito. <code>para_tx_banco</code>, o mais importante, já havia sido ligado na rodada anterior.</td></tr>
       <tr><td><span class="badge b-ok">P15</span></td><td><b>Código duplicado de cálculo</b></td><td>Corrigido. Cinco pontos de cálculo viraram um núcleo compartilhado, e <code>calcularHorasAPagar</code> saiu por falta de chamador. Um teste impede a reintrodução do cálculo nas telas.</td></tr>
       <tr><td><span class="badge b-warn">P16</span></td><td><b>Cache em disco dos painéis não é invalidado</b></td><td>Mitigado, não eliminado. Existe agora <code>limpar_cache_paineis.php</code>, que lista e apaga o JSON derivado das seis raízes de cache num passo, e um teste que quebra se uma raiz nova aparecer sem avisar o limpador. Versionar cada leitura continua pendente: são ~45 pontos de leitura em 10 arquivos.</td></tr>
-      <tr><td><span class="badge b-ok">P17</span></td><td><b>Nenhum teste cobria o caminho de gravação</b></td><td>Corrigido. A suíte passou de 54 casos com 2 falhas para 83 casos sem falha, incluindo os cinco exemplos numéricos da especificação, o caso real de produção e as regras do espelho que decidem o número antes do endosso.</td></tr>
+      <tr><td><span class="badge b-ok">P17</span></td><td><b>Nenhum teste cobria o caminho de gravação</b></td><td>Corrigido. A suíte passou de 54 casos com 2 falhas para 93 casos sem falha, incluindo os cinco exemplos numéricos da especificação, o caso real de produção e as regras do espelho que decidem o número antes do endosso.</td></tr>
     </tbody>
   </table>
+
+  <h3>Auditoria dos parâmetros: regra que a tela promete e ninguém lia</h3>
+  <p>
+    Das 43 colunas da tabela <code>parametro</code>, 11 eram gravadas pela tela e não tinham nenhum
+    leitor em nenhum cálculo. Duas delas <b>mudam resultado</b>, e as duas são campos
+    <u>obrigatórios</u>:
+  </p>
+  <table>
+    <thead><tr><th style="width:15em">Campo</th><th style="width:14em">Rótulo na tela</th><th>O que acontecia, e o que acontece agora</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>para_tx_fimAcordo</code></td>
+        <td>"Fim do Acordo*"</td>
+        <td>
+          <code>para_tx_acordo = sim</code> concede limite de jornada efetiva de <b>12:00</b> em vez
+          de 10:00. O fim do acordo nunca era conferido, então <b>acordo vencido valia para
+          sempre</b>. Agora o limite respeita a vigência. Isso muda <b>marcação de não
+          conformidade</b>, não muda hora paga. Fim em branco significa acordo sem prazo.
+          <br><br>
+          Só o <b>fim</b> é conferido. O "Início do Acordo" tem segundo uso: ele é a âncora do ciclo
+          do endosso (<code>cadastro_endosso.php</code> e <code>endosso.php</code> usam
+          <code>para_tx_inicioAcordo</code> como data inicial do ciclo). Conferir o início
+          misturaria os dois sentidos. <b>Os dois usos deveriam estar em campos separados</b> &mdash;
+          fica anotado.
+        </td>
+      </tr>
+      <tr>
+        <td><code>para_tx_horasLimite</code></td>
+        <td>"Quantidade de Horas Limite*"<br><small>abre junto com o banco de horas</small></td>
+        <td>
+          O teto do banco de horas, que o cliente é obrigado a declarar e que nenhum cálculo
+          verificava. Era <b>o único lugar</b> onde um saldo de centenas de horas &mdash; para
+          qualquer um dos lados &mdash; poderia ter sido percebido antes de o funcionário reclamar.
+          O caso real de produção fechou com <b>&minus;381:10</b> no banco.
+          <br><br>
+          Agora o teto <b>avisa e não corta</b>: a tela mostra o aviso, o endosso guarda
+          <code>excedeu_limite_banco</code> e nenhum número é alterado. Cortar apagaria hora de
+          alguém em silêncio, que é pior do que não ter teto: compensar, pagar ou perdoar é decisão
+          de quem fecha, e tem de ser tomada vendo o número.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    As outras nove colunas são <b>descritivas e não são regra</b>: <code>para_nb_userCadastro</code>,
+    <code>para_nb_userAtualiza</code> e <code>para_tx_dataAtualiza</code> (metadados de auditoria),
+    <code>para_tx_Obs</code> (texto livre), <code>para_tx_categoria</code> e
+    <code>para_tx_sindicato</code> (cadastrais). Ficam aqui para ninguém voltar a classificá-las
+    como defeito. Sobram três a decidir: <code>para_tx_diariasCafe</code>,
+    <code>para_tx_diariasAlmoco</code> e <code>para_tx_diariasJanta</code> &mdash; são valores em
+    dinheiro, coletados com máscara monetária, e nada os consome. Ou alimentam um relatório que não
+    existe, ou deveriam sair da tela.
+  </p>
+
+  <h3>O parâmetro chegava incompleto em quatro telas</h3>
+  <div class="card">
+    <p>
+      Causa estrutural por trás de boa parte do que está nesta lista. O cálculo lê dezenas de
+      colunas de <code>parametro</code>, e várias telas montavam o <code>$motorista</code> com
+      <b>três ou quatro colunas escolhidas à mão</b>. Coluna que falta não dá erro: vira
+      valor-padrão em silêncio. Resultado: o mesmo funcionário, no mesmo mês, fechava diferente
+      conforme a tela.
+    </p>
+    <p>
+      O caso mais sério era o <code>gerar_espelho_assinatura.php</code>, que produz o documento
+      que vai ser <b>assinado</b>: ele chamava <code>montarEndossoMes()</code> com duas colunas de
+      parâmetro. O documento assinado podia divergir do que a tela mostrou.
+    </p>
+    <p>
+      Havia até um <i>"Failsafe"</i> no <code>funcoes_ponto.php</code> que reconsultava uma coluna
+      faltante direto no banco, dia a dia &mdash; sinal de que alguém já tinha batido nisto e
+      remendou <b>uma</b> coluna em vez da consulta. As cinco telas que alimentam o cálculo passam
+      a trazer <code>parametro.*</code>, e um teste quebra se alguma voltar a escolher colunas
+      à mão.
+    </p>
+  </div>
 
   <h3>O que continua em aberto</h3>
   <div class="card">

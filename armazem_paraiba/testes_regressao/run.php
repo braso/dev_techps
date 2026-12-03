@@ -746,6 +746,159 @@ function runnerEspelhoRegrasTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Parametros que a tela exige e nenhum calculo lia.
+ *
+ * Um parametro salvo e nunca lido e uma regra que nao existe: a tela promete,
+ * o usuario preenche, e nada acontece. A auditoria das 43 colunas de parametro
+ * achou dois casos assim que mudam resultado, e os dois sao obrigatorios na
+ * tela. Estes casos guardam o que passou a ser lido.
+ */
+function runnerParametrosTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+    require_once dirname($appDir) . '/contex20/funcoes.php';
+
+    /* ── Vigencia do Acordo Sindical ───────────────────────────────────── */
+
+    runnerRunCase('acordo', 'sem acordo nao ha vigencia', function (): void {
+        foreach (['nao', '', null] as $valor) {
+            runnerAssertSame(false, parametroAcordoVigente(['para_tx_acordo' => $valor], '2026-12-03'),
+                'Sem Acordo Sindical nao existe vigencia a conferir.');
+        }
+    }, $summary);
+
+    runnerRunCase('acordo', 'acordo vencido deixa de valer', function (): void {
+        /* "Fim do Acordo" e campo obrigatorio na tela de parametros e nenhum
+           calculo o lia: acordo encerrado seguia concedendo o limite de jornada
+           efetiva de 12:00 em vez de 10:00, para sempre. */
+        $m = ['para_tx_acordo' => 'sim', 'para_tx_fimAcordo' => '2026-04-30'];
+        runnerAssertSame(true,  parametroAcordoVigente($m, '2026-04-29'), 'Dia anterior ao fim: vigente.');
+        runnerAssertSame(true,  parametroAcordoVigente($m, '2026-04-30'), 'O proprio dia do fim ainda e vigente.');
+        runnerAssertSame(false, parametroAcordoVigente($m, '2026-05-01'), 'Dia seguinte ao fim: vencido.');
+    }, $summary);
+
+    runnerRunCase('acordo', 'fim em branco e acordo sem prazo', function (): void {
+        foreach (['', null, '0000-00-00'] as $valor) {
+            runnerAssertSame(true, parametroAcordoVigente(
+                ['para_tx_acordo' => 'sim', 'para_tx_fimAcordo' => $valor], '2030-01-01'),
+                'Fim nao declarado nao pode encerrar o acordo.');
+        }
+    }, $summary);
+
+    runnerRunCase('acordo', 'data invalida no parametro nao derruba o espelho', function (): void {
+        runnerAssertSame(true, parametroAcordoVigente(
+            ['para_tx_acordo' => 'sim', 'para_tx_fimAcordo' => 'abacaxi'], '2026-12-03'),
+            'Data que nao da para ler mantem o comportamento anterior, sem excecao.');
+    }, $summary);
+
+    runnerRunCase('acordo', 'o limite da jornada efetiva passa pela vigencia', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+        runnerAssertSame(0, substr_count($fonte, '$motorista["para_tx_acordo"] == "sim")? "12:00"'),
+            'O limite de 12:00 voltou a ser concedido sem conferir a vigencia.');
+        runnerAssertContains('parametroAcordoVigente($motorista, $data)? "12:00": "10:00"', $fonte,
+            'O limite da jornada efetiva tem de passar pela vigencia do acordo.');
+    }, $summary);
+
+    /* ── Teto do banco de horas ────────────────────────────────────────── */
+
+    runnerRunCase('limite-banco', 'le o campo como horas inteiras ou como hh:mm', function (): void {
+        /* A tela oferece <input type="number">, logo horas inteiras. Mas a
+           coluna e varchar e nada impede hh:mm. */
+        runnerAssertSame(12000,   endossoLimiteBancoMinutos('200'),    '200 horas = 12000 minutos.');
+        runnerAssertSame(1200000, endossoLimiteBancoMinutos('20000'),  'O valor que esta no banco local.');
+        runnerAssertSame(12000,   endossoLimiteBancoMinutos('200:00'), 'hh:mm tambem tem de ser aceito.');
+        runnerAssertSame(0,       endossoLimiteBancoMinutos('0'),      'Zero e zero; quem usa exige > 0.');
+        foreach (['', '   ', null, 'abc', '-50'] as $vazio) {
+            runnerAssertSame(null, endossoLimiteBancoMinutos($vazio), 'Teto nao declarado tem de ser null.');
+        }
+    }, $summary);
+
+    runnerRunCase('limite-banco', 'o teto avisa e nao corta', function (): void {
+        /* Um teto que apaga hora de alguem em silencio e pior do que nao ter
+           teto: compensar, pagar ou perdoar e decisao de quem fecha. */
+        $entrada = [
+            'saldoAnterior'    => '-500:00',
+            'saldoPeriodo'     => '10:00',
+            'he100'            => '08:00',
+            'he50'             => '02:00',
+            'regimeBancoHoras' => true,
+        ];
+        $sem = endossoOrdemPagamento($entrada);
+        $com = endossoOrdemPagamento($entrada + ['limiteBancoHoras' => '200']);
+
+        foreach (['pago50', 'pago100', 'saldoFinal', 'saldoBruto', 'saldoPeriodo'] as $campo) {
+            runnerAssertSame($sem[$campo], $com[$campo],
+                "O teto nao pode mudar {$campo}: ele so avisa.");
+        }
+        runnerAssertSame(false, $sem['excedeuLimiteBanco'], 'Sem teto declarado nao ha aviso.');
+        runnerAssertSame(true,  $com['excedeuLimiteBanco'], 'Saldo de -492:00 passa de 200 horas.');
+        runnerAssertSame('200:00', $com['limiteBanco'], 'O teto sai normalizado em hh:mm.');
+        runnerAssertTrue(
+            count(array_filter($com['trilha'], fn($l) => strpos($l, 'ATENCAO') !== false)) === 1,
+            'A trilha tem de registrar o aviso uma vez.'
+        );
+    }, $summary);
+
+    runnerRunCase('limite-banco', 'avisa dos dois lados e nao avisa dentro do teto', function (): void {
+        $base = ['saldoPeriodo' => '00:00', 'regimeBancoHoras' => true, 'limiteBancoHoras' => '100'];
+
+        $credor  = endossoOrdemPagamento($base + ['saldoAnterior' => '150:00']);
+        $devedor = endossoOrdemPagamento($base + ['saldoAnterior' => '-150:00']);
+        $dentro  = endossoOrdemPagamento($base + ['saldoAnterior' => '99:00']);
+        $exato   = endossoOrdemPagamento($base + ['saldoAnterior' => '100:00']);
+
+        runnerAssertSame(true,  $credor['excedeuLimiteBanco'],  'Saldo a favor do funcionario tambem estoura.');
+        runnerAssertSame(true,  $devedor['excedeuLimiteBanco'], 'Saldo a favor da empresa estoura.');
+        runnerAssertSame(false, $dentro['excedeuLimiteBanco'],  'Dentro do teto nao avisa.');
+        runnerAssertSame(false, $exato['excedeuLimiteBanco'],   'No teto exato ainda nao estourou.');
+    }, $summary);
+
+    runnerRunCase('limite-banco', 'o caso real de producao estouraria qualquer teto sensato', function (): void {
+        /* -381:10 no banco. Era este o numero que nenhum detector pegava: o
+           campo que o apontaria existia, era obrigatorio, e ninguem lia. */
+        $r = endossoOrdemPagamento([
+            'saldoAnterior'     => '-382:05',
+            'saldoPeriodo'      => '17:58',
+            'he100'             => '17:03',
+            'he50'              => '00:00',
+            'regimeBancoHoras'  => true,
+            'limiteBancoHoras'  => '100',
+        ]);
+        runnerAssertSame('-381:10', $r['saldoFinal'], 'O numero continua o mesmo que a producao gerou.');
+        runnerAssertSame(true, $r['excedeuLimiteBanco'], 'E agora o fechamento avisa.');
+    }, $summary);
+
+    /* ── O calculo tem de receber o parametro inteiro ──────────────────── */
+
+    runnerRunCase('parametro-completo', 'quem chama o calculo traz o parametro inteiro', function () use ($appDir): void {
+        /* As telas traziam 3 ou 4 colunas de parametro escolhidas a mao e o
+           calculo le dezenas. Coluna que falta vira valor-padrao em silencio, e
+           o mesmo funcionario fecha diferente em telas diferentes. O
+           gerar_espelho_assinatura.php, que produz o documento ASSINADO, vinha
+           com duas colunas. Ha ate um "Failsafe" no funcoes_ponto.php que
+           reconsulta uma coluna faltante no banco - sinal de que alguem ja
+           bateu nisto e remendou uma coluna em vez da consulta. */
+        $arquivos = [
+            '/endosso.php',
+            '/cadastro_endosso.php',
+            '/espelho_ponto.php',
+            '/gerar_espelho_assinatura.php',
+            '/paineis/funcoes_paineis.php',
+        ];
+        foreach ($arquivos as $arquivo) {
+            $fonte = runnerReadFile($appDir . $arquivo);
+            runnerAssertSame(
+                0,
+                preg_match_all('/parametro\.para_(?:tx|nb)_(?!id\b)/', $fonte),
+                "Em {$arquivo} ha SELECT trazendo coluna de parametro escolhida a mao."
+                . " O calculo le dezenas de colunas: use parametro.* ou SELECT *."
+            );
+        }
+    }, $summary);
+}
+
 function runnerOptionalEndossoRuntimeTests(array &$summary): void
 {
     if (!isset($_SERVER['argv']) || !in_array('--endosso-runtime', $_SERVER['argv'], true)) {
@@ -2349,6 +2502,7 @@ runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
 runnerEspelhoRegrasTests($summary);
+runnerParametrosTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);

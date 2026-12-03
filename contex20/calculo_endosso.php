@@ -120,6 +120,27 @@ if (!function_exists("endossoMinutosOuNulo")) {
 	}
 
 	/** Minutos para "hh:mm", com sinal e sem limite de 24 horas. */
+	/**
+	 * Le o campo "Quantidade de Horas Limite" (para_tx_horasLimite).
+	 *
+	 * A tela o oferece como <input type="number">, portanto horas inteiras.
+	 * Aceita hh:mm tambem, porque o campo e varchar e nada impede que alguem
+	 * digite assim. Vazio, zero ou invalido devolvem null: teto nao declarado.
+	 */
+	function endossoLimiteBancoMinutos($valor): ?int {
+		$s = trim(strip_tags((string)$valor));
+		if ($s === "") {
+			return null;
+		}
+		if (strpos($s, ":") !== false) {
+			return endossoMinutosOuNulo($s);
+		}
+		if (!preg_match('/^\d{1,6}$/', $s)) {
+			return null;
+		}
+		return intval($s) * 60;
+	}
+
 	function endossoHoras(int $minutos): string {
 		$sinal = ($minutos < 0) ? "-" : "";
 		$abs = abs($minutos);
@@ -142,6 +163,7 @@ if (!function_exists("endossoOrdemPagamento")) {
 	 *   descontoSolicitado          string hh:mm ou "" - tela, "Descontar atrasos"
 	 *   zerarSaldoNegativo          bool   tela
 	 *   descontoFaltas              string hh:mm, faltas nao justificadas
+	 *   limiteBancoHoras            string para_tx_horasLimite (horas inteiras ou hh:mm)
 	 *
 	 * @return array Saida, toda em hh:mm salvo onde dito:
 	 *   pago50, pago100, totalPago
@@ -158,6 +180,7 @@ if (!function_exists("endossoOrdemPagamento")) {
 		$comBanco      = !empty($e["regimeBancoHoras"]);
 		$pagarPerNeg   = !empty($e["pagarHEComPeriodoNegativo"]);
 		$zerarNegativo = !empty($e["zerarSaldoNegativo"]);
+		$limiteBanco   = endossoLimiteBancoMinutos($e["limiteBancoHoras"] ?? "");
 		$descontoFaltas = max(0, endossoMinutos($e["descontoFaltas"] ?? "00:00"));
 
 		$temPedido = isset($e["pagamentoSolicitado"]) && trim((string)$e["pagamentoSolicitado"]) !== "";
@@ -260,6 +283,24 @@ if (!function_exists("endossoOrdemPagamento")) {
 		   Nao e desconto: a empresa absorve. O valor absorvido fica gravado
 		   em "perdoado", para que o fechamento seja auditavel depois. */
 		$perdoado = 0;
+
+		/* ── Teto do banco de horas ──────────────────────────────────────
+		   "Quantidade de Horas Limite" e obrigatorio na tela de parametros,
+		   dentro do bloco do banco de horas, e nenhum calculo o lia. Era o unico
+		   lugar onde um saldo de centenas de horas - para qualquer um dos lados -
+		   poderia ter sido percebido antes de o funcionario reclamar.
+
+		   Aqui o teto AVISA e nao corta. Cortar apagaria hora de alguem em
+		   silencio, que e pior do que nao ter teto: a decisao de compensar, pagar
+		   ou perdoar e de quem fecha, e tem de ser tomada vendo o numero. */
+		$excedeuLimiteBanco = false;
+		if ($limiteBanco !== null && $limiteBanco > 0 && abs($saldoFinal) > $limiteBanco) {
+			$excedeuLimiteBanco = true;
+			$trilha[] = "ATENCAO: saldo final " . endossoHoras($saldoFinal)
+				. " passa do limite do banco de horas (" . endossoHoras($limiteBanco) . ")"
+				. ($saldoFinal < 0 ? " a favor da empresa." : " a favor do funcionario.");
+		}
+
 		if ($zerarNegativo && $saldoFinal < 0) {
 			$perdoado = -$saldoFinal;
 			$saldoFinal = 0;
@@ -277,6 +318,8 @@ if (!function_exists("endossoOrdemPagamento")) {
 			"descontoManual" => endossoHoras($descontoManual),
 			"descontoFaltas" => endossoHoras($descontoFaltas),
 			"perdoado"       => endossoHoras($perdoado),
+			"limiteBanco"        => ($limiteBanco === null ? "" : endossoHoras($limiteBanco)),
+			"excedeuLimiteBanco" => $excedeuLimiteBanco,
 			"tetoAplicado"   => endossoHoras($teto),
 			"origemTeto"     => $origemTeto,
 			"regra"          => ENDOSSO_REGRA_VERSAO,
