@@ -506,18 +506,33 @@
 					$endossoCompleto["endo_tx_max50APagar"] = "00:00";
 				}
 
-				$he100Display = strip_tags($totalResumo["he100"] ?? "00:00");
-				$diffSaldoDisplay = strip_tags($totalResumo["diffSaldo"] ?? "00:00");
-				$pagarHEExComPerNeg = ($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao");
-				$limiteDisplay = $endossoCompleto["endo_tx_max50APagar"];
+				/* ── O que a consulta mostra e o que foi GRAVADO ──────────────
+				   Antes aqui se recalculava o pagamento com o parametro atual
+				   do funcionario. Trocar o parametro depois do fechamento
+				   mudava retroativamente a tela, sem o CSV ter mudado, e o
+				   mesmo endosso exibia numero diferente na previa, na consulta
+				   e na impressao.
 
-				// Se pagarHEExComPerNeg = sim e há HE100, o limite é o he100 (independente do sinal do período)
-				if($pagarHEExComPerNeg == "sim" && $he100Display != "00:00" && $limiteDisplay == "00:00"){
-					$limiteDisplay = $he100Display;
+				   Agora le o gravado. O nucleo so entra para endosso antigo,
+				   gravado antes de existir o campo de horas pagas. */
+				$pago50 = strip_tags($totalResumo["he50APagar"] ?? "");
+				$pago100 = strip_tags($totalResumo["he100APagar"] ?? "");
+
+				if($pago50 === "" || $pago100 === ""){
+					$reconstruido = endossoOrdemPagamento([
+						"saldoAnterior"             => $totalResumo["saldoAnterior"] ?? "00:00",
+						"saldoPeriodo"              => $totalResumo["diffSaldo"] ?? "00:00",
+						"he50"                      => $totalResumo["he50"] ?? "00:00",
+						"he100"                     => $totalResumo["he100"] ?? "00:00",
+						"regimeBancoHoras"          => (($motorista["para_tx_banco"] ?? "") === "sim"),
+						"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
+						"pagamentoSolicitado"       => $endossoCompleto["endo_tx_max50APagar"],
+					]);
+					$pago50 = $reconstruido["pago50"];
+					$pago100 = $reconstruido["pago100"];
 				}
 
-				$aPagar = calcularHorasAPagar($diffSaldoDisplay, $totalResumo["saldoBruto"], strip_tags($totalResumo["he50"] ?? "00:00"), $he100Display, $limiteDisplay, $pagarHEExComPerNeg);
-				$aPagar = operarHorarios($aPagar, "+");
+				$aPagar = operarHorarios([$pago50, $pago100], "+");
 				$saldoFinal = (!empty($totalResumo["saldoFinal"])? $totalResumo["saldoFinal"]: operarHorarios([$totalResumo["saldoBruto"], $aPagar], "-"));
 
 				if(!empty($totalResumo["desconto_manual"]) && !empty($totalResumo["desconto_faltas_nao_justificadas"]) && ($totalResumo["desconto_manual"] != "00:00" || $totalResumo["desconto_faltas_nao_justificadas"] != "00:00")){

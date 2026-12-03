@@ -261,7 +261,7 @@ function runnerSourceContracts(): void
             'include "funcoes_ponto.php"',
             'verificaPermissao(\'/endosso.php\')',
             'buscarEndosso()',
-            'calcularHorasAPagar(',
+            'endossoOrdemPagamento(',
             'montarEndossoMes(',
             'imprimir_relatorio()',
         ],
@@ -273,7 +273,6 @@ function runnerSourceContracts(): void
             'arquivos/endossos',
         ],
         'funcoes_ponto.php' => [
-            'function calcularHorasAPagar',
             'function calcularJornadaPrevista',
             'function calcularAbono',
             'function calcularAdicNot',
@@ -364,134 +363,161 @@ function runnerCoreFunctionTests(array &$summary): void
         runnerAssertSame('-02:00', getSaldoDiario('08:00', '06:00'), 'Saldo negativo calculado incorretamente.');
     }, $summary);
 
-    runnerRunCase('core', 'calcularHorasAPagar prioriza HE100 e respeita limite total', function (): void {
-        $resultado = calcularHorasAPagar('03:00', '03:00', '01:00', '03:00', '02:00');
-        runnerAssertSame(['00:00', '02:00'], $resultado, 'HE100 deve consumir o limite total primeiro.');
+    /* Os testes de calcularHorasAPagar sairam junto com a funcao: ela foi
+       substituida por endossoOrdemPagamento, em contex20/calculo_endosso.php.
+       Os cenarios equivalentes estao na suite ordem-pagamento, agora baseados
+       nos exemplos da especificacao e nao na implementacao anterior. */
+}
 
-        $resultado = calcularHorasAPagar('03:00', '03:00', '01:00', '01:00', '02:00');
-        runnerAssertSame(['01:00', '01:00'], $resultado, 'HE100 e HE50 devem dividir o limite restante.');
+/**
+ * Ordem de pagamento das horas extras no endosso.
+ *
+ * Os cinco primeiros casos sao os exemplos numericos da especificacao de
+ * 2026-12-03, transcritos sem adaptacao. Os demais cobrem os caminhos que a
+ * especificacao descreve em texto e os defeitos que ela resolve.
+ *
+ * Este bloco e a rede que faltava: antes dele nenhum teste exercitava o
+ * caminho de gravacao do endosso, e a unica validacao de uma correcao era o
+ * fechamento do mes seguinte.
+ */
+function runnerOrdemPagamentoTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+
+    $cenarios = [
+        // ── Os cinco exemplos da especificacao ──────────────────────────
+        ['Sem banco de horas: periodo insuficiente para a HE 100%',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '02:00', 'he100' => '10:00', 'he50' => '01:00',
+          'regimeBancoHoras' => false, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '10:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
+
+        ['Sem banco de horas: periodo suficiente, paga as duas faixas',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '14:00', 'he100' => '10:00', 'he50' => '04:00',
+          'regimeBancoHoras' => false, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '10:00', 'pago50' => '04:00', 'saldoFinal' => '00:00']],
+
+        ['Com banco de horas: sem saldo anterior, periodo insuficiente',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '02:00', 'he100' => '10:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '02:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
+
+        /* PENDENCIA P2 do calculo_endosso.php: o documento registra saldo
+           final -02:00 neste cenario, mas 02:00 pagas sobre um saldo bruto de
+           04:00 deixam 02:00. Para dar -02:00 seria preciso consumir 06:00,
+           que nao sai de nenhum numero do cenario. O teste fixa a regra; se a
+           decisao for outra, este e o caso que muda. */
+        ['Com banco de horas: com saldo anterior, periodo insuficiente [pendencia P2]',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '02:00', 'he100' => '10:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '02:00', 'pago50' => '00:00', 'saldoFinal' => '02:00']],
+
+        ['Com banco de horas: periodo suficiente, a HE 50% vai para o banco',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '16:00', 'he100' => '10:00', 'he50' => '04:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '10:00', 'pago50' => '00:00', 'saldoFinal' => '08:00']],
+
+        // ── Periodo negativo e zerado ───────────────────────────────────
+        ['Periodo negativo com parametro Nao: nao paga nada',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '-20:00', 'he100' => '05:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '00:00', 'pago50' => '00:00', 'saldoFinal' => '-20:00']],
+
+        ['Periodo negativo com parametro Sim: paga a HE 100% e a divida permanece',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '-20:00', 'he100' => '05:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '05:00', 'pago50' => '00:00', 'saldoFinal' => '-25:00']],
+
+        ['Periodo zerado: nao paga nada mesmo com HE informada no espelho',
+         ['saldoAnterior' => '10:00', 'saldoPeriodo' => '00:00', 'he100' => '05:00', 'he50' => '03:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '00:00', 'pago50' => '00:00', 'saldoFinal' => '10:00']],
+
+        // ── Pedido na tela: teto, nunca desconto ────────────────────────
+        ['Pedido menor que a HE 100% e teto, nao gera desconto',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true, 'pagamentoSolicitado' => '03:00'],
+         ['pago100' => '03:00', 'pago50' => '00:00', 'descontoManual' => '00:00', 'saldoFinal' => '07:00']],
+
+        ['Pedido acima do disponivel e limitado ao saldo bruto',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '04:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '20:00'],
+         ['pago100' => '06:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
+
+        ['Pedido consome a HE 100% primeiro e a sobra vai para a HE 50%',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '12:00', 'he100' => '04:00', 'he50' => '06:00',
+          'regimeBancoHoras' => false, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '09:00'],
+         ['pago100' => '04:00', 'pago50' => '05:00', 'saldoFinal' => '00:00']],
+
+        // ── Tela: desconto de atrasos e zerar negativo ──────────────────
+        ['Desconto de atrasos ignora o sinal digitado',
+         ['saldoAnterior' => '10:00', 'saldoPeriodo' => '00:00', 'he100' => '00:00', 'he50' => '00:00',
+          'regimeBancoHoras' => true, 'descontoSolicitado' => '-05:00'],
+         ['descontoManual' => '05:00', 'saldoFinal' => '05:00']],
+
+        ['Zerar saldo negativo grava quanto a empresa absorveu',
+         ['saldoAnterior' => '-50:00', 'saldoPeriodo' => '10:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'zerarSaldoNegativo' => true],
+         ['pago100' => '08:00', 'saldoFinal' => '00:00', 'perdoado' => '48:00']],
+
+        // ── O caso real de producao que originou a revisao ──────────────
+        ['Caso de producao: banco muito negativo com periodo positivo',
+         ['saldoAnterior' => '-382:05', 'saldoPeriodo' => '17:58', 'he100' => '17:03', 'he50' => '00:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '17:03', 'pago50' => '00:00', 'saldoFinal' => '-381:10']],
+
+        // ── O periodo gravado e o periodo real ──────────────────────────
+        ['O saldo do periodo sai igual ao que entrou, nunca reescrito',
+         ['saldoAnterior' => '-382:05', 'saldoPeriodo' => '17:58', 'he100' => '17:03', 'he50' => '00:00',
+          'regimeBancoHoras' => true],
+         ['saldoPeriodo' => '17:58']],
+
+        // ── O espelho devolve numero com tag; o nucleo aceita ───────────
+        ['Aceita valor enfeitado com HTML na entrada',
+         ['saldoAnterior' => "<a><i class='fa fa-info-circle'></i></a> 02:00", 'saldoPeriodo' => '16:00',
+          'he100' => '10:00', 'he50' => '04:00', 'regimeBancoHoras' => true],
+         ['pago100' => '10:00', 'saldoFinal' => '08:00']],
+    ];
+
+    foreach ($cenarios as [$nome, $entrada, $esperado]) {
+        runnerRunCase('ordem-pagamento', $nome, function () use ($entrada, $esperado): void {
+            $r = endossoOrdemPagamento($entrada);
+            foreach ($esperado as $campo => $valor) {
+                runnerAssertSame(
+                    $valor,
+                    $r[$campo],
+                    "Campo {$campo} divergente. Trilha: " . implode(' | ', $r['trilha'])
+                );
+            }
+        }, $summary);
+    }
+
+    runnerRunCase('ordem-pagamento', 'a regra gravada identifica a versao do calculo', function (): void {
+        $r = endossoOrdemPagamento(['saldoAnterior' => '00:00', 'saldoPeriodo' => '01:00']);
+        runnerAssertSame(ENDOSSO_REGRA_VERSAO, $r['regra'], 'O endosso deve gravar qual regra o gerou.');
+        runnerAssertTrue(count($r['trilha']) > 0, 'A trilha de calculo nao pode sair vazia.');
     }, $summary);
 
-    runnerRunCase('core', 'calcularHorasAPagar trata saldo negativo', function (): void {
-        $resultado = calcularHorasAPagar('-03:00', '03:00', '01:00', '01:00', '02:00', 'nao');
-        runnerAssertSame(['00:00', '00:00'], $resultado, 'Saldo negativo sem permissao nao deve pagar.');
-
-        $resultado = calcularHorasAPagar('-03:00', '03:00', '01:00', '01:00', '02:00', 'sim');
-        runnerAssertSame(['00:00', '02:00'], $resultado, 'Saldo negativo com permissao paga apenas HE100 (prioridade).');
-    }, $summary);
-
-    runnerRunCase('core', 'matriz de pagamento por saldo e prioridade', function (): void {
-        $cenarios = [
-            [
-                'nome' => 'saldo positivo suficiente',
-                'saldoPeriodo' => '14:00',
-                'saldoBruto' => '14:00',
-                'he50' => '04:00',
-                'he100' => '10:00',
-                'limite' => '14:00',
-                'pagarHEExComPerNeg' => 'nao',
-                'esperadoPagamento' => ['04:00', '10:00'],
-                'esperadoSaldoFinal' => '00:00',
-            ],
-            [
-                'nome' => 'saldo positivo insuficiente para he100 integral',
-                'saldoPeriodo' => '02:00',
-                'saldoBruto' => '02:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '02:00',
-                'pagarHEExComPerNeg' => 'nao',
-                'esperadoPagamento' => ['00:00', '02:00'],
-                'esperadoSaldoFinal' => '00:00',
-            ],
-            [
-                'nome' => 'saldo negativo sem permissao de pagamento',
-                'saldoPeriodo' => '-08:00',
-                'saldoBruto' => '-08:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '02:00',
-                'pagarHEExComPerNeg' => 'nao',
-                'esperadoPagamento' => ['00:00', '00:00'],
-                'esperadoSaldoFinal' => '-08:00',
-            ],
-            [
-                'nome' => 'saldo negativo com permissao de pagamento',
-                'saldoPeriodo' => '-08:00',
-                'saldoBruto' => '-08:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'esperadoPagamento' => ['00:00', '10:00'],
-                'esperadoSaldoFinal' => '-18:00',
-            ],
-            [
-                'nome' => 'banco de horas com saldo anterior positivo',
-                'saldoPeriodo' => '04:00',
-                'saldoBruto' => '04:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'esperadoPagamento' => ['00:00', '10:00'],
-                'esperadoSaldoFinal' => '-06:00',
-            ],
-            [
-                'nome' => 'banco de horas com saldo anterior e periodo suficiente',
-                'saldoPeriodo' => '18:00',
-                'saldoBruto' => '18:00',
-                'he50' => '04:00',
-                'he100' => '10:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'esperadoPagamento' => ['00:00', '10:00'],
-                'esperadoSaldoFinal' => '08:00',
-            ],
-            [
-                'nome' => 'desconto por atrasos nao justificados',
-                'saldoPeriodo' => '10:00',
-                'saldoBruto' => '10:00',
-                'he50' => '01:00',
-                'he100' => '04:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'descontoAtrasos' => '02:00',
-                'esperadoPagamento' => ['01:00', '04:00'],
-                'esperadoSaldoFinal' => '03:00',
-            ],
-        ];
-
-        foreach ($cenarios as $cenario) {
-            $pagamento = calcularHorasAPagar(
-                $cenario['saldoPeriodo'],
-                $cenario['saldoBruto'],
-                $cenario['he50'],
-                $cenario['he100'],
-                $cenario['limite'],
-                $cenario['pagarHEExComPerNeg']
-            );
-
-            runnerAssertSame(
-                $cenario['esperadoPagamento'],
-                $pagamento,
-                'Pagamento divergente no cenario: ' . $cenario['nome']
-            );
-
-            $saldoFinal = $cenario['saldoBruto'];
-            if ($pagamento[0] !== '00:00') {
-                $saldoFinal = operarHorarios([$saldoFinal, $pagamento[0]], '-');
-            }
-            if ($pagamento[1] !== '00:00') {
-                $saldoFinal = operarHorarios([$saldoFinal, $pagamento[1]], '-');
-            }
-
-            runnerAssertSame(
-                $cenario['esperadoSaldoFinal'],
-                $saldoFinal,
-                'Saldo final divergente no cenario: ' . $cenario['nome']
+    runnerRunCase('ordem-pagamento', 'o calculo de pagamento existe num lugar so', function () use ($appDir): void {
+        /* Se alguem voltar a calcular pagamento dentro da tela, este teste
+           quebra. Era a existencia de cinco pontos de calculo que fazia cada
+           correcao gerar divergencia nova. */
+        foreach (['/cadastro_endosso.php', '/endosso.php', '/funcoes_ponto.php'] as $arquivo) {
+            $src = runnerReadFile($appDir . $arquivo);
+            $chamadas = preg_match_all('/\bcalcularHorasAPagar\s*\(/', $src);
+            $declaracao = preg_match_all('/function\s+calcularHorasAPagar/', $src);
+            runnerAssertTrue(
+                $chamadas === $declaracao,
+                "Em {$arquivo} ainda existe chamada a calcularHorasAPagar fora do nucleo"
+                . " ({$chamadas} chamada[s], {$declaracao} declaracao[oes])."
             );
         }
+        $nucleo = runnerReadFile(dirname($appDir) . '/contex20/calculo_endosso.php');
+        runnerAssertContains('function endossoOrdemPagamento', $nucleo, 'O nucleo de pagamento deveria existir.');
+        runnerAssertTrue(
+            strpos($nucleo, 'query(') === false && strpos($nucleo, '$_POST[') === false,
+            'O nucleo tem de permanecer puro: sem acesso a banco e sem $_POST.'
+        );
     }, $summary);
 }
 
@@ -2079,6 +2105,7 @@ runnerRunCase('source-contracts', 'arquivos principais mantem contratos sensivei
 
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
+runnerOrdemPagamentoTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);

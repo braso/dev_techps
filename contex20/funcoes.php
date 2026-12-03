@@ -10,6 +10,11 @@
 	   conecta.php, então basta carregar aqui. */
 	include_once __DIR__ . "/formatos_documento.php";
 
+	/* Ordem de pagamento das horas extras no endosso. Fica aqui, e nao na
+	   pasta do cliente, porque a regra tem de ser a mesma para todos: era
+	   a duplicacao do calculo que deixava os clientes divergirem. */
+	require_once __DIR__ . "/calculo_endosso.php";
+
 	if(isset($_GET["acao"])){
 		if(empty($_POST["acao"])){
 			$_POST["acao"] = $_GET["acao"];
@@ -166,8 +171,21 @@ if(function_exists("index")){
 
 				$endosso["totalResumo"]["saldoBruto"] = $endosso["totalResumo"]["saldoAtual"];
 				unset($endosso["totalResumo"]["saldoAtual"]);
-				[$endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]] = calcularHorasAPagar(strip_tags($endosso["totalResumo"]["diffSaldo"]), $endosso["totalResumo"]["saldoBruto"], $endosso["totalResumo"]["he50"], $endosso["totalResumo"]["he100"], (!empty($endosso["endo_tx_max50APagar"])? $endosso["endo_tx_max50APagar"]: "00:00"), ($endosso["totalResumo"]["para_tx_pagarHEExComPerNeg"]?? "nao"));
-				$endosso["totalResumo"]["saldoFinal"] = operarHorarios([$endosso["totalResumo"]["saldoBruto"], $endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]], "-");
+				/* Estes dois formatos nao gravaram o que foi pago, entao nao ha
+				   valor a respeitar: reconstruir e inevitavel. Usa o mesmo nucleo
+				   do fechamento para a regra nao divergir por idade do registro. */
+				$reconstruido = endossoOrdemPagamento([
+					"saldoAnterior"             => $endosso["totalResumo"]["saldoAnterior"] ?? "00:00",
+					"saldoPeriodo"              => $endosso["totalResumo"]["diffSaldo"] ?? "00:00",
+					"he50"                      => $endosso["totalResumo"]["he50"] ?? "00:00",
+					"he100"                     => $endosso["totalResumo"]["he100"] ?? "00:00",
+					"regimeBancoHoras"          => true,
+					"pagarHEComPeriodoNegativo" => (($endosso["totalResumo"]["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
+					"pagamentoSolicitado"       => $endosso["endo_tx_max50APagar"] ?? "",
+				]);
+				$endosso["totalResumo"]["he50APagar"]  = $reconstruido["pago50"];
+				$endosso["totalResumo"]["he100APagar"] = $reconstruido["pago100"];
+				$endosso["totalResumo"]["saldoFinal"]  = $reconstruido["saldoFinal"];
 			break;
 			case $versoesEndosso[2]:
 				$endosso["totalResumo"]["saldoFinal"] = operarHorarios([$endosso["totalResumo"]["saldoBruto"], $endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]], "-");

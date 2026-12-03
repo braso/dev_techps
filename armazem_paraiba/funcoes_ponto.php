@@ -200,47 +200,6 @@
 		return $adicNot;
 	}
 
-	//@return [he50APagar, he100APagar]
-	function calcularHorasAPagar(string $saldoPeriodo, string $saldoBruto, string $he50, string $he100, string $max50APagar, string $pagarHEExComPerNeg = "nao"): array{
-		$params = [$saldoPeriodo, $saldoBruto, $he50, $he100, $max50APagar];
-
-		foreach($params as $param){
-			if(!preg_match("/^-?\d{2,10}:\d{2}$/", $param)){
-				throw new Exception("Format error (calcularHorasAPagar): ".$param);
-			}
-		}
-
-        // Logic adjusted to treat $max50APagar as a TOTAL LIMIT (User Input)
-        // Priority: Pay HE100 first, then HE50.
-
-        $totalPagar = $max50APagar;
-
-        // If explicitly requested to pay HE Excedente with Negative Period, we might pay more than balance?
-        // But usually max50APagar is already capped by the caller (cadastro_endosso.php) to be <= Balance.
-        // However, if called from other places, we might need to be careful.
-        // Assuming $max50APagar is the "Amount to Pay".
-
-        if($saldoPeriodo[0] == "-"){
-            if($pagarHEExComPerNeg == "sim"){
-                // Período negativo mas parâmetro "Pagar H.E. Ex. mesmo com Período Neg." ativo:
-                // Paga HE100 (Extraordinária) do valor solicitado.
-                // O chamador já garante que $totalPagar <= he100 disponível.
-                return ["00:00", $totalPagar];
-            }
-            return ["00:00", "00:00"];
-        }
-
-        // Positive Balance
-        // Check if HE100 fits in TotalPagar
-        if(operarHorarios([$he100, $totalPagar], "-")[0] != "-"){
-            // HE100 >= TotalPagar. Pay only HE100 up to limit.
-            return ["00:00", $totalPagar];
-        } else {
-            // HE100 < TotalPagar. Pay all HE100. Rest is HE50.
-            $he50Pagar = operarHorarios([$totalPagar, $he100], "-");
-            return [$he50Pagar, $he100];
-        }
-	}
 
 	function criar_relatorio($anoMes){
 
@@ -394,14 +353,17 @@
 							}
 							$endosso = lerEndossoCSV($endosso["endo_tx_filename"]);
 							if (empty($endosso["totalResumo"]["he50APagar"])) {
-								$pago = calcularHorasAPagar(
-									strip_tags($endosso["totalResumo"]["diffSaldo"]),
-									operarHorarios([$endosso["totalResumo"]["saldoAnterior"], $endosso["totalResumo"]["diffSaldo"]], "+"),
-									$endosso["totalResumo"]["he50"],
-									$endosso["totalResumo"]["he100"],
-									$endosso["endo_tx_horasApagar"]
-								);
-								[$endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]] = $pago;
+								// Endosso antigo, sem o valor pago gravado: mesmo nucleo do fechamento.
+								$pago = endossoOrdemPagamento([
+									"saldoAnterior"       => $endosso["totalResumo"]["saldoAnterior"] ?? "00:00",
+									"saldoPeriodo"        => $endosso["totalResumo"]["diffSaldo"] ?? "00:00",
+									"he50"                => $endosso["totalResumo"]["he50"] ?? "00:00",
+									"he100"               => $endosso["totalResumo"]["he100"] ?? "00:00",
+									"regimeBancoHoras"    => true,
+									"pagamentoSolicitado" => $endosso["endo_tx_horasApagar"] ?? "",
+								]);
+								$endosso["totalResumo"]["he50APagar"]  = $pago["pago50"];
+								$endosso["totalResumo"]["he100APagar"] = $pago["pago100"];
 							}
 							$totaisMot["jornadaPrevista"] 	= operarHorarios([$totaisMot["jornadaPrevista"], $endosso["totalResumo"]["jornadaPrevista"]], "+");
 							$totaisMot["jornadaEfetiva"] 	= operarHorarios([$totaisMot["jornadaEfetiva"], $endosso["totalResumo"]["diffJornadaEfetiva"]], "+");
