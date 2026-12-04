@@ -107,6 +107,16 @@ function pegarSaldoTotal() {
 	button.click();
 }
 
+function pegarSaldoPeriodo() {
+	if (Array.isArray(document.forms[0].acao)) {
+		button = document.forms[0].acao[0];
+	} else {
+		button = document.forms[0].acao;
+	}
+	button.value = 'pegarSaldoPeriodo';
+	button.click();
+}
+
 function pegarSaldoPeriodoNegativo() {
 	if (Array.isArray(document.forms[0].acao)) {
 		button = document.forms[0].acao[0];
