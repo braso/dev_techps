@@ -796,13 +796,13 @@ function visualizarEndosso(){
  */
 function legendaEndosso(): string{
 	$itens = [
-		["Empresa", "Empresa dos funcionarios que entram no fechamento. So aparece para administrador; para os demais vem fixa do usuario logado."],
-		["Setor / Subsetor / Cargo", "Restringem a lista de funcionarios. O Subsetor so habilita depois que um Setor e escolhido."],
+		["Empresa", "Empresa dos funcionarios que entram no fechamento. Aparece como campo para quem tem nivel <b>Administrador</b> (de qualquer tipo) <u>ou</u> permissao no menu <i>Cadastro de Empresa</i>; para os demais vem fixa e oculta, do usuario logado. Atencao: quem e Administrador <u>sem</u> essa permissao de menu ve o campo, mas a lista de funcionarios continua restrita a propria empresa, entao escolher outra nao traz ninguem."],
+		["Setor / Subsetor / Cargo", "Restringem a lista de funcionarios. O Subsetor so habilita depois que um Setor e escolhido, e <u>nao aparece</u> quando a empresa nao tem nenhum subsetor cadastrado."],
 		["Funcionario", "Deixe <b>vazio</b> para endossar todos os que passaram pelos filtros acima. Preencha para endossar um so. Os dois links de \"inserir saldo\" exigem um funcionario escolhido."],
-		["De / Ate", "Periodo que esta sendo fechado. Obrigatorio, e no maximo <b>um mes</b>."],
+		["De / Ate", "Periodo que esta sendo fechado. Obrigatorio e no maximo <b>um mes</b>. Nao pode <u>incluir o dia de hoje nem data futura</u>: a tela recusa o fechamento, porque o dia corrente ainda pode receber batida."],
 		["Status", "Filtra a <b>lista de endossos ja gravados</b> (a tabela abaixo) entre ativos e excluidos. Nao tem efeito nenhum sobre o endosso novo."],
-		["Pagar Horas Extras", "<b>Nao</b> (padrao) deixa valer a <b>ordem automatica</b>: periodo negativo nao paga nada; periodo positivo paga a HE 100% ate o limite do saldo do periodo, e a HE 50% so quando o parametro <u>nao</u> usa regime de banco de horas. <b>Sim</b> libera o campo ao lado para voce definir <u>quanto</u> pagar, no lugar do valor automatico."],
-		["Max. de HE Semanal a pagar", "Quanto pagar (hh:mm). E <b>teto</b>, nunca desconto: pedir menos do que a HE 100% trabalhada paga so o que foi pedido. Limitado ao saldo bruto menos as faltas nao justificadas, podendo consumir o banco de horas. A prioridade e sempre HE 100% primeiro. O link preenche com o maximo pagavel."],
+		["Pagar Horas Extras", "<b>Nao</b> (padrao) deixa valer a <b>ordem automatica</b>: periodo negativo nao paga nada; periodo positivo paga a HE 100% ate o limite do saldo do periodo, e a HE 50% so quando o parametro <u>nao</u> usa regime de banco de horas. <b>Sim</b> libera o campo ao lado para voce definir <u>quanto</u> pagar, no lugar do valor automatico. <b>Importante:</b> o valor pedido e um teto do <u>total</u>, mas a prioridade segue sendo HE 100% primeiro e, <u>com</u> regime de banco de horas, o que sobrar do pedido <b>nao vai para a HE 50%</b> - ela vai para o banco de qualquer jeito. Logo, com banco de horas, pedir mais do que a HE 100% trabalhada nao aumenta o que e pago."],
+		["Máx. de HE Semanal a pagar", "Quanto pagar (hh:mm). E <b>teto</b>, nunca desconto: pedir menos do que a HE 100% trabalhada paga so o que foi pedido. Limitado ao saldo bruto menos as faltas nao justificadas, podendo consumir o banco de horas. A prioridade e sempre HE 100% primeiro. O link preenche com o maximo pagavel. <b>Em branco</b> o sistema usa a ordem automatica; <b>00:00 digitado nao e o mesmo que em branco</b>: e um pedido de zero, e nada e pago. O proprio link escreve 00:00 quando o funcionario nao tem nada pagavel."],
 		["Descontar atrasos?", "<b>Sim</b> libera \"Horas a descontar\". E <b>cobranca do funcionario</b>: entra no resumo como desconto e reduz o saldo final."],
 		["Horas a descontar", "Quanto descontar (hh:mm). O sinal e ignorado, o valor sempre subtrai. O link soma o periodo dia a dia e, se fechar negativo, preenche com esse valor."],
 		["Zerar saldos negativos?", "<b>Sim</b>: quem terminar com o <b>saldo final</b> (acumulado) negativo sai com 00:00 e comeca o proximo periodo do zero. A empresa absorve, <u>nao</u> e desconto e nao vai para a folha. Zera so o saldo final, nao o saldo do periodo. O valor absorvido fica gravado no endosso em <code>saldo_perdoado</code>, para conferencia depois. Vale para todos os funcionarios da gravacao e volta para <b>Nao</b> a cada vez que a tela abre."],
@@ -897,9 +897,12 @@ function index(){
           			<input type='radio' id='extraNao' name='pagar_horas' value='nao'".((empty($_POST["pagar_horas"]) || $_POST["pagar_horas"] == "nao")? "checked": "")."> Não
 				</label>
 				<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
-					<b>Sim</b>: libera o campo do limite ao lado e paga horas extras em dinheiro. O que é pago sai do banco de horas.<br>
-					<b>Não</b>: não paga por escolha sua, <u>mas</u> se o período fechar positivo e houver HE 100%, o sistema paga
-					automaticamente o menor valor entre o período e a HE 100%.
+					<b>Sim</b>: libera o campo do limite ao lado e paga horas extras em dinheiro. O que é pago sai do banco de horas.
+					Com regime de banco de horas, o que sobrar do pedido <u>não</u> vira HE 50% paga: a prioridade é HE 100% e o
+					resto fica no banco.<br>
+					<b>Não</b>: não paga por escolha sua, <u>mas</u> a ordem automática continua valendo: período positivo
+					paga a HE 100% até o limite do saldo do período e, se o parâmetro <u>não</u> usa banco de horas,
+					paga também a HE 50% com o que sobrar.
 				</small>
 			</div>
 		
@@ -910,7 +913,8 @@ function index(){
 				</div>
 				<div style='margin-left: 5px;width: max-content; font-size: 12px;'><a onclick='pegarSaldoTotal()'>Inserir todo o saldo possível.</a></div>
 				<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
-					Teto do que sai em dinheiro, no formato <b>hh:mm</b>. Em branco ou 00:00, o sistema usa o limite que ele mesmo calcula.<br>
+					Teto do que sai em dinheiro, no formato <b>hh:mm</b>. <b>Em branco</b>, o sistema usa o limite que ele mesmo
+					calcula. <b>00:00 não é o mesmo que em branco</b>: é um pedido de zero, e nada é pago.<br>
 					O link preenche o campo com o máximo pagável (saldo bruto menos faltas não justificadas) e mostra o valor numa
 					mensagem. Ele precisa de <b>funcionário e datas</b> preenchidos.
 				</small>

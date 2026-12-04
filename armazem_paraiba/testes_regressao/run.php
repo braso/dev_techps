@@ -899,6 +899,93 @@ function runnerParametrosTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * A legenda e a ajuda dos campos tem de descrever o codigo.
+ *
+ * Texto de tela que promete mais do que o sistema faz e pior do que texto
+ * nenhum: o usuario decide pagamento confiando nele. Estes casos travam as
+ * afirmacoes que foram encontradas divergindo do codigo.
+ */
+function runnerLegendaTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+
+    runnerRunCase('legenda', '00:00 digitado nao e o mesmo que em branco', function (): void {
+        /* A ajuda dizia "Em branco ou 00:00, o sistema usa o limite que ele
+           mesmo calcula". Em branco usa; 00:00 e um pedido de zero e nao paga
+           nada. O proprio link escreve 00:00 quando nada e pagavel, entao o
+           valor tem significado e nao pode virar sinonimo de "automatico". */
+        $base = [
+            'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+            'he100' => '08:00', 'he50' => '02:00', 'regimeBancoHoras' => false,
+        ];
+        $branco = endossoOrdemPagamento($base + ['pagamentoSolicitado' => '']);
+        $zero   = endossoOrdemPagamento($base + ['pagamentoSolicitado' => '00:00']);
+
+        runnerAssertSame('10:00', $branco['totalPago'], 'Em branco segue a ordem automatica.');
+        runnerAssertSame('00:00', $zero['totalPago'],   'Zero pedido e zero pago.');
+        runnerAssertSame('periodo positivo', $branco['origemTeto'], 'Em branco o teto vem da regra.');
+        runnerAssertSame('pedido na tela',   $zero['origemTeto'],   'Zero digitado e pedido, nao ausencia.');
+    }, $summary);
+
+    runnerRunCase('legenda', 'com banco de horas o pedido nao alcanca a HE 50%', function (): void {
+        /* A legenda dizia que "Sim" libera o campo "para voce definir quanto
+           pagar", o que se le como "paga o que eu digitar". Com regime de banco
+           de horas o que sobra do pedido NAO vira HE 50% paga. */
+        $base = [
+            'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+            'he100' => '02:00', 'he50' => '08:00',
+            'pagamentoSolicitado' => '10:00',
+        ];
+        $com = endossoOrdemPagamento($base + ['regimeBancoHoras' => true]);
+        $sem = endossoOrdemPagamento($base + ['regimeBancoHoras' => false]);
+
+        runnerAssertSame('10:00', $com['tetoAplicado'], 'O teto pedido e aceito nos dois casos.');
+        runnerAssertSame('02:00', $com['totalPago'],
+            'Com banco de horas paga-se so a HE 100%: pedir mais nao aumenta nada.');
+        runnerAssertSame('10:00', $sem['totalPago'], 'Sem banco o pedido alcanca a HE 50%.');
+    }, $summary);
+
+    runnerRunCase('legenda', 'a tela nao repete afirmacoes que o codigo desmente', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        $erradas = [
+            'Em branco ou 00:00'   => 'A ajuda voltou a dizer que 00:00 equivale a em branco.',
+            'So aparece para administrador' => 'A legenda voltou a dizer que so administrador ve a Empresa.',
+        ];
+        foreach ($erradas as $texto => $porque) {
+            runnerAssertSame(0, substr_count($fonte, $texto), $porque);
+        }
+    }, $summary);
+
+    runnerRunCase('legenda', 'a chave da legenda e o rotulo da tela batem', function () use ($appDir): void {
+        /* Legenda que nomeia o campo diferente do rotulo faz o usuario procurar
+           uma linha que, para ele, nao existe. */
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        foreach (['Máx. de HE Semanal a pagar', 'Horas a descontar', 'Zerar saldos negativos?'] as $rotulo) {
+            runnerAssertTrue(
+                substr_count($fonte, $rotulo) >= 2,
+                "O rotulo \"{$rotulo}\" tem de aparecer na tela E na legenda, escrito igual."
+            );
+        }
+    }, $summary);
+
+    runnerRunCase('legenda', 'a legenda cobre as regras que a tela aplica calada', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        /* Cada regra abaixo e aplicada pelo codigo e recusa ou altera o
+           fechamento. Se nao estiver na legenda, o usuario descobre por erro. */
+        $pares = [
+            'data atual ou datas futuras' => 'incluir o dia de hoje nem data futura',
+            'mais de um mês'              => 'no maximo <b>um mes</b>',
+        ];
+        foreach ($pares as $regraNoCodigo => $textoNaLegenda) {
+            runnerAssertContains($regraNoCodigo, $fonte, "A regra \"{$regraNoCodigo}\" saiu do codigo?");
+            runnerAssertContains($textoNaLegenda, $fonte,
+                "O codigo recusa \"{$regraNoCodigo}\" e a legenda nao avisa.");
+        }
+    }, $summary);
+}
+
 function runnerOptionalEndossoRuntimeTests(array &$summary): void
 {
     if (!isset($_SERVER['argv']) || !in_array('--endosso-runtime', $_SERVER['argv'], true)) {
@@ -2503,6 +2590,7 @@ runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
 runnerEspelhoRegrasTests($summary);
 runnerParametrosTests($summary);
+runnerLegendaTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);
