@@ -73,7 +73,7 @@
 
 if (!defined("ENDOSSO_REGRA_VERSAO")) {
 	/** Gravada em cada endosso, para que o passado nao seja reinterpretado. */
-	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.1");
+	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.2");
 
 	/** Ver PENDENCIA P1. */
 	define("ENDOSSO_ORDEM_AUTOMATICA_SEMPRE", true);
@@ -160,6 +160,8 @@ if (!function_exists("endossoOrdemPagamento")) {
 	 *   regimeBancoHoras            bool   para_tx_banco
 	 *   pagarHEComPeriodoNegativo   bool   para_tx_pagarHEExComPerNeg
 	 *   pagamentoSolicitado         string hh:mm ou "" - tela, "Pagar HE = Sim"
+	 *   pedidoPodeSacarBanco        bool - o valor veio do link "Inserir todo o
+	 *                               saldo possivel". Digitado a mao, false.
 	 *   descontoSolicitado          string hh:mm ou "" - tela, "Descontar atrasos"
 	 *   zerarSaldoNegativo          bool   tela
 	 *   descontoFaltas              string hh:mm, faltas nao justificadas
@@ -186,6 +188,7 @@ if (!function_exists("endossoOrdemPagamento")) {
 
 		$temPedido = isset($e["pagamentoSolicitado"]) && trim((string)$e["pagamentoSolicitado"]) !== "";
 		$pedido = $temPedido ? max(0, endossoMinutos($e["pagamentoSolicitado"])) : 0;
+		$podeSacarBanco = !empty($e["pedidoPodeSacarBanco"]);
 
 		/* O sinal digitado em "Horas a descontar" e ignorado: desconto sempre
 		   subtrai. Quem digita -02:00 e quem digita 02:00 quer a mesma coisa. */
@@ -202,13 +205,32 @@ if (!function_exists("endossoOrdemPagamento")) {
 		   Um unico lugar decide o teto, e a origem dele fica registrada.
 		   Nao existe regra que ligue pagamento por fora deste bloco. */
 		if ($temPedido) {
-			// Regra 5: a quantidade pedida na tela, podendo consumir o banco.
-			$disponivel = max(0, $saldoBruto - $descontoFaltas);
+			/* Regra 5: a quantidade pedida na tela.
+
+			   O alcance depende de COMO o valor entrou no campo, e e a propria
+			   especificacao que separa os dois: "se nao clicar em Inserir todo o
+			   saldo possivel, deve limitar a pagar somente as horas que estiverem
+			   disponiveis dentro do periodo".
+
+			   Digitado a mao, o teto e o CREDITO DO PERIODO: um numero errado
+			   digitado na pressa nao pode esvaziar o banco de horas de ninguem.
+			   Pelo link, que e um pedido deliberado de usar tudo, o teto e o saldo
+			   bruto e o banco pode ser sacado.
+
+			   A prioridade nao muda nos dois casos: HE 100% primeiro. */
+			if ($podeSacarBanco) {
+				$disponivel = max(0, $saldoBruto - $descontoFaltas);
+				$origemTeto = "pedido pelo link, alcanca o banco";
+				$baseTeto = "bruto menos faltas";
+			} else {
+				$disponivel = max(0, $saldoPeriodo - $descontoFaltas);
+				$origemTeto = "pedido digitado, limitado ao periodo";
+				$baseTeto = "periodo menos faltas";
+			}
 			$teto = min($pedido, $disponivel);
-			$origemTeto = "pedido na tela";
 			$trilha[] = "Pedido na tela " . endossoHoras($pedido)
 				. ", disponivel " . endossoHoras($disponivel)
-				. " (bruto menos faltas " . endossoHoras($descontoFaltas) . ")"
+				. " (" . $baseTeto . " " . endossoHoras($descontoFaltas) . ")"
 				. " -> teto " . endossoHoras($teto);
 		} elseif ($saldoPeriodo < 0) {
 			// Regra 1.
@@ -255,7 +277,7 @@ if (!function_exists("endossoOrdemPagamento")) {
 		   garante que nada disso passa do saldo bruto menos as faltas. */
 		if ($temPedido) {
 			$pago50 = min($he50, max(0, $sobra));
-			$pagoBanco = max(0, $sobra - $pago50);
+			$pagoBanco = $podeSacarBanco ? max(0, $sobra - $pago50) : 0;
 			$trilha[] = "HE 50%: pedido na tela, trabalhada " . endossoHoras($he50)
 				. ", paga " . endossoHoras($pago50)
 				. ($comBanco ? " (o pedido alcanca a HE 50% mesmo com banco de horas)" : "");
