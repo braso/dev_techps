@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regras do Espelho de Ponto e do Endosso</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#15181d; --muted:#5a6472; --line:#dfe3e9;
+  --accent:#1f5fa8; --accent-soft:#e8f0fa;
+  --crit:#b3261e; --crit-bg:#fdecea; --crit-line:#f3b8b2;
+  --warn:#9a6200; --warn-bg:#fff6e5; --warn-line:#f0d08a;
+  --ok:#1b6b3a; --ok-bg:#e8f5ec; --ok-line:#a8d5b9;
+  --info:#1f5fa8; --info-bg:#e8f0fa; --info-line:#aecbe8;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1216; --panel:#161b22; --ink:#e6e9ee; --muted:#9aa5b4; --line:#2a313b;
+    --accent:#6fa8e0; --accent-soft:#17283a;
+    --crit:#ff8a80; --crit-bg:#2a1512; --crit-line:#5c2a24;
+    --warn:#ffcc66; --warn-bg:#2a2210; --warn-line:#5c4a1e;
+    --ok:#7fd8a0; --ok-bg:#112418; --ok-line:#275c3c;
+    --info:#8fc2f0; --info-bg:#12212f; --info-line:#2b4a6b;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth; scroll-padding-top:1rem}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;
+  max-width:1500px;margin:0 auto;padding:24px}
+@media(max-width:1000px){.wrap{grid-template-columns:1fr;gap:12px}}
+
+/* navegacao */
+nav{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+@media(max-width:1000px){nav{position:static;max-height:none}}
+nav h2{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  margin:0 0 10px}
+nav a{display:block;padding:5px 9px;border-radius:7px;color:var(--ink);text-decoration:none;
+  font-size:13.5px;border-left:2px solid transparent}
+nav a:hover{background:var(--accent-soft);border-left-color:var(--accent)}
+nav a.sub{padding-left:22px;font-size:12.5px;color:var(--muted)}
+
+main{min-width:0}
+header.hero{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:26px 28px;margin-bottom:22px}
+header.hero h1{margin:0 0 8px;font-size:26px;letter-spacing:-.015em}
+header.hero p{margin:0 0 12px;color:var(--muted);max-width:76ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.meta span{font-size:12px;background:var(--bg);border:1px solid var(--line);
+  border-radius:20px;padding:4px 11px;color:var(--muted)}
+
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:22px 26px;margin-bottom:22px}
+section>h2{margin:0 0 4px;font-size:20px;letter-spacing:-.01em;
+  display:flex;align-items:baseline;gap:10px}
+section>h2 .num{font:600 13px/1 var(--mono);color:var(--accent);
+  background:var(--accent-soft);padding:5px 8px;border-radius:6px}
+section>.lead{color:var(--muted);margin:0 0 18px;max-width:80ch}
+h3{margin:26px 0 8px;font-size:16px;letter-spacing:-.005em}
+h3:first-of-type{margin-top:14px}
+h4{margin:18px 0 6px;font-size:14px;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.06em}
+p{max-width:84ch}
+
+code{font:13px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);
+  padding:1px 5px;border-radius:4px;white-space:nowrap}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;
+  padding:13px 15px;overflow:auto;margin:10px 0}
+pre code{background:none;border:0;padding:0;white-space:pre}
+.src{font:11.5px var(--mono);color:var(--muted);display:block;margin-bottom:5px}
+
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--bg);font-weight:600;font-size:12px;text-transform:uppercase;
+  letter-spacing:.04em;color:var(--muted);position:sticky;top:0;z-index:1}
+td.n{font-family:var(--mono);white-space:nowrap;text-align:right}
+tbody tr:hover{background:var(--accent-soft)}
+.scroll{overflow:auto;max-height:620px;border:1px solid var(--line);border-radius:9px}
+.scroll table{margin:0;border:0}
+.scroll th,.scroll td{border-left:0;border-top:0}
+
+.badge{display:inline-block;font:600 10.5px/1.5 var(--mono);padding:2px 7px;
+  border-radius:5px;white-space:nowrap;letter-spacing:.03em}
+.b-crit{background:var(--crit-bg);color:var(--crit);border:1px solid var(--crit-line)}
+.b-warn{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-line)}
+.b-ok{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok-line)}
+.b-info{background:var(--info-bg);color:var(--info);border:1px solid var(--info-line)}
+
+.box{border-radius:10px;padding:14px 17px;margin:14px 0;border:1px solid}
+.box>strong:first-child{display:block;margin-bottom:5px}
+.box p{margin:6px 0}
+.box :last-child{margin-bottom:0}
+.x-crit{background:var(--crit-bg);border-color:var(--crit-line)}
+.x-warn{background:var(--warn-bg);border-color:var(--warn-line)}
+.x-ok{background:var(--ok-bg);border-color:var(--ok-line)}
+.x-info{background:var(--info-bg);border-color:var(--info-line)}
+
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0}
+ol.steps>li{counter-increment:s;position:relative;padding:9px 0 9px 44px;
+  border-bottom:1px solid var(--line)}
+ol.steps>li:last-child{border-bottom:0}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:9px;
+  width:27px;height:27px;border-radius:50%;background:var(--accent-soft);
+  color:var(--accent);font:600 12px/27px var(--mono);text-align:center}
+ol.steps>li.bug::before{background:var(--crit-bg);color:var(--crit)}
+ol.steps>li.bug{background:var(--crit-bg);border-radius:8px;padding-left:44px;
+  padding-right:12px;border-bottom-color:transparent}
+
+.prec{list-style:none;padding:0;margin:12px 0;counter-reset:p}
+.prec li{counter-increment:p;display:flex;gap:12px;padding:8px 0;
+  border-bottom:1px solid var(--line)}
+.prec li:last-child{border-bottom:0}
+.prec li::before{content:counter(p);flex:0 0 24px;height:24px;border-radius:6px;
+  background:var(--bg);border:1px solid var(--line);
+  font:600 11px/22px var(--mono);text-align:center;color:var(--muted)}
+
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;margin:16px 0}
+.flow .node{flex:1 1 150px;min-width:150px;background:var(--bg);
+  border:1px solid var(--line);border-radius:9px;padding:11px 13px}
+.flow .node b{display:block;font-size:13px;margin-bottom:3px}
+.flow .node span{font-size:11.5px;color:var(--muted);line-height:1.45;display:block}
+.flow .arr{flex:0 0 26px;display:flex;align-items:center;justify-content:center;
+  color:var(--muted);font-size:17px}
+@media(max-width:760px){.flow .arr{transform:rotate(90deg);flex-basis:100%;height:22px}}
+
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.filters label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.filters select,.filters input{font:13px system-ui;padding:5px 8px;border-radius:7px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.filters button{font:13px system-ui;padding:5px 12px;border-radius:7px;cursor:pointer;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.filters button:hover{background:var(--accent-soft)}
+.count{font:12px var(--mono);color:var(--muted);margin-left:auto}
+
+dl.params{margin:12px 0}
+dl.params dt{font:600 13.5px var(--mono);margin-top:14px;color:var(--accent)}
+dl.params dd{margin:3px 0 0;padding-left:0;color:var(--ink);max-width:84ch}
+dl.params dd em{color:var(--muted);font-style:normal;font-size:12.5px;display:block;margin-top:2px}
+
+.prob{border:1px solid var(--line);border-radius:10px;margin:14px 0;overflow:hidden}
+.prob>summary{cursor:pointer;padding:12px 16px;background:var(--bg);
+  display:flex;align-items:center;gap:11px;font-weight:600;list-style:none}
+.prob>summary::-webkit-details-marker{display:none}
+.prob>summary::after{content:"▸";margin-left:auto;color:var(--muted);transition:transform .15s}
+.prob[open]>summary::after{transform:rotate(90deg)}
+.prob>summary:hover{background:var(--accent-soft)}
+.prob .body{padding:4px 18px 16px;border-top:1px solid var(--line)}
+.prob .body table{font-size:13px}
+.pid{font:600 11px var(--mono);color:var(--muted);flex:0 0 auto}
+
+footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px}
+@media print{
+  nav,.filters{display:none}
+  .wrap{grid-template-columns:1fr;max-width:none;padding:0}
+  section,header.hero{break-inside:avoid;border:0;padding:0 0 14px}
+  .scroll{max-height:none;overflow:visible}
+  .prob .body{display:block !important}
+  body{background:#fff;font-size:11pt}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <h2>Índice</h2>
+  <a href="#intro">Como ler</a>
+  <a href="#estado">0 · Estado em 03/12/2026</a>
+1 · O caminho do número</a>
+  <a href="#espelho">2 · Espelho: regras do dia</a>
+  <a href="#espelho" class="sub">2.1 Jornada prevista</a>
+  <a href="#efetiva" class="sub">2.2 Jornada efetiva</a>
+  <a href="#intervalos" class="sub">2.3 Espera e repouso</a>
+  <a href="#noturno" class="sub">2.4 Adicional noturno</a>
+  <a href="#intersticio" class="sub">2.5 Interstício e MDC</a>
+  <a href="#tolerancia" class="sub">2.6 Tolerância</a>
+  <a href="#faixas" class="sub">2.7 Faixas 50% e 100%</a>
+  <a href="#cen-dia" class="sub">2.8 Cenários do dia</a>
+  <a href="#parametros">3 · Parâmetros</a>
+  <a href="#endosso">4 · Endosso: a gravação</a>
+  <a href="#cen-endosso" class="sub">4.2 Cenários do endosso</a>
+  <a href="#problemas">5 · Problemas</a>
+  <a href="#alcance">6 · Onde o número vai parar</a>
+  <a href="#testes">7 · Cobertura de testes</a>
+</nav>
+<main>
+<header class="hero" id="intro">
+  <h1>Regras do Espelho de Ponto e do Endosso</h1>
+  <p>Tudo o que o sistema faz hoje com as horas de um funcionário, do registro de ponto
+  até a linha impressa no endosso. Escrito a partir da leitura do código, não da
+  documentação nem da intenção de quem escreveu.</p>
+  <p>As tabelas de cenários não foram calculadas à mão: os blocos de cálculo foram
+  extraídos dos arquivos de produção e executados com entradas controladas. O que está
+  nelas é o que o sistema faz.</p>
+  <div class="meta">
+    <span>Base: <code>armazem_paraiba/</code></span>
+    <span>Commit <code>b57ad75</code></span>
+    <span>82 cenários executados</span>
+    <span>17 problemas catalogados</span>
+  </div>
+  <div class="box x-info" style="margin-top:18px">
+    <strong>Como ler os marcadores</strong>
+    <p>
+      <span class="badge b-ok">REGRA</span> comportamento intencional, documentado aqui para referência &nbsp;
+      <span class="badge b-info">ARMADILHA</span> funciona como escrito, mas o efeito surpreende &nbsp;
+      <span class="badge b-warn">PROBLEMA</span> inconsistência que produz número discutível &nbsp;
+      <span class="badge b-crit">CRÍTICO</span> produz número errado em dinheiro ou em banco de horas
+    </p>
+  </div>
+</header>
+
+<section id="estado">
+  <h2><span class="num">0</span> Estado em 03/12/2026</h2>
+
+  <div class="card">
+    <p>
+      Este documento foi escrito <b>antes</b> de existir uma regra escrita de pagamento. Em
+      03/12/2026 a regra foi definida e o sistema foi alinhado a ela. Onde o texto das seções 1 a 7
+      descreve um comportamento, ele descreve o <b>comportamento anterior</b> salvo quando esta
+      seção diz o contrário. Dois dos itens catalogados como defeito eram, na verdade,
+      comportamento intencional &mdash; e isso só ficou claro quando a regra foi escrita.
+    </p>
+  </div>
+
+  <h3>A regra, em cinco linhas</h3>
+  <ol>
+    <li><b>Período negativo não paga nada.</b> Exceção: o parâmetro <i>Pagar H.E. Ex. mesmo com
+      Período Neg.</i>, que paga a H.E. 100&#37; trabalhada por inteiro e deixa a diferença como
+      saldo negativo &mdash; a dívida não é apagada.</li>
+    <li><b>Período zerado não paga nada</b>, porque a compensação diária já consumiu tudo.</li>
+    <li><b>Período positivo</b> paga a <b>H.E. 100&#37; primeiro</b>, limitada ao crédito do
+      período; a sobra fica disponível para a H.E. 50&#37;, que só é paga automaticamente quando
+      <u>não</u> há regime de banco de horas.</li>
+    <li><b>Com regime de banco de horas</b> o saldo atravessa o fechamento e pode ficar negativo.
+      <b>Sem regime</b>, o saldo final fecha em 00:00: nada passa para o período seguinte.</li>
+    <li><b>"Pagar Horas Extras = Sim"</b> não muda a prioridade, só define <i>quanto</i> pagar. O
+      valor é teto, nunca desconto, e pode consumir o banco de horas.</li>
+  </ol>
+
+  <h3>Onde a regra vive</h3>
+  <p>
+    Num arquivo só: <code>contex20/calculo_endosso.php</code>, puro &mdash; sem banco, sem HTML, sem
+    <code>$_POST</code>. Entram números, saem números mais a <b>trilha</b> que explica cada passo.
+    Fica em <code>contex20</code> porque a regra tem de ser a mesma para todos os clientes: era a
+    duplicação do cálculo que deixava os clientes divergirem. Os cinco pontos que calculavam
+    pagamento com argumentos diferentes &mdash; prévia, gravação, consulta, relatório mensal e
+    leitura de endosso antigo &mdash; chamam o mesmo núcleo.
+  </p>
+
+  <h3>Situação dos 17 problemas catalogados</h3>
+  <table>
+    <thead><tr><th style="width:5em">Item</th><th style="width:20em">O que era</th><th>Estado</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge b-ok">P01</span></td><td><b>Regra automática revertia o “Não”</b></td><td>Não era defeito: a especificação de 03/12/2026 confirma que a ordem automática é intencional. O que enganava era o rótulo. A legenda da tela agora explica que “Não” deixa valer a ordem automática e que “Sim” serve para definir <i>quanto</i> pagar.</td></tr>
+      <tr><td><span class="badge b-ok">P02</span></td><td><b>Teto manual virava desconto extra</b></td><td>Corrigido. O valor de “Máx. de H.E. a pagar” é teto e nunca desconto: pedir menos do que a H.E. 100&#37; trabalhada paga só o que foi pedido.</td></tr>
+      <tr><td><span class="badge b-ok">P03</span></td><td><b>Período negativo era apagado quando havia pagamento</b></td><td>Corrigido. O saldo do período nunca é reescrito; a dívida anterior permanece.</td></tr>
+      <tr><td><span class="badge b-ok">P04</span></td><td><b><code>diffSaldo</code> guardava o resto depois do pagamento</b></td><td>Corrigido. Volta a guardar o saldo do período.</td></tr>
+      <tr><td><span class="badge b-ok">P05</span></td><td><b>A prévia usava teto 999:59</b></td><td>Corrigido. A prévia chama o mesmo núcleo da gravação, com as mesmas entradas.</td></tr>
+      <tr><td><span class="badge b-ok">P06</span></td><td><b>A consulta recalculava em vez de ler</b></td><td>Corrigido. A consulta lê o que foi gravado e só reconstrói endosso em formato antigo.</td></tr>
+      <tr><td><span class="badge b-ok">P07</span></td><td><b>O CSV chamava hora trabalhada de “a pagar”</b></td><td>Corrigido. O rótulo “a pagar” mostra o valor pago, e a hora trabalhada ganhou linha própria, junto com o saldo final.</td></tr>
+      <tr><td><span class="badge b-ok">P08</span></td><td><b>“Ignorar campos” anulava a ADI 5322</b></td><td>Corrigido, e era o mais grave do espelho: marcar qualquer caixa &mdash; inclusive só o MDC &mdash; desligava a ADI 5322, mudava a jornada efetiva e, por ela, o saldo diário que o endosso paga. Os dois caminhos viraram um e cada campo responde ao seu próprio motivo. Também se descobriu que <code>strpos</code> fazia “repousoEmbarcado” arrastar o “repouso” comum; a conferência agora é por item exato da lista.</td></tr>
+      <tr><td><span class="badge b-ok">P09</span></td><td><b>“Zerar negativo” não deixava rastro</b></td><td>Corrigido. O valor absorvido fica gravado em <code>saldo_perdoado</code>.</td></tr>
+      <tr><td><span class="badge b-ok">P10</span></td><td><b>O “Sim” manual passava por cima do parâmetro</b></td><td>Corrigido pela unificação: tela e parâmetro entram como argumentos do mesmo núcleo.</td></tr>
+      <tr><td><span class="badge b-ok">P11</span></td><td><b>Limite diário 00:00 equivalia a sem limite</b></td><td>Não era defeito: a especificação diz que 00:00 desliga o recurso. Era o comportamento desejado.</td></tr>
+      <tr><td><span class="badge b-ok">P12</span></td><td><b>Jornada prevista de domingo aparecia diferente</b></td><td>Revisto. Os dois valores conferem com o cálculo de cada caso &mdash; sem batida nada é previsto, com batida o previsto é a jornada facultativa. Nenhum número mudou; o que mudou foi o título, que agora explica a diferença. O código morto do domingo saiu.</td></tr>
+      <tr><td><span class="badge b-ok">P13</span></td><td><b>Horas comparadas como texto</b></td><td>Corrigido nos dois pontos. O limite diário de H.E. e a transferência da espera são comparados em minutos. Um teste impede a volta da comparação de texto.</td></tr>
+      <tr><td><span class="badge b-ok">P14</span></td><td><b>Campos de parâmetro nunca lidos</b></td><td>Auditado por inteiro: das <b>43 colunas</b> de parâmetro, <b>11</b> eram salvas pela tela e não tinham nenhum leitor. Duas delas eram <b>regra</b>, e as duas são <u>obrigatórias</u> na tela &mdash; passaram a ser lidas. As outras nove são descritivas e estão listadas abaixo, para ninguém voltar a chamá-las de defeito. <code>para_tx_banco</code>, o mais importante, já havia sido ligado na rodada anterior.</td></tr>
+      <tr><td><span class="badge b-ok">P15</span></td><td><b>Código duplicado de cálculo</b></td><td>Corrigido. Cinco pontos de cálculo viraram um núcleo compartilhado, e <code>calcularHorasAPagar</code> saiu por falta de chamador. Um teste impede a reintrodução do cálculo nas telas.</td></tr>
+      <tr><td><span class="badge b-warn">P16</span></td><td><b>Cache em disco dos painéis não é invalidado</b></td><td>Mitigado, não eliminado. Existe agora <code>limpar_cache_paineis.php</code>, que lista e apaga o JSON derivado das seis raízes de cache num passo, e um teste que quebra se uma raiz nova aparecer sem avisar o limpador. Versionar cada leitura continua pendente: são ~45 pontos de leitura em 10 arquivos.</td></tr>
+      <tr><td><span class="badge b-ok">P17</span></td><td><b>Nenhum teste cobria o caminho de gravação</b></td><td>Corrigido. A suíte passou de 54 casos com 2 falhas para 93 casos sem falha, incluindo os cinco exemplos numéricos da especificação, o caso real de produção e as regras do espelho que decidem o número antes do endosso.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Auditoria dos parâmetros: regra que a tela promete e ninguém lia</h3>
+  <p>
+    Das 43 colunas da tabela <code>parametro</code>, 11 eram gravadas pela tela e não tinham nenhum
+    leitor em nenhum cálculo. Duas delas <b>mudam resultado</b>, e as duas são campos
+    <u>obrigatórios</u>:
+  </p>
+  <table>
+    <thead><tr><th style="width:15em">Campo</th><th style="width:14em">Rótulo na tela</th><th>O que acontecia, e o que acontece agora</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>para_tx_fimAcordo</code></td>
+        <td>"Fim do Acordo*"</td>
+        <td>
+          <code>para_tx_acordo = sim</code> concede limite de jornada efetiva de <b>12:00</b> em vez
+          de 10:00. O fim do acordo nunca era conferido, então <b>acordo vencido valia para
+          sempre</b>. Agora o limite respeita a vigência. Isso muda <b>marcação de não
+          conformidade</b>, não muda hora paga. Fim em branco significa acordo sem prazo.
+          <br><br>
+          Só o <b>fim</b> é conferido. O "Início do Acordo" tem segundo uso: ele é a âncora do ciclo
+          do endosso (<code>cadastro_endosso.php</code> e <code>endosso.php</code> usam
+          <code>para_tx_inicioAcordo</code> como data inicial do ciclo). Conferir o início
+          misturaria os dois sentidos. <b>Os dois usos deveriam estar em campos separados</b> &mdash;
+          fica anotado.
+        </td>
+      </tr>
+      <tr>
+        <td><code>para_tx_horasLimite</code></td>
+        <td>"Quantidade de Horas Limite*"<br><small>abre junto com o banco de horas</small></td>
+        <td>
+          O teto do banco de horas, que o cliente é obrigado a declarar e que nenhum cálculo
+          verificava. Era <b>o único lugar</b> onde um saldo de centenas de horas &mdash; para
+          qualquer um dos lados &mdash; poderia ter sido percebido antes de o funcionário reclamar.
+          O caso real de produção fechou com <b>&minus;381:10</b> no banco.
+          <br><br>
+          Agora o teto <b>avisa e não corta</b>: a tela mostra o aviso, o endosso guarda
+          <code>excedeu_limite_banco</code> e nenhum número é alterado. Cortar apagaria hora de
+          alguém em silêncio, que é pior do que não ter teto: compensar, pagar ou perdoar é decisão
+          de quem fecha, e tem de ser tomada vendo o número.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    As outras nove colunas são <b>descritivas e não são regra</b>: <code>para_nb_userCadastro</code>,
+    <code>para_nb_userAtualiza</code> e <code>para_tx_dataAtualiza</code> (metadados de auditoria),
+    <code>para_tx_Obs</code> (texto livre), <code>para_tx_categoria</code> e
+    <code>para_tx_sindicato</code> (cadastrais). Ficam aqui para ninguém voltar a classificá-las
+    como defeito. Sobram três a decidir: <code>para_tx_diariasCafe</code>,
+    <code>para_tx_diariasAlmoco</code> e <code>para_tx_diariasJanta</code> &mdash; são valores em
+    dinheiro, coletados com máscara monetária, e nada os consome. Ou alimentam um relatório que não
+    existe, ou deveriam sair da tela.
+  </p>
+
+  <h3>O parâmetro chegava incompleto em quatro telas</h3>
+  <div class="card">
+    <p>
+      Causa estrutural por trás de boa parte do que está nesta lista. O cálculo lê dezenas de
+      colunas de <code>parametro</code>, e várias telas montavam o <code>$motorista</code> com
+      <b>três ou quatro colunas escolhidas à mão</b>. Coluna que falta não dá erro: vira
+      valor-padrão em silêncio. Resultado: o mesmo funcionário, no mesmo mês, fechava diferente
+      conforme a tela.
+    </p>
+    <p>
+      O caso mais sério era o <code>gerar_espelho_assinatura.php</code>, que produz o documento
+      que vai ser <b>assinado</b>: ele chamava <code>montarEndossoMes()</code> com duas colunas de
+      parâmetro. O documento assinado podia divergir do que a tela mostrou.
+    </p>
+    <p>
+      Havia até um <i>"Failsafe"</i> no <code>funcoes_ponto.php</code> que reconsultava uma coluna
+      faltante direto no banco, dia a dia &mdash; sinal de que alguém já tinha batido nisto e
+      remendou <b>uma</b> coluna em vez da consulta. As cinco telas que alimentam o cálculo passam
+      a trazer <code>parametro.*</code>, e um teste quebra se alguma voltar a escolher colunas
+      à mão.
+    </p>
+  </div>
+
+  <h3>O que continua em aberto</h3>
+  <div class="card">
+    <p>
+      <b>Dois pontos em que a especificação não fecha</b>, marcados como PENDÊNCIA no cabeçalho do
+      <code>calculo_endosso.php</code>. A leitura implementada é a que fecha os exemplos, mas a
+      decisão é do cliente e mexe em dinheiro:
+    </p>
+    <ul>
+      <li><b>A ordem automática vale com "Pagar Horas Extras = Não"?</b> A seção da ordem automática
+        diz que sim; a seção do cadastro de endosso diz que "Não" não faz nada. Está implementado
+        como <b>sim</b>, porque é o que os cinco exemplos numéricos mostram &mdash; nenhum deles
+        menciona a escolha da tela.</li>
+      <li><b>Sem regime de banco de horas, o saldo final zera sempre?</b> Está implementado como
+        <b>sim</b>, que é o significado literal de não ter banco de horas. É a decisão de maior
+        efeito em dinheiro: assim, quem não tem banco de horas tem o débito perdoado todo mês.</li>
+    </ul>
+    <p>
+      <b>Um exemplo que não fecha aritmeticamente.</b> No 2&ordm; cenário "Com Banco de Horas"
+      (SA 02:00, SP 02:00, H.E. 100&#37; 10:00) o documento registra saldo final &minus;02:00, mas
+      02:00 pagas sobre um saldo bruto de 04:00 deixam 02:00. Para dar &minus;02:00 seria preciso
+      consumir 06:00, que não sai de nenhum número do cenário. A regra foi implementada; o teste
+      registra a divergência.
+    </p>
+    <p>
+      <b>Desconto por faltas não justificadas.</b> A especificação lista o parâmetro mas não diz o
+      que ele deve fazer. Ele era exibido em cinco telas &mdash; o espelho chega a dizer "Serão
+      descontadas X" &mdash; e nenhum cálculo o retirava do saldo. Seguindo o que o próprio sistema
+      promete na tela, ele agora desconta de verdade. Se a intenção era outra, é este o ponto a
+      revisar.
+    </p>
+    <p>
+      <b>O que a especificação não cobre.</b> Ela é sobre a ordem de pagamento. ADI 5322, escala,
+      tolerância, espera indenizada, máxima direção contínua e a faixa do adicional noturno
+      continuam como estavam &mdash; e são eles que produzem o <code>he50</code>, o
+      <code>he100</code> e o saldo diário que a ordem de pagamento depois reparte. Se esses
+      chegarem errados, o endosso vai distribuir um número errado com perfeição.
+    </p>
+  </div>
+</section>
+
+<section id="caminho">
+  <h2><span class="num">1</span> O caminho do número</h2>
+  <p class="lead">Nenhum valor nasce no endosso. Ele atravessa quatro etapas, e cada uma
+  reescreve o resultado da anterior. Entender a ordem é o que explica quase todos os
+  problemas da seção 5.</p>
+
+  <div class="flow">
+    <div class="node"><b>Batidas</b><span>Registros de ponto do dia, mais os do dia seguinte se a jornada virou a noite</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>Dia</b><span><code>diaDetalhePonto()</code> devolve jornada, saldo, faixas 50/100, adicional noturno</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>Período</b><span>Soma dos dias entre De e Até. Vira <code>diffSaldo</code>, <code>he50</code>, <code>he100</code></span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>Endosso</b><span>Decide o que é pago, grava o CSV e fixa o saldo que abre o próximo período</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>Impressão</b><span>Lê o CSV gravado. Em alguns pontos recalcula em vez de ler</span></div>
+  </div>
+
+  <div class="box x-warn">
+    <strong>O elo que fecha o ciclo</strong>
+    <p>O <em>saldo final</em> gravado num endosso é o <em>saldo anterior</em> do endosso
+    seguinte do mesmo funcionário.</p>
+    <pre><span class="src">armazem_paraiba/cadastro_endosso.php:313</span><code>$saldoAnterior = $ultimoEndosso["totalResumo"]["saldoFinal"];</code></pre>
+    <p>Por isso um erro de cálculo não fica contido no mês em que aconteceu: ele vira o
+    ponto de partida de todos os meses seguintes, sem nenhuma marca de que algo foi
+    recalculado no caminho.</p>
+  </div>
+</section>
+
+<section id="espelho">
+  <h2><span class="num">2</span> Espelho: as regras do dia</h2>
+  <p class="lead">Toda a apuração diária está em <code>diaDetalhePonto()</code>,
+  <code>funcoes_ponto.php:805-1800</code>. A ordem abaixo é a ordem real de execução —
+  e ela importa, porque cada etapa consome o resultado da anterior.</p>
+
+  <h3>2.1 · Jornada prevista: quem ganha a disputa</h3>
+  <p>Sete fontes podem definir a jornada prevista do dia. Vale a <strong>primeira que
+  casar</strong>, de cima para baixo:</p>
+  <ul class="prec">
+    <li><div><b>Férias</b> — <code>00:00</code>. Nenhuma outra regra é consultada.</div></li>
+    <li><div><b>Troca de turno, lado "folga"</b> — <code>00:00</code>. Quem foi substituído não gera falta.</div></li>
+    <li><div><b>Troca de turno, lado "trabalha"</b> — assume a jornada e a escala do colega.</div></li>
+    <li><div><b>Parâmetro tipo "horas por dia"</b> — sábado usa <code>jornadaSabado</code>; <b>domingo é sempre <code>00:00</code></b>; os demais usam <code>jornadaSemanal</code>.</div></li>
+    <li><div><b>Parâmetro tipo "escala"</b> — <code>(horaFim − horaInicio) − intervaloInterno</code>. Se a conta der negativo, soma 24:00 antes (jornada que vira a noite).</div></li>
+    <li><div><b>Feriado</b> — zera a prevista. <b>Exceção:</b> na escala, se o dia tem jornada e <code>abonarFeriadoEscala</code> não é "sim", o feriado é ignorado e o dia é trabalhado normalmente.</div></li>
+    <li><div><b>Abono</b> — se o abono é maior que a jornada, prevista vira <code>00:00</code>; senão, <code>prevista − abono</code>.</div></li>
+  </ul>
+
+  <p>Feriado vem de quatro origens somadas: a tabela geral (com filtro por UF e cidade),
+  os feriados por cargo, os feriados do parâmetro da CCT, e o período de férias.</p>
+
+  <div class="box x-ok">
+    <strong><span class="badge b-ok">REGRA</span> Domingo e feriado facultativos</strong>
+    <p>Com <code>jornadaDomingoFacultativo</code> preenchido, domingo e feriado viram
+    facultativos. Duas consequências: saldo negativo do dia é zerado (quem trabalha menos
+    que a jornada facultativa não gera débito) e o excedente vai todo para a faixa
+    extraordinária, já descontada a jornada facultativa.</p>
+  </div>
+
+  <h3 id="efetiva">2.2 · Jornada efetiva</h3>
+  <p>Tempo total entre a primeira batida de início e a última de fim, menos os intervalos
+  que não contam como trabalho:</p>
+  <pre><code>efetiva = jornada total − refeição − descanso − repouso − espera*
+
+* a espera só é descontada quando o ADI 5322 está desligado</code></pre>
+  <p>O limite de alerta é <code>10:00</code>, ou <code>12:00</code> com Acordo Sindical
+  ativo. Estourar o limite só pinta um ícone de aviso; não muda nenhum número.</p>
+
+  <div class="box x-crit">
+    <strong><span class="badge b-crit">CRÍTICO</span> Preencher "Ignorar campos" desliga o ADI 5322 — P08</strong>
+    <pre><span class="src">funcoes_ponto.php:1266-1278</span><code>if(!empty($motorista["para_tx_ignorarCampos"])){
+    foreach(["espera","descanso","repouso"] as $campo){
+        if(is_bool(strpos($motorista["para_tx_ignorarCampos"], $campo))){
+            $totalNaoJornada[] = ...;      // desconta o campo
+        }
+    }
+}else{
+    $totalNaoJornada = [ refeicao,
+        (($motorista["para_tx_adi5322"] == "nao")? espera : "00:00"),   // <- so aqui
+        descanso, repouso ];
+}</code></pre>
+    <p>A regra do ADI 5322 — espera conta como jornada — só existe no <code>else</code>.
+    Basta ter <strong>qualquer coisa</strong> em "Ignorar campos", inclusive só
+    <code>mdc</code>, para o <code>if</code> vencer e a espera voltar a ser descontada da
+    jornada efetiva, mesmo com o ADI ligado.</p>
+    <p>Efeito: ligar uma configuração de alerta (máxima direção contínua) muda em silêncio
+    o cálculo de horas de todo mundo naquele parâmetro.</p>
+  </div>
+
+  <h3 id="intervalos">2.3 · Espera, repouso e espera indenizada</h3>
+  <ul>
+    <li><b>Espera acima de 02:00 vira repouso</b> automaticamente — exceto quando o ADI 5322
+    está ligado <em>e</em> "Não converter espera em repouso" está marcado. Precisa dos dois.</li>
+    <li><b>Espera indenizada</b> só existe para Motorista e Ajudante, e só com ADI 5322
+    desligado. Com o ADI ligado ela é sempre <code>00:00</code>.</li>
+    <li>Antes de indenizar, se o saldo do dia estiver negativo, a espera é usada para
+    cobrir o buraco. O que sobrar é que vira indenizada.</li>
+    <li>Só indeniza se o total de espera chegar a 02:00.</li>
+  </ul>
+
+  <h3 id="noturno">2.4 · Adicional noturno</h3>
+  <p>Faixa fixa das <code>22:00</code> às <code>05:00</code>, contada só sobre os trechos
+  em que a pessoa estava trabalhando. Com <code>pagarAdicNoturno = nao</code> o valor é
+  calculado e depois zerado — some do espelho inteiro.</p>
+
+  <h3 id="intersticio">2.5 · Interstício e máxima direção contínua</h3>
+  <table>
+    <tr><th>Verificação</th><th>Limite</th><th>Com ADI 5322</th><th>Efeito</th></tr>
+    <tr><td>Descanso ininterrupto entre jornadas</td><td class="n">08:00</td><td class="n">11:00</td><td>Ícone vermelho</td></tr>
+    <tr><td>Interstício total (com os intervalos do dia)</td><td class="n">11:00</td><td class="n">11:00</td><td>Ícone vermelho</td></tr>
+    <tr><td>Direção contínua sem pausa</td><td class="n">05:30</td><td class="n">05:30</td><td>Ícone laranja</td></tr>
+    <tr><td>Pausa mínima exigida na direção</td><td class="n">00:15</td><td class="n">00:15</td><td>Ícone laranja</td></tr>
+    <tr><td>Refeição — máximo</td><td class="n">02:00</td><td class="n">02:00</td><td>Ícone laranja</td></tr>
+    <tr><td>Refeição — mínimo (jornada &gt; 06:00)</td><td class="n">01:00</td><td class="n">01:00</td><td>Ícone vermelho</td></tr>
+  </table>
+  <p>Nenhuma dessas verificações altera saldo, faixa ou pagamento. São sinalizações de não
+  conformidade. A MDC é desligada por <code>ignorarCampos</code> contendo <code>mdc</code>,
+  e só roda para Motorista e Ajudante. Os alertas de refeição são desligados por
+  <code>almocoSemAlerta</code>.</p>
+
+  <h3 id="tolerancia">2.6 · Tolerância</h3>
+  <pre><span class="src">funcoes_ponto.php:1451-1459</span><code>if($saldo >= -($tolerancia) && $saldo <= 0){
+    $aRetorno["diffSaldo"] = "00:00";
+}</code></pre>
+  <div class="box x-info">
+    <strong><span class="badge b-info">ARMADILHA</span> A tolerância é de mão única</strong>
+    <p>Ela só perdoa saldo <strong>negativo</strong>. Um atraso de 8 minutos com tolerância
+    de 10 some. Um excedente de 8 minutos, com a mesma tolerância, <strong>é mantido</strong>
+    e vira hora extra a 50%.</p>
+    <p>Está nas duas últimas colunas das linhas "Atraso dentro da tolerância" e
+    "Extra pequeno NÃO é aparado" da tabela 2.8.</p>
+  </div>
+
+  <h3 id="faixas">2.7 · Faixas de 50% e 100%</h3>
+  <p>Só acontece quando o saldo do dia é positivo. Saldo negativo não gera faixa nenhuma.</p>
+  <h4>Caminho A — dia sem jornada prevista (folga, feriado, facultativo)</h4>
+  <p>Tudo vai para a faixa extraordinária (100%). Se o dia é facultativo, a jornada
+  facultativa é descontada antes. Se o parâmetro define um percentual para aquele dia da
+  semana e esse percentual é <em>menor</em> que o da extraordinária — o caso do sábado de
+  folga que a CCT manda pagar a 50% — tudo migra para a faixa comum.</p>
+  <h4>Caminho B — dia com jornada prevista</h4>
+  <pre><span class="src">funcoes_ponto.php:1512-1521</span><code>if(maxHESemanalDiario preenchido e != "00:00" e saldo >= maxHESemanalDiario){
+    he100 = saldo − maxHESemanalDiario;
+}else{
+    he100 = "00:00";
+}
+he50 = saldo − he100;</code></pre>
+  <div class="box x-info">
+    <strong><span class="badge b-info">ARMADILHA</span> Limite diário <code>00:00</code> não significa "tudo extraordinário" — P11</strong>
+    <p>A condição exige <code>!= "00:00"</code>. Deixar o campo zerado, ou vazio, cai no
+    <code>else</code>: <strong>he100 = 00:00 e tudo vira 50%</strong>. É o oposto do que a
+    leitura natural do campo sugere. As linhas "Sem limite diário configurado" e
+    "Limite diário 00:00" da tabela 2.8 dão exatamente o mesmo resultado.</p>
+  </div>
+  <div class="box x-info">
+    <strong><span class="badge b-info">ARMADILHA</span> Os percentuais não dividem nada</strong>
+    <p><code>percHESemanal</code> e <code>percHEEx</code> são apenas <em>rótulos</em>: viram
+    o título da coluna ("H.E. 50%") e vão para a contabilidade. Quem divide as horas entre
+    as faixas é só o <code>maxHESemanalDiario</code>.</p>
+  </div>
+
+  <h3 id="cen-dia">2.8 · Cenários do dia — executados</h3>
+  <p>Gerados rodando <code>calcularJornadaPrevista()</code>, <code>getSaldoDiario()</code> e
+  o bloco de tolerância e faixas extraído de <code>funcoes_ponto.php:1451-1525</code>.
+  Parâmetro tipo "horas por dia", tolerância 10 minutos, limite diário 02:00 salvo indicação.</p>
+  <div class="scroll"><table id="t-dia"><thead><tr>
+    <th>Cenário</th><th>Prevista</th><th>Feriado</th><th>Abono</th><th>Efetiva</th>
+    <th>Prevista calculada</th><th>Saldo antes da tolerância</th><th>Saldo</th>
+    <th>H.E. 50%</th><th>H.E. 100%</th>
+  </tr></thead><tbody></tbody></table></div>
+</section>
+<section id="parametros">
+  <h2><span class="num">3</span> Parâmetros: o que cada um faz de verdade</h2>
+  <p class="lead">Vinte e quatro campos do parâmetro são lidos pelos cálculos. A lista
+  abaixo é o que o código faz com cada um, que nem sempre é o que o rótulo da tela promete.</p>
+
+  <h3>Definem a jornada</h3>
+  <dl class="params">
+    <dt>para_tx_tipo</dt>
+    <dd>Escolhe o motor: <code>horas_por_dia</code> (jornada fixa por dia da semana) ou
+    <code>escala</code> (ciclo de dias com hora de início e fim).</dd>
+    <dt>para_tx_jornadaSemanal / para_tx_jornadaSabado</dt>
+    <dd>Jornada prevista de segunda a sexta e de sábado, no modo "horas por dia".
+    <em>Domingo não tem campo: é sempre 00:00.</em></dd>
+    <dt>para_nb_qDias</dt>
+    <dd>Tamanho do ciclo. Define o dia da escala e as datas de ciclo exibidas no endosso.</dd>
+    <dt>para_tx_inicioAcordo</dt>
+    <dd>Data âncora de onde o ciclo começa a ser contado.</dd>
+    <dt>para_tx_jornadaDomingoFacultativo</dt>
+    <dd>Preenchido, torna domingo e feriado facultativos: saldo negativo do dia é zerado e o
+    excedente vai para a extraordinária já descontada esta jornada.</dd>
+    <dt>para_tx_abonarFeriadoEscala</dt>
+    <dd>Só no modo escala. Com <code>sim</code>, feriado zera a jornada do dia. Sem ele,
+    um dia de escala com jornada ignora o feriado.</dd>
+  </dl>
+
+  <h3>Mudam o cálculo das horas</h3>
+  <dl class="params">
+    <dt>para_tx_acordo</dt>
+    <dd>Acordo Sindical. Sobe o limite de alerta da jornada efetiva de <code>10:00</code>
+    para <code>12:00</code> e libera as opções maiores do lembrete de jornada.
+    <em>Só alerta: não muda nenhum valor pago.</em></dd>
+    <dt>para_tx_adi5322</dt>
+    <dd>Três efeitos de uma vez: a espera passa a contar como jornada efetiva, a espera
+    indenizada vira <code>00:00</code> e o interstício mínimo sobe de 08:00 para 11:00.
+    <em>Anulado pelo <code>ignorarCampos</code> — ver P08.</em></dd>
+    <dt>para_tx_naoConverterEsperaEmRepouso</dt>
+    <dd>Impede que espera acima de 02:00 vire repouso. <em>Só funciona junto com o ADI 5322.</em></dd>
+    <dt>para_tx_tolerancia</dt>
+    <dd>Minutos de atraso perdoados por dia. <em>Só perdoa negativo.</em></dd>
+    <dt>para_tx_maxHESemanalDiario</dt>
+    <dd><b>É este que divide as horas entre as faixas.</b> Saldo do dia até o limite vai
+    para 50%, o que passar vai para 100%. Zerado ou vazio: tudo 50%. Padrão de referência 02:00.</dd>
+    <dt>para_tx_pagarAdicNoturno</dt>
+    <dd>Com <code>nao</code>, o adicional noturno é calculado e depois zerado.</dd>
+    <dt>para_tx_ignorarCampos</dt>
+    <dd>Lista de intervalos e verificações a desprezar: <code>espera</code>,
+    <code>descanso</code>, <code>repouso</code>, <code>refeicao</code>, <code>mdc</code>.
+    <em>Qualquer valor aqui muda a regra do ADI 5322 — ver P08.</em></dd>
+    <dt>para_tx_descFaltas</dt>
+    <dd>Com <code>sim</code>, todo dia sem batida de início de jornada soma a jornada
+    prevista ao desconto por falta não justificada do endosso.</dd>
+  </dl>
+
+  <h3>Mandam no endosso</h3>
+  <dl class="params">
+    <dt>para_tx_pagarHEExComPerNeg</dt>
+    <dd>Com <code>sim</code>, paga a H.E. extraordinária mesmo com o período fechando
+    negativo. Com <code>nao</code>, período negativo não paga nada.
+    <em>Não tem efeito nenhum sobre período positivo, e é ignorado quando o usuário marca
+    "Pagar Horas Extras = Sim" — ver P10.</em></dd>
+    <dt>para_tx_percHESemanal / para_tx_percHEEx</dt>
+    <dd>Rótulos das duas faixas. Viram o título da coluna e o percentual enviado à
+    contabilidade. <em>Não dividem hora nenhuma.</em> O <code>percHEEx</code> também serve
+    de referência para decidir se o percentual configurado num dia da semana é "faixa comum".</dd>
+  </dl>
+
+  <h3>Só alertam</h3>
+  <dl class="params">
+    <dt>para_tx_lembreteJornada / para_tx_lembreteJornadaTempo</dt>
+    <dd>Sino azul no espelho ao atingir o tempo escolhido, se ainda não estourou o limite.
+    Opções válidas: 09:00 e 09:30 sem acordo; 10:00 a 11:30 com acordo.</dd>
+    <dt>para_tx_almocoSemAlerta</dt>
+    <dd>Desliga os dois alertas de refeição, independente do tempo registrado.</dd>
+  </dl>
+
+  <div class="box x-warn">
+    <strong><span class="badge b-warn">PROBLEMA</span> Campos gravados e nunca lidos — P14</strong>
+    <p>Busca em todo o repositório: estes campos são salvos pela tela de parâmetros e
+    <strong>nenhum cálculo de ponto ou de endosso os consulta</strong>.</p>
+    <table>
+      <tr><th>Campo</th><th>Situação</th></tr>
+      <tr><td><code>para_tx_diariasCafe</code></td><td>Só aparece em <code>cadastro_parametro.php</code></td></tr>
+      <tr><td><code>para_tx_diariasAlmoco</code></td><td>Só aparece em <code>cadastro_parametro.php</code></td></tr>
+      <tr><td><code>para_tx_diariasJanta</code></td><td>Só aparece em <code>cadastro_parametro.php</code></td></tr>
+      <tr><td><code>para_tx_horasLimite</code></td><td>Nunca lido, e mesmo assim <strong>obrigatório</strong> na validação (<code>cadastro_parametro.php:696</code>)</td></tr>
+    </table>
+    <p>Quem preenche acredita estar configurando um teto de banco de horas e um valor de
+    diária. Não está configurando nada.</p>
+  </div>
+</section>
+
+<section id="endosso">
+  <h2><span class="num">4</span> Endosso: os passos da gravação</h2>
+  <p>
+    <b>Histórico.</b> Esta era a sequência executada ao clicar em <i>Cadastrar Endosso</i>,
+    quando ela vivia em <code>cadastro_endosso.php:540-673</code> &mdash; 134 linhas de regra
+    escrita dentro da tela. Esse bloco <b>não existe mais</b>: desde 03/12/2026 a tela
+    apenas monta as entradas e chama <code>endossoOrdemPagamento()</code>, em
+    <code>contex20/calculo_endosso.php</code>, que é onde a regra passou a viver. A sequência
+    atual, passo a passo e com os números de cada etapa, está na <b>trilha</b> que o núcleo
+    devolve e que o endosso guarda.
+  </p>
+  <p>
+    Os passos abaixo ficam como registro do que foi substituído, porque eles explicam <i>por
+    que</i> os problemas da seção 5 existiam. Os marcados em vermelho eram os críticos; o
+    estado de cada um está na seção 0.
+  </p>
+
+  <h3>4.1 · A sequência</h3>
+  <ol class="steps">
+    <li><b>Saldo anterior</b> — vem do <code>saldoFinal</code> do último endosso ativo. Se não houver endosso anterior, usa o banco de horas do cadastro do funcionário.</li>
+    <li><b>Período</b> — soma dos saldos diários de cada dia entre De e Até, com todas as regras da seção 2 já aplicadas.</li>
+    <li><b>Saldo bruto</b> — <code>saldoAnterior + período</code>.</li>
+    <li><b>Teto automático</b> — <code>saldoBruto − faltas não justificadas</code>, nunca negativo. É o máximo que o sistema aceita pagar.</li>
+    <li><b>Lê a escolha do usuário</b> — <code>pagarExtras = (pagar_horas == "sim")</code>.</li>
+    <li class="bug"><b>Regra automática que reverte o "Não"</b> — se o usuário marcou Não, <em>mas</em> o período fechou positivo <em>e</em> existe H.E. 100%, o sistema liga o pagamento sozinho, com limite igual ao menor valor entre o período e a H.E. 100%. <span class="badge b-crit">P01</span></li>
+    <li><b>Define o teto a aplicar</b> — se não vai pagar, teto zero. Se vai, usa o menor entre o teto automático e o valor digitado em "Máx. de HE a pagar".</li>
+    <li class="bug"><b>Ajuste do parâmetro de período negativo</b> — com <code>pagarHEExComPerNeg = sim</code> e H.E. 100% existente, o teto é substituído pela H.E. 100% inteira. Se o usuário digitou um valor <em>menor</em> que a H.E. 100%, esse valor vira <strong>desconto adicional</strong> em vez de teto. <span class="badge b-crit">P02</span></li>
+    <li><b>Calcula o pagamento</b> — <code>calcularHorasAPagar()</code>. Período negativo: paga a H.E. 100% se o parâmetro permitir, senão nada. Período positivo: paga a H.E. 100% até o teto, e o que sobrar do teto vira H.E. 50%.</li>
+    <li><b>Total pago</b> — <code>he50APagar + he100APagar</code>.</li>
+    <li class="bug"><b>Período restante</b> — <code>período − total pago</code>. <strong>Se der negativo, vira <code>00:00</code>.</strong> Como a condição é só "houve pagamento", isso também apaga um período que já era negativo antes. <span class="badge b-crit">P03</span></li>
+    <li><b>Saldo final</b> — <code>saldoAnterior + períodoRestante</code>.</li>
+    <li><b>Desconto embutido</b> — subtrai o valor que o passo 8 transformou em desconto.</li>
+    <li><b>Desconto manual</b> — se "Descontar atrasos" é sim, subtrai "Horas a descontar". O sinal digitado é ignorado: sempre subtrai.</li>
+    <li><b>Zerar saldo negativo</b> — se marcado e o saldo final ficou negativo, vira <code>00:00</code>. Não entra como desconto e não deixa registro de quanto foi perdoado.</li>
+    <li class="bug"><b>Grava</b> — e o campo <code>diffSaldo</code> do CSV recebe o <em>período restante</em>, não o período real do funcionário. <span class="badge b-crit">P04</span></li>
+  </ol>
+
+  <div class="box x-crit">
+    <strong>O trecho que reverte a escolha do usuário</strong>
+    <pre><span class="src">armazem_paraiba/cadastro_endosso.php:546-570</span><code>$pagarExtras = (!empty($_POST["pagar_horas"]) && $_POST["pagar_horas"] == "sim");
+
+$periodoPositivo = ($diffSaldo[0] !== "-" && $diffSaldo !== "00:00");
+$temHE100 = ($he100 !== "00:00" && $he100 !== "");
+if(!$pagarExtras && $periodoPositivo && $temHE100){
+    $pagarExtras = true;        // <<<<<< o "Nao" do usuario morre aqui
+    ...
+}</code></pre>
+    <p>Não há flag, parâmetro ou permissão que desligue este <code>if</code>. Ele é
+    incondicional, e não aparece em lugar nenhum da interface.</p>
+  </div>
+
+  <h3 id="cen-endosso">4.2 · Cenários do endosso — executados</h3>
+  <p>
+    Executado contra o núcleo de verdade: <code>endossoOrdemPagamento()</code>, em
+    <code>contex20/calculo_endosso.php</code>, na regra <code>2026-12-03.1</code>. São os mesmos
+    números que o sistema grava hoje, não uma descrição deles.
+  </p>
+  <p>
+    A matriz varre as dimensões que a regra realmente usa: saldo anterior, saldo do período
+    (negativo, zerado, insuficiente e suficiente), <b>regime de banco de horas</b>, o parâmetro
+    de período negativo e a presença de valor digitado em "Máx. de H.E. a pagar". H.E. 100%
+    fixa em 10:00 e H.E. 50% em 04:00, os valores dos exemplos da especificação.
+  </p>
+  <p>
+    O <b>regime de banco de horas</b> é coluna nova: ele não existia na matriz anterior porque
+    o parâmetro <code>para_tx_banco</code> não era lido por nenhum cálculo. É a dimensão que
+    decide se a H.E. 50% é paga e se o saldo atravessa o fechamento, então metade das linhas
+    desta tabela descreve um comportamento que, até 03/12/2026, o sistema não tinha.
+  </p>
+  <p>
+    A coluna <b>Diagnóstico</b> também mudou de sentido: antes nomeava o defeito que a linha
+    revelava, agora nomeia o <b>ramo da regra</b> que valeu para ela. Os cenários nomeados logo
+    acima são os cinco exemplos numéricos da especificação mais o caso real de produção:
+    conferem um a um, com a única exceção do 2º cenário "com banco", cuja aritmética não fecha
+    no próprio documento de origem (ver seção 0).
+  </p>
+
+  <div class="filters">
+    <label>Período
+      <select id="f-periodo"><option value="">todos</option></select></label>
+    <label>Banco de horas
+      <select id="f-banco"><option value="">todos</option><option>sim</option><option>nao</option></select></label>
+    <label>Pagar H.E.
+      <select id="f-pagar"><option value="">todos</option><option>sim</option><option>nao</option></select></label>
+    <label>Parâmetro período neg.
+      <select id="f-perneg"><option value="">todos</option><option>sim</option><option>nao</option></select></label>
+    <label>Diagnóstico
+      <select id="f-tag"><option value="">todos</option></select></label>
+    <button id="f-reset">limpar</button>
+    <span class="count" id="f-count"></span>
+  </div>
+
+  <div class="scroll"><table id="t-endosso"><thead><tr>
+    <th>Anterior</th><th>Período</th><th>H.E. 50%</th><th>H.E. 100%</th>
+    <th>Banco horas</th><th>Pagar H.E.</th><th>Par. per. neg.</th>
+    <th>Pago 50%</th><th>Pago 100%</th>
+    <th>Período gravado</th><th>Saldo final</th><th>Diagnóstico</th>
+  </tr></thead><tbody></tbody></table></div>
+
+  <h4>Cenários nomeados</h4>
+  <div class="scroll" style="max-height:none"><table id="t-rot"><thead><tr>
+    <th>Cenário</th><th>Anterior</th><th>Período</th><th>H.E. 100%</th>
+    <th>Banco</th><th>Pagar</th><th>Par.</th><th>Teto digitado</th>
+    <th>Pago 50%</th><th>Pago 100%</th><th>Período gravado</th>
+    <th>Desconto</th><th>Saldo final</th><th>Diagnóstico</th>
+  </tr></thead><tbody></tbody></table></div>
+
+  <div class="box x-crit">
+    <strong>Leitura das duas linhas mais graves</strong>
+    <p><b>Francisco Flor.</b> Período real de 17:58, "Pagar Horas Extras" marcado como
+    <em>Não</em>, parâmetro de período negativo também em <em>Não</em>. O sistema pagou
+    17:03 em dinheiro. O funcionário tinha 382 horas de débito e fez 17:58 positivas que
+    deveriam abater esse débito para −364:07. Em vez disso, o saldo fechou em −381:10:
+    a empresa pagou 17 horas e quase não reduziu o banco.</p>
+    <p><b>Teto manual menor que a H.E. 100%.</b> Saldo anterior zero, período de 10:00,
+    H.E. 100% de 08:00, usuário pediu para pagar <strong>no máximo 03:00</strong>. O
+    sistema pagou <strong>08:00</strong> e ainda lançou 03:00 de desconto manual,
+    fechando em <strong>−01:00</strong>. Quem tinha banco zerado e trabalhou 10 horas a
+    mais terminou devendo uma hora.</p>
+  </div>
+</section>
+<section id="problemas">
+  <h2><span class="num">5</span> Problemas catalogados</h2>
+  <p class="lead">Dezessete itens. Os quatro primeiros produzem número errado em dinheiro
+  ou em banco de horas e estão reproduzidos na tabela 4.2. Clique para abrir cada um.</p>
+
+  <div class="box x-crit">
+    <strong>Resumo por severidade</strong>
+    <table>
+      <tr><th>Severidade</th><th>Qtd.</th><th>Itens</th></tr>
+      <tr><td><span class="badge b-crit">CRÍTICO</span></td><td class="n">4</td><td>P01 · P02 · P03 · P08</td></tr>
+      <tr><td><span class="badge b-warn">PROBLEMA</span></td><td class="n">7</td><td>P04 · P05 · P06 · P07 · P09 · P10 · P14</td></tr>
+      <tr><td><span class="badge b-info">ARMADILHA</span></td><td class="n">3</td><td>P11 · P12 · P13</td></tr>
+      <tr><td><span class="badge b-info">ESTRUTURAL</span></td><td class="n">3</td><td>P15 · P16 · P17</td></tr>
+    </table>
+  </div>
+
+  <details class="prob" open>
+    <summary><span class="pid">P01</span><span class="badge b-crit">CRÍTICO</span>
+      "Pagar Horas Extras = Não" é revertido automaticamente</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:552-570</code></p>
+      <p><b>O que acontece:</b> com período positivo e H.E. 100% existente, o sistema liga
+      o pagamento sozinho, ignorando o Não escolhido na tela.</p>
+      <p><b>Efeito:</b> paga hora extra em dinheiro sem autorização, e retira essa hora do
+      banco. Em funcionário com banco negativo, a hora positiva do período deixa de abater
+      a dívida.</p>
+      <p><b>Reproduzido em:</b> 10 das 60 linhas da matriz, marcadas <code>AUTO</code>, e no
+      cenário "Francisco Flor".</p>
+      <p><b>Decisão necessária antes de corrigir:</b> a regra automática deve existir? Removê-la
+      muda o resultado de todo endosso com período positivo e H.E. 100%, inclusive os que
+      hoje saem certos por acaso.</p>
+    </div>
+  </details>
+
+  <details class="prob" open>
+    <summary><span class="pid">P02</span><span class="badge b-crit">CRÍTICO</span>
+      "Máx. de HE a pagar" vira desconto extra em vez de teto</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:604-621</code></p>
+      <pre><code>if(operarHorarios([$limitToApply, $he100], "-")[0] == "-"){
+    $limitParaCalculo = $he100;               // paga a HE100 INTEIRA
+    $extraManualDiscount = $limitToApply;     // e ainda desconta o que foi digitado
+}</code></pre>
+      <p><b>O que acontece:</b> com <code>pagarHEExComPerNeg = sim</code>, digitar no campo
+      "Máx. de HE a pagar" um valor menor que a H.E. 100% não limita o pagamento. O sistema
+      paga a H.E. 100% inteira <em>e</em> lança o valor digitado como desconto.</p>
+      <p><b>Efeito medido:</b> banco zerado, período +10:00, H.E. 100% de 08:00, usuário pede
+      teto de 03:00 → pagou 08:00, descontou 03:00, saldo final <b>−01:00</b>. O campo faz o
+      oposto do que o nome promete, e o resultado é pior do que não preencher nada.</p>
+      <p><b>Reproduzido em:</b> cenário nomeado "Teto manual menor que HE100".</p>
+    </div>
+  </details>
+
+  <details class="prob" open>
+    <summary><span class="pid">P03</span><span class="badge b-crit">CRÍTICO</span>
+      Período negativo é apagado quando há qualquer pagamento</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:634-637</code></p>
+      <pre><code>if($totalPago !== "00:00"){
+    $periodoRestante = operarHorarios([$diffSaldo, $totalPago], "-");
+    if($periodoRestante[0] === "-"){ $periodoRestante = "00:00"; }
+}</code></pre>
+      <p><b>O que acontece:</b> o clamp foi escrito para o caso de um período positivo pago
+      integralmente. Ele também dispara quando o período <em>já era negativo antes</em>,
+      zerando a dívida.</p>
+      <p><b>Efeito:</b> perda dupla. Período −20:00 com 05:00 de H.E. 100% e o parâmetro de
+      período negativo ligado: a empresa paga as 5 horas <em>e</em> perdoa as 20.</p>
+      <p><b>Reproduzido em:</b> 8 linhas da matriz, marcadas <code>DIVIDA_ZERADA</code>.</p>
+      <p><b>Decisão necessária antes de corrigir:</b> o certo é −25:00 (as horas pagas saem do
+      banco) ou −20:00 (o pagamento não mexe na dívida)? São 5 horas de diferença por
+      funcionário e a resposta é de RH, não de código.</p>
+    </div>
+  </details>
+
+  <details class="prob" open>
+    <summary><span class="pid">P08</span><span class="badge b-crit">CRÍTICO</span>
+      "Ignorar campos" anula o ADI 5322 na jornada efetiva</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>funcoes_ponto.php:1266-1278</code></p>
+      <p><b>O que acontece:</b> a regra "espera conta como jornada" só existe no ramo
+      <code>else</code>. Qualquer valor em "Ignorar campos" — inclusive só <code>mdc</code>,
+      que é uma configuração de alerta — desvia para o outro ramo e a espera volta a ser
+      descontada.</p>
+      <p><b>Efeito:</b> desligar um alerta muda o cálculo de horas de todo o parâmetro, sem
+      aviso. Em motorista com muita espera a diferença é de horas por dia.</p>
+      <p><b>Detalhe:</b> este é o único crítico que está no espelho, não no endosso. Ele
+      corrompe o número <em>antes</em> de o endosso existir.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P04</span><span class="badge b-warn">PROBLEMA</span>
+      O campo "saldo do período" gravado não é o saldo do período</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:667</code> — <code>$totalResumo["diffSaldo"] = $periodoRestante;</code></p>
+      <p><b>O que acontece:</b> o CSV grava o período <em>depois</em> do pagamento no campo
+      que todo mundo lê como "saldo do período".</p>
+      <p><b>Efeito:</b> foi isto que escondeu o caso do Francisco por completo. A tela mostra
+      00:55 e o período real foi 17:58. Qualquer conferência futura, auditoria ou relatório
+      que use esse campo parte de um número que não existiu.</p>
+      <p><b>Reproduzido em:</b> 20 linhas da matriz, marcadas <code>PERIODO_REESCRITO</code>.</p>
+      <p><b>Agravante:</b> não existe campo com o período real nem com o valor perdoado, então
+      o número original é irrecuperável depois de gravado.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P05</span><span class="badge b-warn">PROBLEMA</span>
+      A prévia mostra um número e a gravação faz outro</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:351</code></p>
+      <pre><code>calcularHorasAPagar($diffSaldo, $saldoBrutoParam, $he50, $he100, "999:59", ...)</code></pre>
+      <p><b>O que acontece:</b> a tela anterior à gravação calcula com limite
+      <code>999:59</code> — ou seja, sem limite — e sem consultar a flag "Pagar Horas Extras".</p>
+      <p><b>Efeito:</b> o valor conferido antes de clicar em Cadastrar não é o valor gravado.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P06</span><span class="badge b-warn">PROBLEMA</span>
+      A consulta recalcula em vez de ler o que foi gravado</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>endosso.php:513-521</code></p>
+      <p><b>O que acontece:</b> a tabela SALDOS da tela de consulta roda
+      <code>calcularHorasAPagar()</code> de novo, com o parâmetro atual do funcionário.</p>
+      <p><b>Efeito:</b> trocar o parâmetro depois do endosso muda retroativamente o que a
+      consulta mostra, sem que o CSV tenha mudado. Somando com P05, o mesmo endosso pode
+      exibir três valores diferentes: na prévia, na consulta e na impressão.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P07</span><span class="badge b-warn">PROBLEMA</span>
+      O CSV do espelho rotula horas trabalhadas como "a pagar"</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>csv_relatorio_espelho.php:65</code> e <code>:68</code></p>
+      <pre><code>["Horas Extras (50%) - a pagar:", "$totalResumo[he50]",  ...]
+["Horas Extras (100%) - a pagar:","$totalResumo[he100]", ...]</code></pre>
+      <p><b>O que acontece:</b> o HTML usa <code>HESemanalAPagar</code> e <code>HEExAPagar</code>
+      — o que foi pago. O CSV usa <code>he50</code> e <code>he100</code> — o que foi trabalhado
+      nas faixas. Mesmo rótulo, números diferentes.</p>
+      <p><b>Efeito:</b> dois documentos do mesmo endosso que não batem. Independe das demais
+      correções: já é assim hoje.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P09</span><span class="badge b-warn">PROBLEMA</span>
+      "Zerar saldo negativo" não deixa rastro</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:659-662</code></p>
+      <p><b>O que acontece:</b> o saldo negativo vira <code>00:00</code> sem ser lançado como
+      desconto e sem que o valor perdoado seja gravado. A própria escolha
+      (<code>zerarSaldoNegativo</code>) também não é salva no endosso.</p>
+      <p><b>Efeito:</b> não há como saber depois quanto a empresa absorveu, nem se alguém marcou
+      a opção. Com P04 em cima, nem a reconstrução por diferença funciona.</p>
+      <p><b>Agrava:</b> a opção volta para "Não" a cada vez que a tela abre e vale para todos os
+      funcionários daquela gravação de uma vez.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P10</span><span class="badge b-warn">PROBLEMA</span>
+      Marcar "Sim" na tela ignora o parâmetro de período negativo</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>cadastro_endosso.php:624</code></p>
+      <pre><code>calcularHorasAPagar(..., ($pagarExtras ? "sim" : ($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao")))</code></pre>
+      <p><b>O que acontece:</b> quando o usuário marca Sim, o código manda <code>"sim"</code>
+      para a função e o parâmetro do cadastro nem é consultado.</p>
+      <p><b>Efeito:</b> a proteção configurada no parâmetro não é a que está segurando o
+      pagamento — quem segura é o teto, por outro caminho. A configuração dá uma falsa
+      sensação de controle.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P11</span><span class="badge b-info">ARMADILHA</span>
+      Limite diário <code>00:00</code> é tratado como "sem limite"</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>funcoes_ponto.php:1512</code></p>
+      <p>A condição exige <code>!= "00:00"</code>. Zerar o campo manda tudo para a faixa de 50%,
+      que é o oposto da leitura natural. Linhas "Sem limite diário configurado" e
+      "Limite diário 00:00" da tabela 2.8 dão resultado idêntico.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P12</span><span class="badge b-info">ARMADILHA</span>
+      A jornada prevista de domingo aparece diferente conforme a pessoa bateu ponto</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>funcoes_ponto.php:1090</code> e <code>:1110</code></p>
+      <p>Em dia facultativo sem nenhuma batida, a coluna mostra <code>00:00</code>. Com batidas,
+      mostra o valor da jornada facultativa. Mesmo dia, mesma configuração, coluna diferente.</p>
+      <p>No modo "horas por dia", domingo é <code>00:00</code> fixo e o trecho que usaria a
+      jornada facultativa está comentado desde alguma alteração anterior
+      (<code>funcoes_ponto.php:1005-1011</code>) — é código morto, porque o mesmo efeito é
+      obtido depois por outro caminho.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P13</span><span class="badge b-info">ARMADILHA</span>
+      Horas comparadas como texto</summary>
+    <div class="body">
+      <p><b>Onde:</b> <code>funcoes_ponto.php:1512</code> (<code>$diffSaldo >= $maxHESemanalDiario</code>)
+      e <code>funcoes_ponto.php:1413</code> (<code>$intervaloEsp > substr($diffSaldo, 1)</code>)</p>
+      <p>São comparações de string <code>"HH:MM"</code>, não de tempo. Funcionam enquanto os dois
+      lados tiverem duas casas de hora com zero à esquerda, que é o caso hoje em valores diários.
+      Deixa de funcionar no primeiro valor com três casas ou sem padding.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P14</span><span class="badge b-warn">PROBLEMA</span>
+      Quatro campos de parâmetro gravados e nunca lidos</summary>
+    <div class="body">
+      <p><code>diariasCafe</code>, <code>diariasAlmoco</code>, <code>diariasJanta</code> e
+      <code>horasLimite</code>. Detalhes na seção 3. O <code>horasLimite</code> ainda é
+      obrigatório na validação (<code>cadastro_parametro.php:696</code>), então todo mundo
+      preenche um campo que não faz nada.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P15</span><span class="badge b-info">ESTRUTURAL</span>
+      O mesmo código em dois clientes</summary>
+    <div class="body">
+      <p><code>armazem_paraiba/</code> e <code>helena_transportes_ltda/</code> são cópias quase
+      literais. No <code>cadastro_endosso.php</code> a diferença é de 77 linhas, e quase todas
+      são um bloco de legenda adicionado recentemente só em um dos dois.</p>
+      <p>Toda correção precisa ser aplicada nos dois, ou os clientes passam a calcular folha de
+      forma diferente.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P16</span><span class="badge b-info">ESTRUTURAL</span>
+      Cache em disco dos painéis não é invalidado</summary>
+    <div class="body">
+      <p>Os painéis gravam JSON por matrícula e por empresa — 12 pontos de
+      <code>file_put_contents</code> em <code>funcoes_ponto.php</code> e
+      <code>paineis/funcoes_paineis.php</code>.</p>
+      <p>Corrigir um cálculo e não limpar esses arquivos faz o painel continuar mostrando o
+      número velho por tempo indeterminado, com a aparência de que a correção não funcionou.</p>
+    </div>
+  </details>
+
+  <details class="prob">
+    <summary><span class="pid">P17</span><span class="badge b-info">ESTRUTURAL</span>
+      Nenhum teste cobre o caminho de gravação</summary>
+    <div class="body">
+      <p>Detalhamento na seção 7. Dos 69 casos da suíte, zero exercitam a regra automática ou o
+      bloco de gravação do <code>cadastro_endosso.php</code>. E a matriz de pagamento, que é o
+      teste mais próximo, está falhando hoje.</p>
+    </div>
+  </details>
+</section>
+
+<section id="alcance">
+  <h2><span class="num">6</span> Onde o número vai parar</h2>
+  <p class="lead">Mudar qualquer regra de cálculo não derruba o sistema — derrubar seria o
+  cenário bom, porque apareceria na hora. O que acontece é o número mudar em silêncio em
+  muitos lugares ao mesmo tempo.</p>
+
+  <h3>O que a gravação escreve</h3>
+  <table>
+    <tr><th>Campo no CSV</th><th>Muda com o pagamento?</th><th>Observação</th></tr>
+    <tr><td><code>he50APagar</code> / <code>he100APagar</code></td><td>Sim</td><td>Direto</td></tr>
+    <tr><td><code>HESemanalAPagar</code> / <code>HEExAPagar</code></td><td>Sim</td><td>Cópia dos anteriores; é o que a impressão lê</td></tr>
+    <tr><td><code>diffSaldo</code></td><td>Sim</td><td><span class="badge b-crit">P04</span> grava o período depois do pagamento</td></tr>
+    <tr><td><code>saldoBruto</code></td><td>Sim</td><td>Derivado do <code>diffSaldo</code> já reescrito</td></tr>
+    <tr><td><code>saldoFinal</code></td><td>Sim</td><td>Vira o saldo anterior do próximo endosso</td></tr>
+    <tr><td><code>endo_tx_max50APagar</code></td><td>Sim</td><td>Reusado pela consulta ao recalcular</td></tr>
+    <tr><td><code>desconto_manual</code></td><td>Sim</td><td>Recebe o desconto embutido do P02</td></tr>
+  </table>
+
+  <h3>Quem lê esses campos</h3>
+  <p><strong>29 arquivos PHP</strong> citam <code>saldoFinal</code>, <code>he50APagar</code> ou
+  <code>he100APagar</code>. Separados por risco:</p>
+  <table>
+    <tr><th>Camada</th><th>Comportamento</th><th>Arquivos</th></tr>
+    <tr>
+      <td><span class="badge b-crit">A</span> Recalculam</td>
+      <td>O resultado muda sem nada ser regravado</td>
+      <td><code>endosso.php:519</code> · <code>cadastro_endosso.php:351</code> ·
+          <code>funcoes_ponto.php:397</code> · <code>contex20/funcoes.php:169</code></td>
+    </tr>
+    <tr>
+      <td><span class="badge b-ok">B</span> Só exibem</td>
+      <td>Mostram o que está gravado</td>
+      <td><code>relatorio_espelho.php</code> · <code>csv_relatorio_espelho.php</code> ·
+          <code>espelho_ponto.php</code> · <code>gerar_espelho_assinatura.php</code> ·
+          <code>endosso.php:158-162</code></td>
+    </tr>
+    <tr>
+      <td><span class="badge b-warn">C</span> Agregam</td>
+      <td>O erro de um funcionário some dentro de um total</td>
+      <td><code>funcoes_ponto.php</code> · <code>paineis/endosso.php</code> ·
+          <code>paineis/saldo.php</code> · <code>paineis/export_paineis.php</code> ·
+          <code>paineis/funcoes_paineis.php</code> · <code>paineis/ajustes.php</code> ·
+          <code>torre_comando.php</code></td>
+    </tr>
+    <tr>
+      <td><span class="badge b-warn">D</span> Agem sozinhos</td>
+      <td>Disparam notificação a partir do número</td>
+      <td><code>notificacoes.php:253</code> — alerta de saldo negativo</td>
+    </tr>
+  </table>
+
+  <h3>Cinco formatos históricos no mesmo banco</h3>
+  <p><code>contex20/funcoes.php:153-157</code> reconhece cinco esquemas do
+  <code>totalResumo</code>. Endossos nos dois formatos mais antigos são
+  <strong>recalculados na leitura</strong>. Isso define o escopo seguro de qualquer correção:</p>
+  <div class="box x-ok">
+    <strong>Mexer só no <code>if</code> do <code>cadastro_endosso.php</code></strong>
+    <p>Afeta apenas endossos <em>novos</em>. Os já gravados no formato atual são lidos como
+    estão, intactos.</p>
+  </div>
+  <div class="box x-crit">
+    <strong>Mexer em <code>calcularHorasAPagar()</code></strong>
+    <p>Muda <em>retroativamente</em> o que endossos antigos exibem, porque eles passam pela
+    função a cada leitura. São duas correções de risco completamente diferente.</p>
+  </div>
+</section>
+
+<section id="testes">
+  <h2><span class="num">7</span> Cobertura de testes</h2>
+  <p class="lead">A suíte é <code>armazem_paraiba/testes_regressao/run.php</code>, com 69 casos.
+  Boa parte deles cobre escala, selo de assinatura, placa e link de consulta. O cálculo de
+  endosso é a área menos coberta.</p>
+  <table>
+    <tr><th>O que é testado</th><th>Casos</th><th>Situação</th></tr>
+    <tr><td><code>calcularHorasAPagar()</code> isolada</td><td class="n">3</td><td><span class="badge b-ok">passa</span></td></tr>
+    <tr><td>Matriz de pagamento por saldo e prioridade (4 cenários)</td><td class="n">1</td><td><span class="badge b-crit">falhando hoje</span></td></tr>
+    <tr><td>Helpers de endosso (datas, SQL, ids)</td><td class="n">3</td><td><span class="badge b-ok">passa</span></td></tr>
+    <tr><td><code>montarEndossoMes()</code> não estourar</td><td class="n">1</td><td><span class="badge b-ok">passa</span></td></tr>
+    <tr><td>A regra automática do <code>pagarExtras</code></td><td class="n">0</td><td><span class="badge b-crit">descoberto</span></td></tr>
+    <tr><td>O bloco de gravação do <code>cadastro_endosso.php</code></td><td class="n">0</td><td><span class="badge b-crit">descoberto</span></td></tr>
+    <tr><td>O cálculo diário do espelho ponta a ponta</td><td class="n">0</td><td><span class="badge b-crit">descoberto</span></td></tr>
+  </table>
+  <div class="box x-warn">
+    <strong>O que isso significa na prática</strong>
+    <p>Hoje nenhum teste pegaria uma mudança nas regras das seções 2 e 4. O erro só apareceria
+    no fechamento seguinte, pela reclamação de alguém — foi exatamente assim que o caso do
+    Francisco chegou aqui.</p>
+    <p>As tabelas 2.8 e 4.2 deste documento foram geradas executando o código real. Elas são,
+    hoje, a coisa mais próxima de um teste que existe para esses caminhos — e podem virar um,
+    porque as entradas e saídas já estão fixadas.</p>
+  </div>
+</section>
+
+<footer>
+  Documento gerado a partir da leitura de <code>armazem_paraiba/</code> no commit
+  <code>b57ad75</code>. As tabelas de cenários foram produzidas executando blocos extraídos
+  de <code>funcoes_ponto.php</code>, <code>funcoes_dia_semana.php</code> e
+  <code>cadastro_endosso.php</code>.
+</footer>
+</main>
+</div>
+<script id="dados" type="application/json">{"matriz":[{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"-30:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo negativo, parametro paga HE 100%","tags":["NEG_PAGA_HE100","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"-20:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"-20:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo negativo","tags":["NEG_SEM_PAGAR","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"-20:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo negativo, parametro paga HE 100%","tags":["NEG_PAGA_HE100","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo negativo","tags":["NEG_SEM_PAGAR","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-20:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"00:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"-08:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"periodo positivo","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"06:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"13:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"06:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"13:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"04:00","pago100":"10:00","totalPago":"14:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"04:00","pago100":"10:00","totalPago":"14:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"00:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"16:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"-28:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo negativo, parametro paga HE 100%","tags":["NEG_PAGA_HE100","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"-18:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"-18:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo negativo","tags":["NEG_SEM_PAGAR","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"-18:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo negativo, parametro paga HE 100%","tags":["NEG_PAGA_HE100","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo negativo","tags":["NEG_SEM_PAGAR","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"-20:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"-20:00","saldoBrutoGravado":"-18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"02:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"02:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"00:00","totalPago":"00:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"00:00","origemTeto":"periodo zerado","tags":["PER_ZERO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"00:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"00:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"-06:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","HE50_AO_BANCO","FECHA_NEGATIVO"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"01:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"02:00","descontoManual":"00:00","limite":"02:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"01:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"periodo positivo","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"02:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"08:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"15:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"08:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"15:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"04:00","pago100":"10:00","totalPago":"14:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","pago50":"04:00","pago100":"10:00","totalPago":"14:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo","tags":["PER_POS","SEM_BANCO_ZERA"]},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"nao","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","SEM_BANCO_ZERA"]}],"rotulados":[{"anterior":"00:00","periodo":"02:00","he50":"01:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","limiteBanco":"","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"10:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","SEM_BANCO_ZERA"],"rotulo":"Especificacao, sem banco 1"},{"anterior":"00:00","periodo":"14:00","he50":"04:00","he100":"10:00","banco":"nao","perNeg":"sim","pagarHoras":"nao","extraPago":"","zerar":"nao","limiteBanco":"","pago50":"04:00","pago100":"10:00","totalPago":"14:00","periodoGravado":"14:00","saldoBrutoGravado":"14:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"14:00","origemTeto":"periodo positivo, parametro paga HE 100% integral","tags":["PER_POS","SEM_BANCO_ZERA"],"rotulo":"Especificacao, sem banco 2"},{"anterior":"00:00","periodo":"02:00","he50":"01:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","limiteBanco":"","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"02:00","saldoFinal":"00:00","descontoManual":"00:00","limite":"02:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"],"rotulo":"Especificacao, com banco 1"},{"anterior":"02:00","periodo":"02:00","he50":"01:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","limiteBanco":"","pago50":"00:00","pago100":"02:00","totalPago":"02:00","periodoGravado":"02:00","saldoBrutoGravado":"04:00","saldoFinal":"02:00","descontoManual":"00:00","limite":"02:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"],"rotulo":"Especificacao, com banco 2"},{"anterior":"02:00","periodo":"16:00","he50":"04:00","he100":"10:00","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","limiteBanco":"","pago50":"00:00","pago100":"10:00","totalPago":"10:00","periodoGravado":"16:00","saldoBrutoGravado":"18:00","saldoFinal":"08:00","descontoManual":"00:00","limite":"16:00","origemTeto":"periodo positivo","tags":["PER_POS","HE50_AO_BANCO"],"rotulo":"Especificacao, com banco 3"},{"anterior":"-382:05","periodo":"17:58","he50":"00:00","he100":"17:03","banco":"sim","perNeg":"nao","pagarHoras":"nao","extraPago":"","zerar":"nao","limiteBanco":"100","pago50":"00:00","pago100":"17:03","totalPago":"17:03","periodoGravado":"17:58","saldoBrutoGravado":"-364:07","saldoFinal":"-381:10","descontoManual":"00:00","limite":"17:58","origemTeto":"periodo positivo","tags":["PER_POS","FECHA_NEGATIVO","TETO_BANCO"],"rotulo":"Caso real de producao"},{"anterior":"00:00","periodo":"10:00","he50":"02:00","he100":"08:00","banco":"sim","perNeg":"sim","pagarHoras":"sim","extraPago":"03:00","zerar":"nao","limiteBanco":"","pago50":"00:00","pago100":"03:00","totalPago":"03:00","periodoGravado":"10:00","saldoBrutoGravado":"10:00","saldoFinal":"07:00","descontoManual":"00:00","limite":"03:00","origemTeto":"pedido na tela","tags":["PEDIDO","HE50_AO_BANCO"],"rotulo":"Pedido menor que a HE 100% (corrige P02)"}],"dia":[{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"08:00","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"00:00","saldo":"00:00","he50":"00:00","he100":"00:00","rotulo":"Dia normal, sem extra"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"09:30","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"01:30","saldo":"01:30","he50":"01:30","he100":"00:00","rotulo":"Extra dentro do limite diario"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"11:30","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"03:30","saldo":"03:30","he50":"02:00","he100":"01:30","rotulo":"Extra estoura o limite diario"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"11:30","facultativo":"nao","tolerancia":"10","maxHE":"","jornadaPrevistaCalc":"08:00","saldoAntesTol":"03:30","saldo":"03:30","he50":"03:30","he100":"00:00","rotulo":"Sem limite diario configurado"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"11:30","facultativo":"nao","tolerancia":"10","maxHE":"00:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"03:30","saldo":"03:30","he50":"03:30","he100":"00:00","rotulo":"Limite diario 00:00"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"07:52","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"-00:08","saldo":"00:00","he50":"00:00","he100":"00:00","rotulo":"Atraso dentro da tolerancia"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"07:40","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"-00:20","saldo":"-00:20","he50":"00:00","he100":"00:00","rotulo":"Atraso fora da tolerancia"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"08:08","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"00:08","saldo":"00:08","he50":"00:08","he100":"00:00","rotulo":"Extra pequeno NAO e aparado"},{"prevista":"08:00","feriado":"sim","abono":"-","efetiva":"06:00","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"00:00","saldoAntesTol":"06:00","saldo":"06:00","he50":"00:00","he100":"06:00","rotulo":"Feriado trabalhado"},{"prevista":"00:00","feriado":"nao","abono":"-","efetiva":"06:00","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"00:00","saldoAntesTol":"06:00","saldo":"06:00","he50":"00:00","he100":"06:00","rotulo":"Folga trabalhada (prevista 00:00)"},{"prevista":"08:00","feriado":"nao","abono":"-","efetiva":"00:00","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"08:00","saldoAntesTol":"-08:00","saldo":"-08:00","he50":"00:00","he100":"00:00","rotulo":"Falta total"},{"prevista":"08:00","feriado":"nao","abono":"04:00","efetiva":"04:00","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"04:00","saldoAntesTol":"00:00","saldo":"00:00","he50":"00:00","he100":"00:00","rotulo":"Abono menor que a jornada"},{"prevista":"08:00","feriado":"nao","abono":"10:00","efetiva":"00:00","facultativo":"nao","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"00:00","saldoAntesTol":"00:00","saldo":"00:00","he50":"00:00","he100":"00:00","rotulo":"Abono maior que a jornada"},{"prevista":"00:00","feriado":"nao","abono":"-","efetiva":"10:00","facultativo":"sim","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"00:00","saldoAntesTol":"10:00","saldo":"02:00","he50":"00:00","he100":"02:00","rotulo":"Domingo facultativo, trabalhou acima"},{"prevista":"00:00","feriado":"nao","abono":"-","efetiva":"06:00","facultativo":"sim","tolerancia":"10","maxHE":"02:00","jornadaPrevistaCalc":"00:00","saldoAntesTol":"06:00","saldo":"00:00","he50":"00:00","he100":"00:00","rotulo":"Domingo facultativo, trabalhou abaixo"}],"regra":"2026-12-03.1"}</script>
+<script>
+(function(){
+  var D = JSON.parse(document.getElementById('dados').textContent);
+  /* O diagnostico deixou de nomear defeito e passou a nomear o RAMO da regra
+     que valeu para aquela linha. Os rotulos antigos (flag ignorada, divida
+     apagada, periodo reescrito) descreviam defeitos que nao existem mais. */
+  var BADGE = {
+    PER_POS:'b-ok', PER_ZERO:'b-ok', NEG_SEM_PAGAR:'b-ok',
+    NEG_PAGA_HE100:'b-info', PEDIDO:'b-info',
+    HE50_AO_BANCO:'b-info', SEM_BANCO_ZERA:'b-info',
+    FECHA_NEGATIVO:'b-warn', TETO_BANCO:'b-crit'
+  };
+  var ROTULO = {
+    PER_POS:'período positivo',
+    PER_ZERO:'período zerado: não paga',
+    NEG_SEM_PAGAR:'período negativo: não paga',
+    NEG_PAGA_HE100:'negativo + parâmetro Sim',
+    PEDIDO:'teto definido na tela',
+    HE50_AO_BANCO:'H.E. 50% foi ao banco',
+    SEM_BANCO_ZERA:'sem banco: fecha 00:00',
+    FECHA_NEGATIVO:'fecha negativo',
+    TETO_BANCO:'passa do teto do banco'
+  };
+  function tags(ts){
+    return ts.map(function(t){
+      return '<span class="badge '+(BADGE[t]||'b-info')+'">'+(ROTULO[t]||t)+'</span>';
+    }).join(' ');
+  }
+  function td(v, num){ return '<td'+(num?' class="n"':'')+'>'+v+'</td>'; }
+
+  // tabela do dia
+  document.querySelector('#t-dia tbody').innerHTML = D.dia.map(function(r){
+    return '<tr>'+td(r.rotulo)+td(r.prevista,1)+td(r.feriado)+td(r.abono,1)+td(r.efetiva,1)
+      +td(r.jornadaPrevistaCalc,1)+td(r.saldoAntesTol,1)+td(r.saldo,1)+td(r.he50,1)+td(r.he100,1)+'</tr>';
+  }).join('');
+
+  // cenarios nomeados
+  document.querySelector('#t-rot tbody').innerHTML = D.rotulados.map(function(r){
+    return '<tr>'+td('<b>'+r.rotulo+'</b>')+td(r.anterior,1)+td(r.periodo,1)+td(r.he100,1)
+      +td(r.banco)+td(r.pagarHoras)+td(r.perNeg)+td(r.extraPago||'—',1)
+      +td(r.pago50,1)+td(r.pago100,1)+td(r.periodoGravado,1)+td(r.descontoManual,1)
+      +td(r.saldoFinal,1)+td(tags(r.tags))+'</tr>';
+  }).join('');
+
+  // matriz com filtros
+  var tb = document.querySelector('#t-endosso tbody');
+  var fPer = document.getElementById('f-periodo'),
+      fBan = document.getElementById('f-banco'),
+      fPag = document.getElementById('f-pagar'),
+      fNeg = document.getElementById('f-perneg'),
+      fTag = document.getElementById('f-tag'),
+      cnt  = document.getElementById('f-count');
+
+  [...new Set(D.matriz.map(function(r){return r.periodo;}))].forEach(function(v){
+    fPer.insertAdjacentHTML('beforeend','<option>'+v+'</option>');
+  });
+  Object.keys(ROTULO).forEach(function(k){
+    fTag.insertAdjacentHTML('beforeend','<option value="'+k+'">'+ROTULO[k]+'</option>');
+  });
+
+  function render(){
+    var rows = D.matriz.filter(function(r){
+      return (!fPer.value || r.periodo === fPer.value)
+          && (!fBan.value || r.banco === fBan.value)
+          && (!fPag.value || r.pagarHoras === fPag.value)
+          && (!fNeg.value || r.perNeg === fNeg.value)
+          && (!fTag.value || r.tags.indexOf(fTag.value) >= 0);
+    });
+    tb.innerHTML = rows.map(function(r){
+      return '<tr>'+td(r.anterior,1)+td(r.periodo,1)+td(r.he50,1)+td(r.he100,1)
+        +td(r.banco)+td(r.pagarHoras)+td(r.perNeg)
+        +td(r.pago50,1)+td(r.pago100,1)+td(r.periodoGravado,1)+td(r.saldoFinal,1)
+        +td(tags(r.tags))+'</tr>';
+    }).join('');
+    cnt.textContent = rows.length + ' de ' + D.matriz.length + ' cenários';
+  }
+  [fPer,fBan,fPag,fNeg,fTag].forEach(function(el){ el.addEventListener('change', render); });
+  document.getElementById('f-reset').addEventListener('click', function(){
+    fPer.value = fBan.value = fPag.value = fNeg.value = fTag.value = ''; render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

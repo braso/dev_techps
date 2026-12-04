@@ -462,7 +462,7 @@ function criar_relatorio_endosso() {
 		$filtroOcupacao = " AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')";
 
 		$motoristas = mysqli_fetch_all(query(
-			"SELECT entidade.*, parametro.para_tx_pagarHEExComPerNeg, parametro.para_tx_inicioAcordo, parametro.para_nb_qDias, parametro.para_nb_qDias,
+			"SELECT entidade.*, parametro.*,
 			operacao.oper_tx_nome, sbgrupos_documentos.sbgr_tx_nome , grupos_documentos.grup_tx_nome FROM entidade"
 				. " LEFT JOIN parametro ON enti_nb_parametro = para_nb_id"
 				. " LEFT JOIN operacao ON oper_nb_id = enti_tx_tipoOperacao"

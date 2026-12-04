@@ -10,6 +10,11 @@
 	   conecta.php, então basta carregar aqui. */
 	include_once __DIR__ . "/formatos_documento.php";
 
+	/* Ordem de pagamento das horas extras no endosso. Fica aqui, e nao na
+	   pasta do cliente, porque a regra tem de ser a mesma para todos: era
+	   a duplicacao do calculo que deixava os clientes divergirem. */
+	require_once __DIR__ . "/calculo_endosso.php";
+
 	if(isset($_GET["acao"])){
 		if(empty($_POST["acao"])){
 			$_POST["acao"] = $_GET["acao"];
@@ -106,6 +111,57 @@ if(function_exists("index")){
 		return true;
 	}
 
+	/**
+	 * O campo esta marcado para ser ignorado no parametro do funcionario?
+	 *
+	 * "Ignorar campos" e uma lista separada por virgula, com os valores
+	 * descanso, espera, repouso, repousoEmbarcado e mdc. A conferencia era
+	 * feita com strpos, que acha pedaco de palavra: com a lista valendo
+	 * "repousoEmbarcado", o strpos de "repouso" tambem achava, e o repouso
+	 * comum era ignorado junto sem ninguem ter pedido - o que muda a jornada
+	 * efetiva e, por consequencia, o saldo que o endosso paga. Aqui a
+	 * comparacao e por item exato da lista.
+	 */
+	/**
+	 * O Acordo Sindical esta vigente no dia informado?
+	 *
+	 * "Fim do Acordo" e campo obrigatorio na tela de parametros e nao era lido
+	 * por nenhum calculo. Com isso, acordo vencido seguia concedendo o limite de
+	 * jornada efetiva de 12:00 em vez de 10:00, para sempre.
+	 *
+	 * So o FIM e conferido. O "Inicio do Acordo" tem segundo uso: ele e a
+	 * ancora do ciclo do endosso (cadastro_endosso.php e endosso.php usam
+	 * para_tx_inicioAcordo como data inicial do ciclo). Conferir o inicio aqui
+	 * misturaria os dois sentidos e poderia tirar o limite de 12:00 de dias que
+	 * o cliente nunca quis excluir. Os dois usos deveriam ser separados em
+	 * campos diferentes; enquanto nao forem, aqui so vale o fim.
+	 *
+	 * Fim em branco significa acordo sem prazo: segue vigente.
+	 */
+	function parametroAcordoVigente(array $motorista, string $data): bool{
+		if(($motorista["para_tx_acordo"] ?? "nao") !== "sim"){
+			return false;
+		}
+		$fim = trim(strval($motorista["para_tx_fimAcordo"] ?? ""));
+		if($fim === "" || $fim === "0000-00-00"){
+			return true;
+		}
+		$tsFim = strtotime($fim);
+		$tsDia = strtotime(substr(trim($data), 0, 10));
+		if($tsFim === false || $tsDia === false){
+			return true;
+		}
+		return $tsDia <= $tsFim;
+	}
+
+	function parametroIgnoraCampo(array $motorista, string $campo): bool{
+		$lista = trim(strval($motorista["para_tx_ignorarCampos"] ?? ""));
+		if($lista === ""){
+			return false;
+		}
+		return in_array($campo, array_map("trim", explode(",", $lista)), true);
+	}
+
 	function formatToTime(int $hours, int $minutes, int $seconds = 0): string{
 		if($seconds > 59){
 			$qtdMinutes = intval($seconds/60);
@@ -149,39 +205,63 @@ if(function_exists("index")){
 		$endosso["endo_tx_pontos"] = (array)json_decode($endosso["endo_tx_pontos"]);
 		$endosso["totalResumo"] = (array)json_decode($endosso["totalResumo"]);
 
-		//Referente a $endosso["totalResumo"]
-		$versoesEndosso = [
-			["diffRefeicao", "diffEspera", "diffDescanso", "diffRepouso", "diffJornada", "jornadaPrevista", "diffJornadaEfetiva", "maximoDirecaoContinua", "intersticio", "he50", "he100", "adicionalNoturno", "esperaIndenizada", "diffSaldo", "saldoAnterior", "saldoAtual"],
-			["diffRefeicao", "diffEspera", "diffDescanso", "diffRepouso", "diffJornada", "jornadaPrevista", "diffJornadaEfetiva", "maximoDirecaoContinua", "intersticio", "he50", "he100", "adicionalNoturno", "esperaIndenizada", "diffSaldo", "saldoAnterior", "saldoAtual", "he50APagar", "he100APagar"],
-			["diffRefeicao", "diffEspera", "diffDescanso", "diffRepouso", "diffJornada", "jornadaPrevista", "diffJornadaEfetiva", "maximoDirecaoContinua", "intersticio", "he50", "he100", "adicionalNoturno", "esperaIndenizada", "diffSaldo", "saldoAnterior", "saldoBruto", "he50APagar", "he100APagar"],
-			["diffRefeicao", "diffEspera", "diffDescanso", "diffRepouso", "diffJornada", "jornadaPrevista", "diffJornadaEfetiva", "maximoDirecaoContinua", "intersticio", "he50", "he100", "adicionalNoturno", "esperaIndenizada", "diffSaldo", "saldoAnterior", "saldoBruto", "saldoFinal", "he50APagar", "he100APagar"],
-			["diffRefeicao", "diffEspera", "diffDescanso", "diffRepouso", "diffJornada", "jornadaPrevista", "diffJornadaEfetiva", "maximoDirecaoContinua", "intersticio", "he50", "he100", "adicionalNoturno", "esperaIndenizada", "diffSaldo", "desconto_manual", "desconto_faltas_nao_justificadas", "saldoAnterior", "saldoBruto", "saldoFinal", "he50APagar", "he100APagar"],
-		];
+		/* ── Formatos antigos de endosso ───────────────────────────────────
+		   Isto era um switch sobre a lista EXATA de chaves de totalResumo, com
+		   um "case" por versao do arquivo. Qualquer campo novo no endosso fazia
+		   todo endosso novo deixar de casar e cair no default - e, como o case
+		   da versao atual estava vazio, o erro ficava invisivel ate alguem
+		   precisar de um preenchimento ali.
 
-		switch(array_keys($endosso["totalResumo"])){
-			case $versoesEndosso[0]:
-			case $versoesEndosso[1]:
-				$endosso["totalResumo"]["desconto_manual"] = "00:00";
-				$endosso["totalResumo"]["desconto_faltas_nao_justificadas"] = "00:00";
+		   Agora a conferencia e por campo que falta, nao por versao. Endosso
+		   novo nao quebra a leitura do antigo, e campo novo nao quebra nada. */
+		$resumo = &$endosso["totalResumo"];
 
-				$endosso["totalResumo"]["saldoBruto"] = $endosso["totalResumo"]["saldoAtual"];
-				unset($endosso["totalResumo"]["saldoAtual"]);
-				[$endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]] = calcularHorasAPagar(strip_tags($endosso["totalResumo"]["diffSaldo"]), $endosso["totalResumo"]["saldoBruto"], $endosso["totalResumo"]["he50"], $endosso["totalResumo"]["he100"], (!empty($endosso["endo_tx_max50APagar"])? $endosso["endo_tx_max50APagar"]: "00:00"), ($endosso["totalResumo"]["para_tx_pagarHEExComPerNeg"]?? "nao"));
-				$endosso["totalResumo"]["saldoFinal"] = operarHorarios([$endosso["totalResumo"]["saldoBruto"], $endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]], "-");
-			break;
-			case $versoesEndosso[2]:
-				$endosso["totalResumo"]["saldoFinal"] = operarHorarios([$endosso["totalResumo"]["saldoBruto"], $endosso["totalResumo"]["he50APagar"], $endosso["totalResumo"]["he100APagar"]], "-");
-			case $versoesEndosso[3]:
-				$endosso["totalResumo"]["desconto_manual"] = "00:00";
-				$endosso["totalResumo"]["desconto_faltas_nao_justificadas"] = "00:00";
-			break;
-			case $versoesEndosso[4]:
-					//Versão atual
-			break;
-			default:
-				// echo implode(", ", array_keys($endosso["totalResumo"]));
-			break;
+		// "saldoAtual" foi renomeado para "saldoBruto".
+		if(!isset($resumo["saldoBruto"]) && isset($resumo["saldoAtual"])){
+			$resumo["saldoBruto"] = $resumo["saldoAtual"];
+			unset($resumo["saldoAtual"]);
 		}
+
+		// Campos que passaram a existir depois; ausente significa 00:00.
+		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado", "limite_banco"] as $campo){
+			if(!isset($resumo[$campo]) || $resumo[$campo] === ""){
+				$resumo[$campo] = "00:00";
+			}
+		}
+		if(!isset($resumo["regra_pagamento"])){
+			$resumo["regra_pagamento"] = "";
+		}
+		if(!isset($resumo["excedeu_limite_banco"])){
+			$resumo["excedeu_limite_banco"] = "nao";
+		}
+
+		/* Formatos antigos nao gravaram o que foi pago. Nao havendo valor a
+		   respeitar, reconstruir e inevitavel - e e feito pelo mesmo nucleo do
+		   fechamento, para a regra nao divergir por idade do registro. */
+		if(!isset($resumo["he50APagar"]) || !isset($resumo["he100APagar"])){
+			$reconstruido = endossoOrdemPagamento([
+				"saldoAnterior"             => $resumo["saldoAnterior"] ?? "00:00",
+				"saldoPeriodo"              => $resumo["diffSaldo"] ?? "00:00",
+				"he50"                      => $resumo["he50"] ?? "00:00",
+				"he100"                     => $resumo["he100"] ?? "00:00",
+				"regimeBancoHoras"          => true,
+				"pagarHEComPeriodoNegativo" => (($resumo["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
+				"pagamentoSolicitado"       => $endosso["endo_tx_max50APagar"] ?? "",
+			]);
+			$resumo["he50APagar"]  = $reconstruido["pago50"];
+			$resumo["he100APagar"] = $reconstruido["pago100"];
+			$resumo["saldoFinal"]  = $reconstruido["saldoFinal"];
+		}
+
+		// Formato que gravou o pago mas nao o saldo final.
+		if(!isset($resumo["saldoFinal"]) || $resumo["saldoFinal"] === ""){
+			$resumo["saldoFinal"] = operarHorarios(
+				[$resumo["saldoBruto"] ?? "00:00", $resumo["he50APagar"], $resumo["he100APagar"]],
+				"-"
+			);
+		}
+		unset($resumo);
+
 
 		if(is_array($endosso["endo_tx_pontos"][0])){
 			$keys = array_merge([

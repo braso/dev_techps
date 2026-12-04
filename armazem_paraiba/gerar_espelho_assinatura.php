@@ -4,7 +4,7 @@ ini_set("display_errors", 1);
 error_reporting(E_ALL);
 
 include "conecta.php";
-include "funcoes_ponto.php";
+require_once __DIR__."/funcoes_ponto.php";
 
 if (empty($_GET["id_motorista"])) {
     die("ID do funcionário não fornecido.");
@@ -14,7 +14,7 @@ $id_motorista = (int)$_GET["id_motorista"];
 $data = !empty($_GET["data"]) ? $_GET["data"] : date("Y-m");
 
 // Fetch Employee
-$sql = "SELECT entidade.*, parametro.para_tx_pagarHEExComPerNeg, parametro.para_tx_tolerancia 
+$sql = "SELECT entidade.*, parametro.*
         FROM entidade 
         LEFT JOIN parametro ON enti_nb_parametro = para_nb_id
         WHERE enti_nb_id = $id_motorista";

@@ -241,7 +241,7 @@ function runnerSourceContracts(): void
             '/ajuste_pontofuncionario.php',
         ],
         'espelho_ponto.php' => [
-            'include "funcoes_ponto.php"',
+            'require_once __DIR__."/funcoes_ponto.php"',
             'verificaPermissao(\'/espelho_ponto.php\')',
             'buscarEspelho()',
             'ajuste_ponto.php',
@@ -258,10 +258,10 @@ function runnerSourceContracts(): void
             'MASCARA_PERIODO_MES_ATUAL',
         ],
         'endosso.php' => [
-            'include "funcoes_ponto.php"',
+            'require_once __DIR__."/funcoes_ponto.php"',
             'verificaPermissao(\'/endosso.php\')',
             'buscarEndosso()',
-            'calcularHorasAPagar(',
+            'endossoOrdemPagamento(',
             'montarEndossoMes(',
             'imprimir_relatorio()',
         ],
@@ -273,7 +273,6 @@ function runnerSourceContracts(): void
             'arquivos/endossos',
         ],
         'funcoes_ponto.php' => [
-            'function calcularHorasAPagar',
             'function calcularJornadaPrevista',
             'function calcularAbono',
             'function calcularAdicNot',
@@ -364,133 +363,625 @@ function runnerCoreFunctionTests(array &$summary): void
         runnerAssertSame('-02:00', getSaldoDiario('08:00', '06:00'), 'Saldo negativo calculado incorretamente.');
     }, $summary);
 
-    runnerRunCase('core', 'calcularHorasAPagar prioriza HE100 e respeita limite total', function (): void {
-        $resultado = calcularHorasAPagar('03:00', '03:00', '01:00', '03:00', '02:00');
-        runnerAssertSame(['00:00', '02:00'], $resultado, 'HE100 deve consumir o limite total primeiro.');
+    /* Os testes de calcularHorasAPagar sairam junto com a funcao: ela foi
+       substituida por endossoOrdemPagamento, em contex20/calculo_endosso.php.
+       Os cenarios equivalentes estao na suite ordem-pagamento, agora baseados
+       nos exemplos da especificacao e nao na implementacao anterior. */
+}
 
-        $resultado = calcularHorasAPagar('03:00', '03:00', '01:00', '01:00', '02:00');
-        runnerAssertSame(['01:00', '01:00'], $resultado, 'HE100 e HE50 devem dividir o limite restante.');
+/**
+ * Ordem de pagamento das horas extras no endosso.
+ *
+ * Os cinco primeiros casos sao os exemplos numericos da especificacao de
+ * 2026-12-03, transcritos sem adaptacao. Os demais cobrem os caminhos que a
+ * especificacao descreve em texto e os defeitos que ela resolve.
+ *
+ * Este bloco e a rede que faltava: antes dele nenhum teste exercitava o
+ * caminho de gravacao do endosso, e a unica validacao de uma correcao era o
+ * fechamento do mes seguinte.
+ */
+function runnerOrdemPagamentoTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+
+    $cenarios = [
+        // ── Os cinco exemplos da especificacao ──────────────────────────
+        ['Sem banco de horas: periodo insuficiente para a HE 100%',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '02:00', 'he100' => '10:00', 'he50' => '01:00',
+          'regimeBancoHoras' => false, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '10:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
+
+        ['Sem banco de horas: periodo suficiente, paga as duas faixas',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '14:00', 'he100' => '10:00', 'he50' => '04:00',
+          'regimeBancoHoras' => false, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '10:00', 'pago50' => '04:00', 'saldoFinal' => '00:00']],
+
+        ['Com banco de horas: sem saldo anterior, periodo insuficiente',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '02:00', 'he100' => '10:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '02:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
+
+        /* PENDENCIA P2 do calculo_endosso.php: o documento registra saldo
+           final -02:00 neste cenario, mas 02:00 pagas sobre um saldo bruto de
+           04:00 deixam 02:00. Para dar -02:00 seria preciso consumir 06:00,
+           que nao sai de nenhum numero do cenario. O teste fixa a regra; se a
+           decisao for outra, este e o caso que muda. */
+        ['Com banco de horas: com saldo anterior, periodo insuficiente [pendencia P2]',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '02:00', 'he100' => '10:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '02:00', 'pago50' => '00:00', 'saldoFinal' => '02:00']],
+
+        ['Com banco de horas: periodo suficiente, a HE 50% vai para o banco',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '16:00', 'he100' => '10:00', 'he50' => '04:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '10:00', 'pago50' => '00:00', 'saldoFinal' => '08:00']],
+
+        // ── Periodo negativo e zerado ───────────────────────────────────
+        ['Periodo negativo com parametro Nao: nao paga nada',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '-20:00', 'he100' => '05:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '00:00', 'pago50' => '00:00', 'saldoFinal' => '-20:00']],
+
+        ['Periodo negativo com parametro Sim: paga a HE 100% e a divida permanece',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '-20:00', 'he100' => '05:00', 'he50' => '01:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '05:00', 'pago50' => '00:00', 'saldoFinal' => '-25:00']],
+
+        ['Periodo zerado: nao paga nada mesmo com HE informada no espelho',
+         ['saldoAnterior' => '10:00', 'saldoPeriodo' => '00:00', 'he100' => '05:00', 'he50' => '03:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true],
+         ['pago100' => '00:00', 'pago50' => '00:00', 'saldoFinal' => '10:00']],
+
+        // ── Pedido na tela: teto, nunca desconto ────────────────────────
+        ['Pedido menor que a HE 100% e teto, nao gera desconto',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true, 'pagamentoSolicitado' => '03:00'],
+         ['pago100' => '03:00', 'pago50' => '00:00', 'descontoManual' => '00:00', 'saldoFinal' => '07:00']],
+
+        ['Pedido acima do disponivel e limitado ao saldo bruto',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '04:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '20:00'],
+         ['pago100' => '06:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
+
+        ['Pedido consome a HE 100% primeiro e a sobra vai para a HE 50%',
+         ['saldoAnterior' => '00:00', 'saldoPeriodo' => '12:00', 'he100' => '04:00', 'he50' => '06:00',
+          'regimeBancoHoras' => false, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '09:00'],
+         ['pago100' => '04:00', 'pago50' => '05:00', 'saldoFinal' => '00:00']],
+
+        // ── Tela: desconto de atrasos e zerar negativo ──────────────────
+        ['Desconto de atrasos ignora o sinal digitado',
+         ['saldoAnterior' => '10:00', 'saldoPeriodo' => '00:00', 'he100' => '00:00', 'he50' => '00:00',
+          'regimeBancoHoras' => true, 'descontoSolicitado' => '-05:00'],
+         ['descontoManual' => '05:00', 'saldoFinal' => '05:00']],
+
+        ['Zerar saldo negativo grava quanto a empresa absorveu',
+         ['saldoAnterior' => '-50:00', 'saldoPeriodo' => '10:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'zerarSaldoNegativo' => true],
+         ['pago100' => '08:00', 'saldoFinal' => '00:00', 'perdoado' => '48:00']],
+
+        // ── O caso real de producao que originou a revisao ──────────────
+        ['Caso de producao: banco muito negativo com periodo positivo',
+         ['saldoAnterior' => '-382:05', 'saldoPeriodo' => '17:58', 'he100' => '17:03', 'he50' => '00:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false],
+         ['pago100' => '17:03', 'pago50' => '00:00', 'saldoFinal' => '-381:10']],
+
+        // ── O periodo gravado e o periodo real ──────────────────────────
+        ['O saldo do periodo sai igual ao que entrou, nunca reescrito',
+         ['saldoAnterior' => '-382:05', 'saldoPeriodo' => '17:58', 'he100' => '17:03', 'he50' => '00:00',
+          'regimeBancoHoras' => true],
+         ['saldoPeriodo' => '17:58']],
+
+        // ── O espelho devolve numero com tag; o nucleo aceita ───────────
+        ['Aceita valor enfeitado com HTML na entrada',
+         ['saldoAnterior' => "<a><i class='fa fa-info-circle'></i></a> 02:00", 'saldoPeriodo' => '16:00',
+          'he100' => '10:00', 'he50' => '04:00', 'regimeBancoHoras' => true],
+         ['pago100' => '10:00', 'saldoFinal' => '08:00']],
+    ];
+
+    foreach ($cenarios as [$nome, $entrada, $esperado]) {
+        runnerRunCase('ordem-pagamento', $nome, function () use ($entrada, $esperado): void {
+            $r = endossoOrdemPagamento($entrada);
+            foreach ($esperado as $campo => $valor) {
+                runnerAssertSame(
+                    $valor,
+                    $r[$campo],
+                    "Campo {$campo} divergente. Trilha: " . implode(' | ', $r['trilha'])
+                );
+            }
+        }, $summary);
+    }
+
+    runnerRunCase('ordem-pagamento', 'a regra gravada identifica a versao do calculo', function (): void {
+        $r = endossoOrdemPagamento(['saldoAnterior' => '00:00', 'saldoPeriodo' => '01:00']);
+        runnerAssertSame(ENDOSSO_REGRA_VERSAO, $r['regra'], 'O endosso deve gravar qual regra o gerou.');
+        runnerAssertTrue(count($r['trilha']) > 0, 'A trilha de calculo nao pode sair vazia.');
     }, $summary);
 
-    runnerRunCase('core', 'calcularHorasAPagar trata saldo negativo', function (): void {
-        $resultado = calcularHorasAPagar('-03:00', '03:00', '01:00', '01:00', '02:00', 'nao');
-        runnerAssertSame(['00:00', '00:00'], $resultado, 'Saldo negativo sem permissao nao deve pagar.');
+    runnerRunCase('ordem-pagamento', 'o calculo de pagamento existe num lugar so', function () use ($appDir): void {
+        /* Se alguem voltar a calcular pagamento dentro da tela, este teste
+           quebra. Era a existencia de cinco pontos de calculo que fazia cada
+           correcao gerar divergencia nova. */
+        foreach (['/cadastro_endosso.php', '/endosso.php', '/funcoes_ponto.php'] as $arquivo) {
+            $src = runnerReadFile($appDir . $arquivo);
+            $chamadas = preg_match_all('/\bcalcularHorasAPagar\s*\(/', $src);
+            $declaracao = preg_match_all('/function\s+calcularHorasAPagar/', $src);
+            runnerAssertTrue(
+                $chamadas === $declaracao,
+                "Em {$arquivo} ainda existe chamada a calcularHorasAPagar fora do nucleo"
+                . " ({$chamadas} chamada[s], {$declaracao} declaracao[oes])."
+            );
+        }
+        $nucleo = runnerReadFile(dirname($appDir) . '/contex20/calculo_endosso.php');
+        runnerAssertContains('function endossoOrdemPagamento', $nucleo, 'O nucleo de pagamento deveria existir.');
+        runnerAssertTrue(
+            strpos($nucleo, 'query(') === false && strpos($nucleo, '$_POST[') === false,
+            'O nucleo tem de permanecer puro: sem acesso a banco e sem $_POST.'
+        );
+    }, $summary);
+}
 
-        $resultado = calcularHorasAPagar('-03:00', '03:00', '01:00', '01:00', '02:00', 'sim');
-        runnerAssertSame(['00:00', '02:00'], $resultado, 'Saldo negativo com permissao paga apenas HE100 (prioridade).');
+/**
+ * Regras do espelho que decidem o numero antes de o endosso existir.
+ *
+ * O endosso so distribui o que o espelho entrega. Se he100, he50 ou o saldo
+ * diario chegarem errados, a ordem de pagamento vai reparti-los com perfeicao
+ * e o fechamento sai errado do mesmo jeito. Estes casos guardam as regras do
+ * espelho que ninguem vigiava.
+ */
+function runnerEspelhoRegrasTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+    require_once dirname($appDir) . '/contex20/funcoes.php';
+
+    /* ── "Ignorar campos": item exato, nao pedaco de palavra ───────────── */
+
+    runnerRunCase('ignorar-campos', 'lista vazia nao ignora nada', function (): void {
+        foreach ([null, "", "   "] as $valor) {
+            runnerAssertSame(false, parametroIgnoraCampo(["para_tx_ignorarCampos" => $valor], "espera"),
+                'Parametro sem "Ignorar campos" nao pode ignorar campo nenhum.');
+        }
+        runnerAssertSame(false, parametroIgnoraCampo([], "espera"),
+            'Funcionario sem a chave no array tambem nao ignora nada.');
     }, $summary);
 
-    runnerRunCase('core', 'matriz de pagamento por saldo e prioridade', function (): void {
-        $cenarios = [
-            [
-                'nome' => 'saldo positivo suficiente',
-                'saldoPeriodo' => '14:00',
-                'saldoBruto' => '14:00',
-                'he50' => '04:00',
-                'he100' => '10:00',
-                'limite' => '14:00',
-                'pagarHEExComPerNeg' => 'nao',
-                'esperadoPagamento' => ['04:00', '10:00'],
-                'esperadoSaldoFinal' => '00:00',
-            ],
-            [
-                'nome' => 'saldo positivo insuficiente para he100 integral',
-                'saldoPeriodo' => '02:00',
-                'saldoBruto' => '02:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '02:00',
-                'pagarHEExComPerNeg' => 'nao',
-                'esperadoPagamento' => ['00:00', '02:00'],
-                'esperadoSaldoFinal' => '00:00',
-            ],
-            [
-                'nome' => 'saldo negativo sem permissao de pagamento',
-                'saldoPeriodo' => '-08:00',
-                'saldoBruto' => '-08:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '02:00',
-                'pagarHEExComPerNeg' => 'nao',
-                'esperadoPagamento' => ['00:00', '00:00'],
-                'esperadoSaldoFinal' => '-08:00',
-            ],
-            [
-                'nome' => 'saldo negativo com permissao de pagamento',
-                'saldoPeriodo' => '-08:00',
-                'saldoBruto' => '-08:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'esperadoPagamento' => ['00:00', '10:00'],
-                'esperadoSaldoFinal' => '-18:00',
-            ],
-            [
-                'nome' => 'banco de horas com saldo anterior positivo',
-                'saldoPeriodo' => '04:00',
-                'saldoBruto' => '04:00',
-                'he50' => '01:00',
-                'he100' => '10:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'esperadoPagamento' => ['00:00', '10:00'],
-                'esperadoSaldoFinal' => '-06:00',
-            ],
-            [
-                'nome' => 'banco de horas com saldo anterior e periodo suficiente',
-                'saldoPeriodo' => '18:00',
-                'saldoBruto' => '18:00',
-                'he50' => '04:00',
-                'he100' => '10:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'esperadoPagamento' => ['00:00', '10:00'],
-                'esperadoSaldoFinal' => '08:00',
-            ],
-            [
-                'nome' => 'desconto por atrasos nao justificados',
-                'saldoPeriodo' => '10:00',
-                'saldoBruto' => '10:00',
-                'he50' => '01:00',
-                'he100' => '04:00',
-                'limite' => '10:00',
-                'pagarHEExComPerNeg' => 'sim',
-                'descontoAtrasos' => '02:00',
-                'esperadoPagamento' => ['01:00', '04:00'],
-                'esperadoSaldoFinal' => '03:00',
-            ],
+    runnerRunCase('ignorar-campos', 'repousoEmbarcado nao arrasta o repouso comum', function (): void {
+        /* Era o caso do strpos: strpos("repousoEmbarcado", "repouso") da 0, e
+           o repouso comum era ignorado junto sem ninguem ter pedido. Isso muda
+           a jornada efetiva e portanto o saldo que o endosso paga. */
+        $motorista = ["para_tx_ignorarCampos" => "repousoEmbarcado"];
+        runnerAssertSame(true,  parametroIgnoraCampo($motorista, "repousoEmbarcado"), 'O marcado tem de ser ignorado.');
+        runnerAssertSame(false, parametroIgnoraCampo($motorista, "repouso"),          'O repouso comum NAO foi marcado.');
+    }, $summary);
+
+    runnerRunCase('ignorar-campos', 'le a lista inteira, em qualquer posicao', function (): void {
+        $motorista = ["para_tx_ignorarCampos" => "espera,descanso,mdc"];
+        foreach (["espera", "descanso", "mdc"] as $campo) {
+            runnerAssertSame(true, parametroIgnoraCampo($motorista, $campo), "{$campo} esta na lista.");
+        }
+        foreach (["repouso", "repousoEmbarcado"] as $campo) {
+            runnerAssertSame(false, parametroIgnoraCampo($motorista, $campo), "{$campo} nao esta na lista.");
+        }
+        runnerAssertSame(true, parametroIgnoraCampo(["para_tx_ignorarCampos" => " espera , mdc "], "mdc"),
+            'Espaco em volta do item nao pode mudar o resultado.');
+    }, $summary);
+
+    /* ── ADI 5322 x "Ignorar campos" ───────────────────────────────────── */
+
+    runnerRunCase('adi5322', 'a ADI 5322 vale com ou sem "Ignorar campos" preenchido', function () use ($appDir): void {
+        /* Havia dois caminhos para montar o que sai da jornada, e so o caminho
+           de quem NAO tinha "Ignorar campos" consultava a ADI. Marcar qualquer
+           caixa ali - inclusive so o MDC - desligava a ADI, mudava a jornada
+           efetiva e, por ela, o saldo diario que o endosso paga. */
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        $ini = strpos($fonte, 'O que sai da jornada para dar a jornada efetiva');
+        runnerAssertTrue($ini !== false, 'Sumiu o trecho que monta o que sai da jornada.');
+        $fim = strpos($fonte, '$jornadaEfetiva = $totalNaoJornada->diff', $ini);
+        runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do trecho.');
+        $trecho = substr($fonte, $ini, $fim - $ini);
+
+        runnerAssertContains('para_tx_adi5322', $trecho,
+            'A ADI 5322 tem de ser consultada no caminho unico, nao num dos ramos.');
+        runnerAssertSame(
+            1,
+            substr_count($trecho, 'para_tx_adi5322'),
+            'A ADI 5322 voltou a ser decidida em mais de um lugar dentro do mesmo trecho.'
+        );
+        runnerAssertSame(
+            1,
+            substr_count($trecho, 'foreach(["espera", "descanso", "repouso"'),
+            'O que sai da jornada tem de ser montado por um laco unico, nao por ramos.'
+        );
+        runnerAssertContains('parametroIgnoraCampo($motorista, $campo)', $trecho,
+            'A conferencia de "Ignorar campos" tem de ser por item exato.');
+    }, $summary);
+
+    /* ── Hora comparada como tempo, nunca como texto ───────────────────── */
+
+    runnerRunCase('hora-como-numero', 'o parser tolerante devolve null em vez de derrubar a tela', function (): void {
+        runnerAssertSame(120, endossoMinutosOuNulo("02:00"), 'Hora valida tem de ser lida.');
+        runnerAssertSame(-125, endossoMinutosOuNulo("-02:05"), 'Hora negativa tem de ser lida.');
+        /* Campo em branco vale 00:00 por desenho: parametro nao preenchido e
+           00:00, e 00:00 ja significa recurso desligado. Valor sujo e outra
+           coisa: ali o certo e null, para quem chama decidir. */
+        foreach (["", "   ", null] as $vazio) {
+            runnerAssertSame(0, endossoMinutosOuNulo($vazio),
+                'Campo em branco tem de valer 00:00.');
+        }
+        foreach (["abc", "2", "2:0", "02:60:00", "--02:00"] as $sujeira) {
+            runnerAssertSame(null, endossoMinutosOuNulo($sujeira),
+                "Valor que nao e hora tem de virar null: |{$sujeira}|");
+        }
+    }, $summary);
+
+    runnerRunCase('hora-como-numero', 'nenhuma hora e comparada como texto no espelho', function () use ($appDir): void {
+        /* "10:00" >= "9:00" e falso em texto e verdadeiro em tempo. Hoje os
+           valores diarios tem sempre duas casas de hora, entao o erro nao
+           aparece - e e exatamente esse tipo de acerto por acidente que volta
+           a morder quando um valor cresce. */
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+        $proibidos = [
+            '$aRetorno["diffSaldo"] >= $motorista["para_tx_maxHESemanalDiario"]',
+            '$intervaloEsp > substr($aRetorno["diffSaldo"], 1)',
         ];
+        foreach ($proibidos as $proibido) {
+            runnerAssertSame(0, substr_count($fonte, $proibido),
+                "Voltou a comparar hora como texto: {$proibido}");
+        }
+        runnerAssertContains('endossoMinutosOuNulo($motorista["para_tx_maxHESemanalDiario"]', $fonte,
+            'O limite diario de H.E. tem de ser lido em minutos.');
+        runnerAssertContains('endossoMinutos($intervaloEsp) > endossoMinutos($deficitDia)', $fonte,
+            'A espera e o deficit do dia tem de ser comparados em minutos.');
+    }, $summary);
 
-        foreach ($cenarios as $cenario) {
-            $pagamento = calcularHorasAPagar(
-                $cenario['saldoPeriodo'],
-                $cenario['saldoBruto'],
-                $cenario['he50'],
-                $cenario['he100'],
-                $cenario['limite'],
-                $cenario['pagarHEExComPerNeg']
-            );
+    /* ── Desconto por faltas nao justificadas ──────────────────────────── */
 
+    runnerRunCase('desconto-faltas', 'o desconto por faltas N.J. sai do saldo, nao so da tela', function (): void {
+        /* O espelho diz "Serao descontadas X", o endosso imprime o valor na
+           coluna de descontos e a tela de cadastro avisa que "ja sera
+           descontado" - mas nenhum calculo o retirava do saldo. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "20:00",
+            "saldoPeriodo"     => "00:00",
+            "he50"             => "00:00",
+            "he100"            => "00:00",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "04:00",
+        ]);
+        runnerAssertSame("04:00", $r["descontoFaltas"], 'O valor descontado tem de sair gravado.');
+        runnerAssertSame("16:00", $r["saldoFinal"],
+            'Saldo 20:00 com 04:00 de falta N.J. tem de fechar em 16:00. Trilha: ' . implode(' | ', $r["trilha"]));
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'soma com o desconto manual de atrasos', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"      => "20:00",
+            "saldoPeriodo"       => "00:00",
+            "regimeBancoHoras"   => true,
+            "descontoSolicitado" => "03:00",
+            "descontoFaltas"     => "04:00",
+        ]);
+        runnerAssertSame("13:00", $r["saldoFinal"], 'Os dois descontos saem do saldo.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'sem banco de horas o fechamento ainda zera', function (): void {
+        /* Sem regime de banco de horas nada atravessa o fechamento: a falta se
+           resolve na folha e nao vira saldo negativo de horas. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "10:00",
+            "saldoPeriodo"     => "00:00",
+            "regimeBancoHoras" => false,
+            "descontoFaltas"   => "40:00",
+        ]);
+        runnerAssertSame("00:00", $r["saldoFinal"], 'Sem banco de horas, o saldo final e sempre 00:00.');
+    }, $summary);
+
+    /* ── Leitura de endosso antigo ─────────────────────────────────────── */
+
+    runnerRunCase('endosso-formato', 'a leitura de endosso antigo nao depende da lista exata de chaves', function (): void {
+        /* Era um switch sobre array_keys($totalResumo), com um case por versao
+           do arquivo. Campo novo no endosso = nenhum case casa = cai no
+           default. Como o case da versao atual estava vazio, o erro ficava
+           invisivel. */
+        $fonte = runnerReadFile(dirname(__DIR__, 2) . '/contex20/funcoes.php');
+        runnerAssertSame(0, substr_count($fonte, 'versoesEndosso'),
+            'Voltou o switch por versao: campo novo no endosso quebra a leitura do antigo.');
+        runnerAssertSame(0, substr_count($fonte, 'switch(array_keys('),
+            'Voltou a casar a lista exata de chaves.');
+        foreach (['saldo_perdoado', 'desconto_faltas_nao_justificadas', 'he50APagar', 'saldoFinal'] as $campo) {
+            runnerAssertContains($campo, $fonte, "A leitura tem de preencher {$campo} quando falta.");
+        }
+    }, $summary);
+
+    /* ── O CSV do espelho ──────────────────────────────────────────────── */
+
+    runnerRunCase('csv-espelho', 'o CSV nao chama hora trabalhada de "a pagar"', function () use ($appDir): void {
+        /* O relatorio em HTML da mesma tela sempre mostrou os valores pagos
+           (HESemanalAPagar/HEExAPagar). O CSV mostrava he50/he100, que e hora
+           trabalhada, debaixo do rotulo "a pagar" - e contradizia o relatorio
+           que vai junto no mesmo fechamento. */
+        $fonte = runnerReadFile($appDir . '/csv_relatorio_espelho.php');
+
+        runnerAssertMatches(
+            '/"Horas Extras \(50%\) - a pagar:","\$totalResumo\[he50APagar\]"/',
+            $fonte,
+            'O rotulo "a pagar" tem de mostrar o valor pago.'
+        );
+        runnerAssertMatches(
+            '/"Horas Extras \(100%\) - a pagar:","\$totalResumo\[he100APagar\]"/',
+            $fonte,
+            'O rotulo "a pagar" tem de mostrar o valor pago.'
+        );
+        runnerAssertContains('- trabalhadas:', $fonte,
+            'A hora trabalhada nao pode se perder: ela ganha linha propria.');
+    }, $summary);
+
+    /* ── Cache dos paineis ─────────────────────────────────────────────── */
+
+    runnerRunCase('painel-cache', 'o limpador cobre toda raiz de cache que os paineis gravam', function () use ($appDir): void {
+        /* Os paineis gravam JSON derivado e nada os invalida. Corrigir um
+           calculo e nao limpar faz o painel mostrar o numero velho, com toda a
+           aparencia de que a correcao nao funcionou. Se alguem criar uma raiz
+           de cache nova e nao avisar o limpador, este teste quebra. */
+        require_once $appDir . '/limpar_cache_paineis.php';
+
+        $raizes = cachePaineisRaizes();
+        $fontes = [
+            runnerReadFile($appDir . '/funcoes_ponto.php'),
+            runnerReadFile($appDir . '/paineis/funcoes_paineis.php'),
+        ];
+        preg_match_all('#"\./(arquivos/[a-z_]+)"#', implode("\n", $fontes), $achadas);
+        $usadas = array_values(array_unique($achadas[1]));
+
+        $faltando = array_diff($usadas, $raizes);
+        runnerAssertSame([], array_values($faltando),
+            'Raiz de cache que os paineis gravam e o limpador nao conhece: ' . implode(', ', $faltando));
+
+        foreach (cachePaineisProtegidos() as $protegido) {
+            runnerAssertTrue(!in_array($protegido, $raizes, true),
+                "O limpador nunca pode apagar {$protegido}: nao e cache, e o documento do fechamento.");
+        }
+    }, $summary);
+}
+
+/**
+ * Parametros que a tela exige e nenhum calculo lia.
+ *
+ * Um parametro salvo e nunca lido e uma regra que nao existe: a tela promete,
+ * o usuario preenche, e nada acontece. A auditoria das 43 colunas de parametro
+ * achou dois casos assim que mudam resultado, e os dois sao obrigatorios na
+ * tela. Estes casos guardam o que passou a ser lido.
+ */
+function runnerParametrosTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+    require_once dirname($appDir) . '/contex20/funcoes.php';
+
+    /* ── Vigencia do Acordo Sindical ───────────────────────────────────── */
+
+    runnerRunCase('acordo', 'sem acordo nao ha vigencia', function (): void {
+        foreach (['nao', '', null] as $valor) {
+            runnerAssertSame(false, parametroAcordoVigente(['para_tx_acordo' => $valor], '2026-12-03'),
+                'Sem Acordo Sindical nao existe vigencia a conferir.');
+        }
+    }, $summary);
+
+    runnerRunCase('acordo', 'acordo vencido deixa de valer', function (): void {
+        /* "Fim do Acordo" e campo obrigatorio na tela de parametros e nenhum
+           calculo o lia: acordo encerrado seguia concedendo o limite de jornada
+           efetiva de 12:00 em vez de 10:00, para sempre. */
+        $m = ['para_tx_acordo' => 'sim', 'para_tx_fimAcordo' => '2026-04-30'];
+        runnerAssertSame(true,  parametroAcordoVigente($m, '2026-04-29'), 'Dia anterior ao fim: vigente.');
+        runnerAssertSame(true,  parametroAcordoVigente($m, '2026-04-30'), 'O proprio dia do fim ainda e vigente.');
+        runnerAssertSame(false, parametroAcordoVigente($m, '2026-05-01'), 'Dia seguinte ao fim: vencido.');
+    }, $summary);
+
+    runnerRunCase('acordo', 'fim em branco e acordo sem prazo', function (): void {
+        foreach (['', null, '0000-00-00'] as $valor) {
+            runnerAssertSame(true, parametroAcordoVigente(
+                ['para_tx_acordo' => 'sim', 'para_tx_fimAcordo' => $valor], '2030-01-01'),
+                'Fim nao declarado nao pode encerrar o acordo.');
+        }
+    }, $summary);
+
+    runnerRunCase('acordo', 'data invalida no parametro nao derruba o espelho', function (): void {
+        runnerAssertSame(true, parametroAcordoVigente(
+            ['para_tx_acordo' => 'sim', 'para_tx_fimAcordo' => 'abacaxi'], '2026-12-03'),
+            'Data que nao da para ler mantem o comportamento anterior, sem excecao.');
+    }, $summary);
+
+    runnerRunCase('acordo', 'o limite da jornada efetiva passa pela vigencia', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+        runnerAssertSame(0, substr_count($fonte, '$motorista["para_tx_acordo"] == "sim")? "12:00"'),
+            'O limite de 12:00 voltou a ser concedido sem conferir a vigencia.');
+        runnerAssertContains('parametroAcordoVigente($motorista, $data)? "12:00": "10:00"', $fonte,
+            'O limite da jornada efetiva tem de passar pela vigencia do acordo.');
+    }, $summary);
+
+    /* ── Teto do banco de horas ────────────────────────────────────────── */
+
+    runnerRunCase('limite-banco', 'le o campo como horas inteiras ou como hh:mm', function (): void {
+        /* A tela oferece <input type="number">, logo horas inteiras. Mas a
+           coluna e varchar e nada impede hh:mm. */
+        runnerAssertSame(12000,   endossoLimiteBancoMinutos('200'),    '200 horas = 12000 minutos.');
+        runnerAssertSame(1200000, endossoLimiteBancoMinutos('20000'),  'O valor que esta no banco local.');
+        runnerAssertSame(12000,   endossoLimiteBancoMinutos('200:00'), 'hh:mm tambem tem de ser aceito.');
+        runnerAssertSame(0,       endossoLimiteBancoMinutos('0'),      'Zero e zero; quem usa exige > 0.');
+        foreach (['', '   ', null, 'abc', '-50'] as $vazio) {
+            runnerAssertSame(null, endossoLimiteBancoMinutos($vazio), 'Teto nao declarado tem de ser null.');
+        }
+    }, $summary);
+
+    runnerRunCase('limite-banco', 'o teto avisa e nao corta', function (): void {
+        /* Um teto que apaga hora de alguem em silencio e pior do que nao ter
+           teto: compensar, pagar ou perdoar e decisao de quem fecha. */
+        $entrada = [
+            'saldoAnterior'    => '-500:00',
+            'saldoPeriodo'     => '10:00',
+            'he100'            => '08:00',
+            'he50'             => '02:00',
+            'regimeBancoHoras' => true,
+        ];
+        $sem = endossoOrdemPagamento($entrada);
+        $com = endossoOrdemPagamento($entrada + ['limiteBancoHoras' => '200']);
+
+        foreach (['pago50', 'pago100', 'saldoFinal', 'saldoBruto', 'saldoPeriodo'] as $campo) {
+            runnerAssertSame($sem[$campo], $com[$campo],
+                "O teto nao pode mudar {$campo}: ele so avisa.");
+        }
+        runnerAssertSame(false, $sem['excedeuLimiteBanco'], 'Sem teto declarado nao ha aviso.');
+        runnerAssertSame(true,  $com['excedeuLimiteBanco'], 'Saldo de -492:00 passa de 200 horas.');
+        runnerAssertSame('200:00', $com['limiteBanco'], 'O teto sai normalizado em hh:mm.');
+        runnerAssertTrue(
+            count(array_filter($com['trilha'], fn($l) => strpos($l, 'ATENCAO') !== false)) === 1,
+            'A trilha tem de registrar o aviso uma vez.'
+        );
+    }, $summary);
+
+    runnerRunCase('limite-banco', 'avisa dos dois lados e nao avisa dentro do teto', function (): void {
+        $base = ['saldoPeriodo' => '00:00', 'regimeBancoHoras' => true, 'limiteBancoHoras' => '100'];
+
+        $credor  = endossoOrdemPagamento($base + ['saldoAnterior' => '150:00']);
+        $devedor = endossoOrdemPagamento($base + ['saldoAnterior' => '-150:00']);
+        $dentro  = endossoOrdemPagamento($base + ['saldoAnterior' => '99:00']);
+        $exato   = endossoOrdemPagamento($base + ['saldoAnterior' => '100:00']);
+
+        runnerAssertSame(true,  $credor['excedeuLimiteBanco'],  'Saldo a favor do funcionario tambem estoura.');
+        runnerAssertSame(true,  $devedor['excedeuLimiteBanco'], 'Saldo a favor da empresa estoura.');
+        runnerAssertSame(false, $dentro['excedeuLimiteBanco'],  'Dentro do teto nao avisa.');
+        runnerAssertSame(false, $exato['excedeuLimiteBanco'],   'No teto exato ainda nao estourou.');
+    }, $summary);
+
+    runnerRunCase('limite-banco', 'o caso real de producao estouraria qualquer teto sensato', function (): void {
+        /* -381:10 no banco. Era este o numero que nenhum detector pegava: o
+           campo que o apontaria existia, era obrigatorio, e ninguem lia. */
+        $r = endossoOrdemPagamento([
+            'saldoAnterior'     => '-382:05',
+            'saldoPeriodo'      => '17:58',
+            'he100'             => '17:03',
+            'he50'              => '00:00',
+            'regimeBancoHoras'  => true,
+            'limiteBancoHoras'  => '100',
+        ]);
+        runnerAssertSame('-381:10', $r['saldoFinal'], 'O numero continua o mesmo que a producao gerou.');
+        runnerAssertSame(true, $r['excedeuLimiteBanco'], 'E agora o fechamento avisa.');
+    }, $summary);
+
+    /* ── O calculo tem de receber o parametro inteiro ──────────────────── */
+
+    runnerRunCase('parametro-completo', 'quem chama o calculo traz o parametro inteiro', function () use ($appDir): void {
+        /* As telas traziam 3 ou 4 colunas de parametro escolhidas a mao e o
+           calculo le dezenas. Coluna que falta vira valor-padrao em silencio, e
+           o mesmo funcionario fecha diferente em telas diferentes. O
+           gerar_espelho_assinatura.php, que produz o documento ASSINADO, vinha
+           com duas colunas. Ha ate um "Failsafe" no funcoes_ponto.php que
+           reconsulta uma coluna faltante no banco - sinal de que alguem ja
+           bateu nisto e remendou uma coluna em vez da consulta. */
+        $arquivos = [
+            '/endosso.php',
+            '/cadastro_endosso.php',
+            '/espelho_ponto.php',
+            '/gerar_espelho_assinatura.php',
+            '/paineis/funcoes_paineis.php',
+        ];
+        foreach ($arquivos as $arquivo) {
+            $fonte = runnerReadFile($appDir . $arquivo);
             runnerAssertSame(
-                $cenario['esperadoPagamento'],
-                $pagamento,
-                'Pagamento divergente no cenario: ' . $cenario['nome']
+                0,
+                preg_match_all('/parametro\.para_(?:tx|nb)_(?!id\b)/', $fonte),
+                "Em {$arquivo} ha SELECT trazendo coluna de parametro escolhida a mao."
+                . " O calculo le dezenas de colunas: use parametro.* ou SELECT *."
             );
+        }
+    }, $summary);
+}
 
-            $saldoFinal = $cenario['saldoBruto'];
-            if ($pagamento[0] !== '00:00') {
-                $saldoFinal = operarHorarios([$saldoFinal, $pagamento[0]], '-');
-            }
-            if ($pagamento[1] !== '00:00') {
-                $saldoFinal = operarHorarios([$saldoFinal, $pagamento[1]], '-');
-            }
+/**
+ * A legenda e a ajuda dos campos tem de descrever o codigo.
+ *
+ * Texto de tela que promete mais do que o sistema faz e pior do que texto
+ * nenhum: o usuario decide pagamento confiando nele. Estes casos travam as
+ * afirmacoes que foram encontradas divergindo do codigo.
+ */
+function runnerLegendaTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
 
-            runnerAssertSame(
-                $cenario['esperadoSaldoFinal'],
-                $saldoFinal,
-                'Saldo final divergente no cenario: ' . $cenario['nome']
+    runnerRunCase('legenda', '00:00 digitado nao e o mesmo que em branco', function (): void {
+        /* A ajuda dizia "Em branco ou 00:00, o sistema usa o limite que ele
+           mesmo calcula". Em branco usa; 00:00 e um pedido de zero e nao paga
+           nada. O proprio link escreve 00:00 quando nada e pagavel, entao o
+           valor tem significado e nao pode virar sinonimo de "automatico". */
+        $base = [
+            'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+            'he100' => '08:00', 'he50' => '02:00', 'regimeBancoHoras' => false,
+        ];
+        $branco = endossoOrdemPagamento($base + ['pagamentoSolicitado' => '']);
+        $zero   = endossoOrdemPagamento($base + ['pagamentoSolicitado' => '00:00']);
+
+        runnerAssertSame('10:00', $branco['totalPago'], 'Em branco segue a ordem automatica.');
+        runnerAssertSame('00:00', $zero['totalPago'],   'Zero pedido e zero pago.');
+        runnerAssertSame('periodo positivo', $branco['origemTeto'], 'Em branco o teto vem da regra.');
+        runnerAssertSame('pedido na tela',   $zero['origemTeto'],   'Zero digitado e pedido, nao ausencia.');
+    }, $summary);
+
+    runnerRunCase('legenda', 'com banco de horas o pedido nao alcanca a HE 50%', function (): void {
+        /* A legenda dizia que "Sim" libera o campo "para voce definir quanto
+           pagar", o que se le como "paga o que eu digitar". Com regime de banco
+           de horas o que sobra do pedido NAO vira HE 50% paga. */
+        $base = [
+            'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+            'he100' => '02:00', 'he50' => '08:00',
+            'pagamentoSolicitado' => '10:00',
+        ];
+        $com = endossoOrdemPagamento($base + ['regimeBancoHoras' => true]);
+        $sem = endossoOrdemPagamento($base + ['regimeBancoHoras' => false]);
+
+        runnerAssertSame('10:00', $com['tetoAplicado'], 'O teto pedido e aceito nos dois casos.');
+        runnerAssertSame('02:00', $com['totalPago'],
+            'Com banco de horas paga-se so a HE 100%: pedir mais nao aumenta nada.');
+        runnerAssertSame('10:00', $sem['totalPago'], 'Sem banco o pedido alcanca a HE 50%.');
+    }, $summary);
+
+    runnerRunCase('legenda', 'a tela nao repete afirmacoes que o codigo desmente', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        $erradas = [
+            'Em branco ou 00:00'   => 'A ajuda voltou a dizer que 00:00 equivale a em branco.',
+            'So aparece para administrador' => 'A legenda voltou a dizer que so administrador ve a Empresa.',
+        ];
+        foreach ($erradas as $texto => $porque) {
+            runnerAssertSame(0, substr_count($fonte, $texto), $porque);
+        }
+    }, $summary);
+
+    runnerRunCase('legenda', 'a chave da legenda e o rotulo da tela batem', function () use ($appDir): void {
+        /* Legenda que nomeia o campo diferente do rotulo faz o usuario procurar
+           uma linha que, para ele, nao existe. */
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        foreach (['Máx. de HE Semanal a pagar', 'Horas a descontar', 'Zerar saldos negativos?'] as $rotulo) {
+            runnerAssertTrue(
+                substr_count($fonte, $rotulo) >= 2,
+                "O rotulo \"{$rotulo}\" tem de aparecer na tela E na legenda, escrito igual."
             );
+        }
+    }, $summary);
+
+    runnerRunCase('legenda', 'a legenda cobre as regras que a tela aplica calada', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        /* Cada regra abaixo e aplicada pelo codigo e recusa ou altera o
+           fechamento. Se nao estiver na legenda, o usuario descobre por erro. */
+        $pares = [
+            'data atual ou datas futuras' => 'incluir o dia de hoje nem data futura',
+            'mais de um mês'              => 'no maximo <b>um mes</b>',
+        ];
+        foreach ($pares as $regraNoCodigo => $textoNaLegenda) {
+            runnerAssertContains($regraNoCodigo, $fonte, "A regra \"{$regraNoCodigo}\" saiu do codigo?");
+            runnerAssertContains($textoNaLegenda, $fonte,
+                "O codigo recusa \"{$regraNoCodigo}\" e a legenda nao avisa.");
         }
     }, $summary);
 }
@@ -873,7 +1364,7 @@ function runnerPlacaProximaTests(array &$summary): void
         /* O require antes do include que arrasta o conecta, pelo mesmo motivo
            de sempre: o dispatcher do POST roda dentro daquele include. */
         $posRequire = strpos($ajuste, 'placa_proxima.php');
-        $posPonto = strpos($ajuste, 'include_once "funcoes_ponto.php"');
+        $posPonto = strpos($ajuste, 'require_once __DIR__."/funcoes_ponto.php"');
         runnerAssertTrue($posPonto !== false, 'O ajuste mudou a forma de incluir o funcoes_ponto.php.');
         runnerAssertTrue(
             $posRequire < $posPonto,
@@ -974,17 +1465,34 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
     runnerRunCase('integration', 'escala: a formula do dia do ciclo existe num lugar so', function (): void {
         global $appDir;
 
-        $ponto = runnerReadFile($appDir . '/funcoes_ponto.php');
+        /* A conferencia era por numero de chamadas dentro do funcoes_ponto.php,
+           fixado em 2. O commit a3b82d9 unificou os dois pontos num so e o teste
+           passou a falhar justamente porque a duplicacao que ele vigiava acabou.
+           O que importa nao e quantas chamadas existem, e que ninguem volte a
+           escrever a formula a mao: toda resolucao do dia do ciclo tem de passar
+           pelo diaSemanaDiaDoCiclo(). */
+        $arquivos = ['/funcoes_ponto.php', '/funcoes_dia_semana.php'];
+        $chamadas = 0;
+        foreach ($arquivos as $arquivo) {
+            $fonte = runnerReadFile($appDir . $arquivo);
+            runnerAssertSame(
+                0,
+                preg_match_all('/floor\(\$\w+\s*\/\s*\$\w+\["esca_nb_periodicidade"\]\)/', $fonte),
+                "A formula do dia do ciclo voltou a ser escrita a mao dentro do {$arquivo}."
+            );
+            $chamadas += substr_count($fonte, 'diaSemanaDiaDoCiclo(');
+        }
 
-        runnerAssertSame(
-            0,
-            substr_count($ponto, 'floor($diferenca/$motorista["esca_nb_periodicidade"])'),
-            'A formula do dia do ciclo voltou a ser escrita a mao dentro do funcoes_ponto.php.'
+        runnerAssertTrue(
+            $chamadas > 0,
+            'Ninguem mais chama o diaSemanaDiaDoCiclo(): o dia da escala saiu da funcao compartilhada.'
         );
+
+        /* E a funcao continua existindo num lugar so. */
         runnerAssertSame(
-            2,
-            substr_count($ponto, 'diaSemanaDiaDoCiclo('),
-            'Os dois lugares que resolvem o dia da escala deveriam chamar o diaSemanaDiaDoCiclo().'
+            1,
+            substr_count(runnerReadFile($appDir . '/funcoes_dia_semana.php'), 'function diaSemanaDiaDoCiclo'),
+            'A funcao do dia do ciclo foi duplicada.'
         );
     }, $summary);
 
@@ -2009,7 +2517,7 @@ function runnerDsrViradaTests(array &$summary): void
 
         /* Fim do ramo: a primeira linha do ramo contrario, o do dia COM jornada
            prevista. Ancorar no "}else{" nao serve: ha outro no meio. */
-        $fim = strpos($fonte, 'if(!empty($motorista["para_tx_maxHESemanalDiario"])', $ini);
+        $fim = strpos($fonte, '$limiteDiarioHE = endossoMinutosOuNulo(', $ini);
         runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do ramo.');
 
         $ramo = substr($fonte, $ini, $fim - $ini);
@@ -2079,6 +2587,10 @@ runnerRunCase('source-contracts', 'arquivos principais mantem contratos sensivei
 
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
+runnerOrdemPagamentoTests($summary);
+runnerEspelhoRegrasTests($summary);
+runnerParametrosTests($summary);
+runnerLegendaTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);

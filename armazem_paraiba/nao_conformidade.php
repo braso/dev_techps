@@ -15,7 +15,7 @@
 	// exit;
 
 
-	include "funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto	
+	require_once __DIR__."/funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
 
 	function redirParaAbono(){
 		global $CONTEX;

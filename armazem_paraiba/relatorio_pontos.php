@@ -8,7 +8,7 @@
 		header("Expires: 0");
 	//*/
 
-include "funcoes_ponto.php";
+require_once __DIR__."/funcoes_ponto.php";
 
 function pegarSqlDiaPonto(string $matricula, DateTime $dataInicio, DateTime $dataFim, array $cols): string{
 

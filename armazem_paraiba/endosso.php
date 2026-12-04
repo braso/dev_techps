@@ -4,7 +4,7 @@
 		error_reporting(E_ALL);
 	//*/
 
-	include "funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
+	require_once __DIR__."/funcoes_ponto.php"; // conecta.php importado dentro de funcoes_ponto
 	
 	function endosso_mes_sql(string $buscaData): string{
 		$ym = preg_replace('/[^0-9\\-]/', '', $buscaData);
@@ -131,7 +131,7 @@
 		$condMotorista = (!empty($_POST["busca_motorista"])) ? " AND entidade.enti_nb_id = ".intval($_POST["busca_motorista"]) : "";
 		
 		$motoristas = mysqli_fetch_all(query(
-			"SELECT DISTINCT entidade.enti_nb_id, entidade.*, parametro.para_tx_pagarHEExComPerNeg, parametro.para_tx_tolerancia
+			"SELECT DISTINCT entidade.enti_nb_id, entidade.*, parametro.*
 			 FROM entidade
 			 JOIN endosso ON entidade.enti_nb_id = endosso.endo_nb_entidade
 			 LEFT JOIN parametro ON entidade.enti_nb_parametro = parametro.para_nb_id
@@ -369,7 +369,7 @@
 			$condCargoSetor .= " AND enti_subSetor_id = ".intval($_POST["busca_subsetor"]);
 		}
 
-		$sqlMotorista = "SELECT entidade.*, parametro.para_tx_pagarHEExComPerNeg, parametro.para_tx_inicioAcordo, parametro.para_nb_qDias, parametro.para_tx_tolerancia FROM entidade"
+		$sqlMotorista = "SELECT entidade.*, parametro.* FROM entidade"
 				." LEFT JOIN parametro ON enti_nb_parametro = para_nb_id"
 				." WHERE enti_tx_status = 'ativo'"
 					." AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')"
@@ -506,18 +506,34 @@
 					$endossoCompleto["endo_tx_max50APagar"] = "00:00";
 				}
 
-				$he100Display = strip_tags($totalResumo["he100"] ?? "00:00");
-				$diffSaldoDisplay = strip_tags($totalResumo["diffSaldo"] ?? "00:00");
-				$pagarHEExComPerNeg = ($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao");
-				$limiteDisplay = $endossoCompleto["endo_tx_max50APagar"];
+				/* ── O que a consulta mostra e o que foi GRAVADO ──────────────
+				   Antes aqui se recalculava o pagamento com o parametro atual
+				   do funcionario. Trocar o parametro depois do fechamento
+				   mudava retroativamente a tela, sem o CSV ter mudado, e o
+				   mesmo endosso exibia numero diferente na previa, na consulta
+				   e na impressao.
 
-				// Se pagarHEExComPerNeg = sim e há HE100, o limite é o he100 (independente do sinal do período)
-				if($pagarHEExComPerNeg == "sim" && $he100Display != "00:00" && $limiteDisplay == "00:00"){
-					$limiteDisplay = $he100Display;
+				   Agora le o gravado. O nucleo so entra para endosso antigo,
+				   gravado antes de existir o campo de horas pagas. */
+				$pago50 = strip_tags($totalResumo["he50APagar"] ?? "");
+				$pago100 = strip_tags($totalResumo["he100APagar"] ?? "");
+
+				if($pago50 === "" || $pago100 === ""){
+					$reconstruido = endossoOrdemPagamento([
+						"saldoAnterior"             => $totalResumo["saldoAnterior"] ?? "00:00",
+						"saldoPeriodo"              => $totalResumo["diffSaldo"] ?? "00:00",
+						"he50"                      => $totalResumo["he50"] ?? "00:00",
+						"he100"                     => $totalResumo["he100"] ?? "00:00",
+						"regimeBancoHoras"          => (($motorista["para_tx_banco"] ?? "") === "sim"),
+						"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
+						"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
+						"pagamentoSolicitado"       => $endossoCompleto["endo_tx_max50APagar"],
+					]);
+					$pago50 = $reconstruido["pago50"];
+					$pago100 = $reconstruido["pago100"];
 				}
 
-				$aPagar = calcularHorasAPagar($diffSaldoDisplay, $totalResumo["saldoBruto"], strip_tags($totalResumo["he50"] ?? "00:00"), $he100Display, $limiteDisplay, $pagarHEExComPerNeg);
-				$aPagar = operarHorarios($aPagar, "+");
+				$aPagar = operarHorarios([$pago50, $pago100], "+");
 				$saldoFinal = (!empty($totalResumo["saldoFinal"])? $totalResumo["saldoFinal"]: operarHorarios([$totalResumo["saldoBruto"], $aPagar], "-"));
 
 				if(!empty($totalResumo["desconto_manual"]) && !empty($totalResumo["desconto_faltas_nao_justificadas"]) && ($totalResumo["desconto_manual"] != "00:00" || $totalResumo["desconto_faltas_nao_justificadas"] != "00:00")){

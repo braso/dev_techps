@@ -15,7 +15,7 @@
 		include_once "carregar_ftp.php";
 		unset($interno);
 	}
-	include_once "funcoes_ponto.php";
+	require_once __DIR__."/funcoes_ponto.php";
 
 	function showErrMsg(string $caminhoCompleto, string $errorMsg): string{
 		$fileContent = str_replace("<br>	", "\n	", $errorMsg);
