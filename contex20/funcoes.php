@@ -223,7 +223,7 @@ if(function_exists("index")){
 		}
 
 		// Campos que passaram a existir depois; ausente significa 00:00.
-		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado", "limite_banco"] as $campo){
+		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado", "limite_banco", "pago_banco"] as $campo){
 			if(!isset($resumo[$campo]) || $resumo[$campo] === ""){
 				$resumo[$campo] = "00:00";
 			}
@@ -250,13 +250,14 @@ if(function_exists("index")){
 			]);
 			$resumo["he50APagar"]  = $reconstruido["pago50"];
 			$resumo["he100APagar"] = $reconstruido["pago100"];
+		$resumo["pago_banco"]  = $reconstruido["pagoBanco"];
 			$resumo["saldoFinal"]  = $reconstruido["saldoFinal"];
 		}
 
 		// Formato que gravou o pago mas nao o saldo final.
 		if(!isset($resumo["saldoFinal"]) || $resumo["saldoFinal"] === ""){
 			$resumo["saldoFinal"] = operarHorarios(
-				[$resumo["saldoBruto"] ?? "00:00", $resumo["he50APagar"], $resumo["he100APagar"]],
+				[$resumo["saldoBruto"] ?? "00:00", $resumo["he50APagar"], $resumo["he100APagar"], $resumo["pago_banco"]],
 				"-"
 			);
 		}

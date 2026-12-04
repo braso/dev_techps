@@ -439,9 +439,17 @@ function runnerOrdemPagamentoTests(array &$summary): void
           'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true, 'pagamentoSolicitado' => '03:00'],
          ['pago100' => '03:00', 'pago50' => '00:00', 'descontoManual' => '00:00', 'saldoFinal' => '07:00']],
 
-        ['Pedido acima do disponivel e limitado ao saldo bruto',
+        // Digitado a mao o teto e o credito do periodo: o banco fica intacto.
+        ['Pedido digitado a mao nao passa do credito do periodo',
          ['saldoAnterior' => '02:00', 'saldoPeriodo' => '04:00', 'he100' => '08:00', 'he50' => '02:00',
           'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '20:00'],
+         ['pago100' => '04:00', 'pago50' => '00:00', 'pagoBanco' => '00:00', 'saldoFinal' => '02:00']],
+
+        // Pelo link, que e pedido deliberado de usar tudo, alcanca o saldo bruto.
+        ['Pedido pelo link alcanca o saldo bruto',
+         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '04:00', 'he100' => '08:00', 'he50' => '02:00',
+          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '20:00',
+          'pedidoPodeSacarBanco' => true],
          ['pago100' => '06:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
 
         ['Pedido consome a HE 100% primeiro e a sobra vai para a HE 50%',
@@ -900,6 +908,175 @@ function runnerParametrosTests(array &$summary): void
 }
 
 /**
+ * Regra 5: o pedido na tela saca do banco de horas.
+ *
+ * A especificacao de 04/12/2026 fechou a duvida que ficou em aberto: com
+ * pedido na tela, a HE 50% do periodo E paga mesmo havendo regime de banco de
+ * horas, e a diferenca ate o valor pedido sai do saldo acumulado, limitada ao
+ * saldo positivo. O documento traz o caso com numeros, e e ele que esta aqui.
+ */
+function runnerSaqueBancoTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/calculo_endosso.php';
+
+    $doDocumento = [
+        'saldoAnterior' => '60:00',   /* banco */
+        'saldoPeriodo'  => '04:00',
+        'he100'         => '00:00',
+        'he50'          => '04:00',   /* "Periodo 4h 50%" */
+        'regimeBancoHoras' => true,
+        'pedidoPodeSacarBanco' => true,   /* valor escrito pelo link */
+    ];
+
+    runnerRunCase('saque-banco', 'o exemplo do documento: pede 64, paga 4 do periodo e 60 do banco', function () use ($doDocumento): void {
+        $r = endossoOrdemPagamento($doDocumento + ['pagamentoSolicitado' => '64:00']);
+        runnerAssertSame('00:00', $r['pago100'],   'Nao ha HE 100% trabalhada.');
+        runnerAssertSame('04:00', $r['pago50'],    'A HE 50% do periodo e paga, apesar do banco de horas.');
+        runnerAssertSame('60:00', $r['pagoBanco'], 'A diferenca sai do saldo acumulado.');
+        runnerAssertSame('64:00', $r['totalPago'], 'O total pago e o que foi pedido.');
+        runnerAssertSame('00:00', $r['saldoFinal'], 'Bruto 64:00 menos pago 64:00.');
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'o exemplo do documento: pede 60, paga 4 do periodo e 56 do banco', function () use ($doDocumento): void {
+        /* "Se o usuario digitar apenas 60 deve descontar as 4 do periodo e 56
+           do banco se houver saldo" - a HE do periodo e consumida primeiro. */
+        $r = endossoOrdemPagamento($doDocumento + ['pagamentoSolicitado' => '60:00']);
+        runnerAssertSame('04:00', $r['pago50'],    'As 4h do periodo saem primeiro.');
+        runnerAssertSame('56:00', $r['pagoBanco'], 'E 56h completam a partir do banco.');
+        runnerAssertSame('60:00', $r['totalPago'], 'Total pedido, total pago.');
+        runnerAssertSame('04:00', $r['saldoFinal'], 'Sobram as 4h que nao foram sacadas.');
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'digitado a mao, o pedido nao passa do credito do periodo', function (): void {
+        /* "(se nao clicar em Inserir todo o saldo possivel. Deve limitar a
+           pagar somente as horas 50% que estiverem disponiveis dentro do
+           periodo)". E o mesmo caso do documento, mas SEM o link: o banco de
+           60:00 fica intacto. Um numero errado digitado na pressa nao pode
+           esvaziar o banco de horas de ninguem. */
+        $aMao = [
+            'saldoAnterior' => '60:00', 'saldoPeriodo' => '04:00',
+            'he100' => '00:00', 'he50' => '04:00', 'regimeBancoHoras' => true,
+        ];
+        foreach (['64:00', '60:00', '04:00'] as $pedido) {
+            $r = endossoOrdemPagamento($aMao + ['pagamentoSolicitado' => $pedido]);
+            runnerAssertSame('04:00', $r['tetoAplicado'],
+                "Pedido {$pedido} digitado: o teto e o credito do periodo.");
+            runnerAssertSame('00:00', $r['pagoBanco'], 'Sem link nao ha saque do banco.');
+            runnerAssertSame('04:00', $r['totalPago'], 'Paga-se so o que o periodo tem.');
+            runnerAssertSame('60:00', $r['saldoFinal'], 'O banco fica intacto.');
+        }
+        runnerAssertSame('pedido digitado, limitado ao periodo',
+            endossoOrdemPagamento($aMao + ['pagamentoSolicitado' => '64:00'])['origemTeto'],
+            'A origem do teto tem de dizer qual dos dois caminhos valeu.');
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'a prioridade HE 100% primeiro vale nos dois caminhos', function (): void {
+        foreach ([false, true] as $peloLink) {
+            $r = endossoOrdemPagamento([
+                'saldoAnterior' => '60:00', 'saldoPeriodo' => '10:00',
+                'he100' => '06:00', 'he50' => '04:00', 'regimeBancoHoras' => true,
+                'pagamentoSolicitado' => '08:00', 'pedidoPodeSacarBanco' => $peloLink,
+            ]);
+            runnerAssertSame('06:00', $r['pago100'], 'A HE 100% consome o teto primeiro.');
+            runnerAssertSame('02:00', $r['pago50'],  'A sobra vai para a HE 50%.');
+            runnerAssertSame('00:00', $r['pagoBanco'], 'O pedido caberia na HE: nao saca banco.');
+        }
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'a marca do link vale so para o valor que ele escreveu', function () use ($appDir): void {
+        /* O campo oculto guarda o VALOR que o link escreveu, nao um sim/nao.
+           Se o usuario digitar por cima, trocar de funcionario ou mudar as
+           datas, o valor deixa de casar e o teto volta a ser o periodo. Sem
+           isso, uma marca velha autorizaria um saque que ninguem pediu. */
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        runnerAssertContains('$_POST["saldoViaLink"] = $_POST["extraPago"];', $fonte,
+            'O link tem de gravar o proprio valor como marca.');
+        runnerAssertContains('=== trim(strval($_POST["extraPago"] ?? ""))', $fonte,
+            'O saque so pode ser autorizado se a marca casar com o campo.');
+        runnerAssertContains("if(m){m.value='';}", $fonte,
+            'Digitar no campo tem de apagar a marca do link.');
+        runnerAssertSame(0, substr_count($fonte, '"saldoViaLink"] = "sim"'),
+            'A marca nao pode voltar a ser um sim/nao, que sobrevive a troca de funcionario.');
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'o saque respeita o saldo positivo e nunca o inventa', function (): void {
+        /* "limitando-se ao saldo positivo". Pedir 500 com 14:00 de saldo bruto
+           paga 14:00, nao 500. */
+        $r = endossoOrdemPagamento([
+            'saldoAnterior' => '10:00', 'saldoPeriodo' => '04:00',
+            'he100' => '00:00', 'he50' => '04:00',
+            'regimeBancoHoras' => true, 'pagamentoSolicitado' => '500:00',
+            'pedidoPodeSacarBanco' => true,   /* pelo link */
+        ]);
+        runnerAssertSame('14:00', $r['tetoAplicado'], 'Pelo link, o teto e o saldo bruto menos faltas.');
+        runnerAssertSame('14:00', $r['totalPago'],    'Paga-se o que existe, nao o que foi pedido.');
+        runnerAssertSame('00:00', $r['saldoFinal'],   'O saldo nao pode ficar negativo por saque.');
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'o saque do banco nao existe sem pedido', function (): void {
+        /* A ordem automatica nao saca banco nenhum: ela paga HE classificada e
+           so. Se isto quebrar, o fechamento automatico passou a esvaziar o
+           banco de horas de todo mundo. */
+        foreach ([true, false] as $banco) {
+            $r = endossoOrdemPagamento([
+                'saldoAnterior' => '60:00', 'saldoPeriodo' => '10:00',
+                'he100' => '02:00', 'he50' => '08:00',
+                'regimeBancoHoras' => $banco,
+            ]);
+            runnerAssertSame('00:00', $r['pagoBanco'],
+                'Sem pedido na tela nao ha saque do banco, com ou sem regime.');
+        }
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'com banco de horas a ordem automatica ainda nao paga a HE 50%', function (): void {
+        /* A mudanca da Regra 5 nao pode ter vazado para a ordem automatica. */
+        $auto = endossoOrdemPagamento([
+            'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+            'he100' => '02:00', 'he50' => '08:00', 'regimeBancoHoras' => true,
+        ]);
+        runnerAssertSame('00:00', $auto['pago50'],    'Com banco e sem pedido, a HE 50% vai ao banco.');
+        runnerAssertSame('02:00', $auto['totalPago'], 'Paga-se so a HE 100%.');
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'os cinco exemplos da especificacao seguem fechando', function (): void {
+        $casos = [
+            ['00:00', '02:00', '01:00', '10:00', false, true,  '10:00', '00:00', '00:00'],
+            ['00:00', '14:00', '04:00', '10:00', false, true,  '10:00', '04:00', '00:00'],
+            ['00:00', '02:00', '01:00', '10:00', true,  false, '02:00', '00:00', '00:00'],
+            ['02:00', '02:00', '01:00', '10:00', true,  false, '02:00', '00:00', '02:00'],
+            ['02:00', '16:00', '04:00', '10:00', true,  false, '10:00', '00:00', '08:00'],
+        ];
+        foreach ($casos as $i => [$sa, $sp, $h5, $h1, $banco, $pn, $e100, $e50, $esf]) {
+            $r = endossoOrdemPagamento([
+                'saldoAnterior' => $sa, 'saldoPeriodo' => $sp,
+                'he50' => $h5, 'he100' => $h1,
+                'regimeBancoHoras' => $banco, 'pagarHEComPeriodoNegativo' => $pn,
+            ]);
+            $n = $i + 1;
+            runnerAssertSame($e100, $r['pago100'],    "Exemplo {$n}: HE 100% paga.");
+            runnerAssertSame($e50,  $r['pago50'],     "Exemplo {$n}: HE 50% paga.");
+            runnerAssertSame($esf,  $r['saldoFinal'], "Exemplo {$n}: saldo final.");
+            runnerAssertSame('00:00', $r['pagoBanco'], "Exemplo {$n}: sem pedido, sem saque.");
+        }
+    }, $summary);
+
+    runnerRunCase('saque-banco', 'o total pago continua sendo a soma das tres parcelas', function (): void {
+        /* Se o total deixar de fechar com as parcelas, a folha e o endosso
+           passam a contar historias diferentes. */
+        foreach ([['64:00', true], ['10:00', false], ['', true], ['', false]] as [$pedido, $banco]) {
+            $r = endossoOrdemPagamento([
+                'saldoAnterior' => '60:00', 'saldoPeriodo' => '04:00',
+                'he100' => '01:00', 'he50' => '03:00',
+                'regimeBancoHoras' => $banco, 'pagamentoSolicitado' => $pedido,
+            ]);
+            $soma = endossoMinutos($r['pago100']) + endossoMinutos($r['pago50']) + endossoMinutos($r['pagoBanco']);
+            runnerAssertSame(endossoMinutos($r['totalPago']), $soma,
+                'Total pago tem de ser HE 100% + HE 50% + saque do banco.');
+        }
+    }, $summary);
+}
+/**
  * A legenda e a ajuda dos campos tem de descrever o codigo.
  *
  * Texto de tela que promete mais do que o sistema faz e pior do que texto
@@ -926,32 +1103,47 @@ function runnerLegendaTests(array &$summary): void
         runnerAssertSame('10:00', $branco['totalPago'], 'Em branco segue a ordem automatica.');
         runnerAssertSame('00:00', $zero['totalPago'],   'Zero pedido e zero pago.');
         runnerAssertSame('periodo positivo', $branco['origemTeto'], 'Em branco o teto vem da regra.');
-        runnerAssertSame('pedido na tela',   $zero['origemTeto'],   'Zero digitado e pedido, nao ausencia.');
+        runnerAssertSame('pedido digitado, limitado ao periodo', $zero['origemTeto'],
+			'Zero digitado e pedido, nao ausencia.');
     }, $summary);
 
-    runnerRunCase('legenda', 'com banco de horas o pedido nao alcanca a HE 50%', function (): void {
-        /* A legenda dizia que "Sim" libera o campo "para voce definir quanto
-           pagar", o que se le como "paga o que eu digitar". Com regime de banco
-           de horas o que sobra do pedido NAO vira HE 50% paga. */
-        $base = [
-            'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
-            'he100' => '02:00', 'he50' => '08:00',
-            'pagamentoSolicitado' => '10:00',
-        ];
-        $com = endossoOrdemPagamento($base + ['regimeBancoHoras' => true]);
-        $sem = endossoOrdemPagamento($base + ['regimeBancoHoras' => false]);
+    runnerRunCase('legenda', 'com banco de horas o pedido ALCANCA a HE 50% e saca o banco', function (): void {
+		/* Este caso ja afirmou o contrario. A especificacao de 03/12 dizia que
+		   a HE 50% e paga "apenas quando nao ha regime de banco de horas", sem
+		   distinguir ordem automatica de pedido na tela, e o codigo bloqueava a
+		   HE 50% nos dois casos. A de 04/12 fechou a duvida com numeros: com
+		   pedido, a HE 50% do periodo e paga e a diferenca sai do banco. O
+		   bloqueio vale so para a ordem automatica. */
+		$base = [
+			'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+			'he100' => '02:00', 'he50' => '08:00',
+			'pagamentoSolicitado' => '10:00',
+		];
+		$com = endossoOrdemPagamento($base + ['regimeBancoHoras' => true]);
+		$sem = endossoOrdemPagamento($base + ['regimeBancoHoras' => false]);
 
-        runnerAssertSame('10:00', $com['tetoAplicado'], 'O teto pedido e aceito nos dois casos.');
-        runnerAssertSame('02:00', $com['totalPago'],
-            'Com banco de horas paga-se so a HE 100%: pedir mais nao aumenta nada.');
-        runnerAssertSame('10:00', $sem['totalPago'], 'Sem banco o pedido alcanca a HE 50%.');
-    }, $summary);
+		runnerAssertSame('08:00', $com['pago50'],
+			'Com pedido, a HE 50% do periodo e paga mesmo havendo banco de horas.');
+		runnerAssertSame('10:00', $com['totalPago'], 'O pedido e atendido por inteiro.');
+		runnerAssertSame($sem['totalPago'], $com['totalPago'],
+			'Com pedido, o regime de banco nao muda o total pago.');
+
+		/* E a ordem automatica, sem pedido, segue distinguindo. */
+		$autoCom = endossoOrdemPagamento([
+			'saldoAnterior' => '00:00', 'saldoPeriodo' => '10:00',
+			'he100' => '02:00', 'he50' => '08:00', 'regimeBancoHoras' => true,
+		]);
+		runnerAssertSame('00:00', $autoCom['pago50'],
+			'Sem pedido e com banco, a HE 50% continua indo para o banco.');
+	}, $summary);
 
     runnerRunCase('legenda', 'a tela nao repete afirmacoes que o codigo desmente', function () use ($appDir): void {
         $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
         $erradas = [
             'Em branco ou 00:00'   => 'A ajuda voltou a dizer que 00:00 equivale a em branco.',
             'So aparece para administrador' => 'A legenda voltou a dizer que so administrador ve a Empresa.',
+			'nao vai para a HE 50%' => 'A legenda voltou a dizer que o pedido nao alcanca a HE 50%.',
+			'pedir mais do que a HE 100% trabalhada nao aumenta' => 'A legenda voltou a negar o saque do banco.',
         ];
         foreach ($erradas as $texto => $porque) {
             runnerAssertSame(0, substr_count($fonte, $texto), $porque);
@@ -2591,6 +2783,7 @@ runnerOrdemPagamentoTests($summary);
 runnerEspelhoRegrasTests($summary);
 runnerParametrosTests($summary);
 runnerLegendaTests($summary);
+runnerSaqueBancoTests($summary);
 
 runnerPrintLine('Executando testes do selo da rubrica...');
 runnerSeloRubricaTests($summary);
