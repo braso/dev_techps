@@ -22,6 +22,7 @@ deployment:
     - export DEMO=/home/devtechpsgj/public_html/dev/demo
     - export TRANS_ROCHA=/home/devtechpsgj/public_html/dev/trans_rocha
     - export TECHPS=/home/devtechpsgj/public_html/dev/techps
+    - export HELENA_TRANSPORTES=/home/devtechpsgj/public_html/dev/helena_transportes
 
 
 
@@ -43,5 +44,7 @@ deployment:
     - /bin/cp -R $DOMAIN $DEMO   
     - /bin/cp -R $DOMAIN $TRANS_ROCHA 
     - /bin/cp -R $DOMAIN $TECHPS 
+    - /bin/cp -R $DOMAIN $HELENA_TRANSPORTES
+
 
     
