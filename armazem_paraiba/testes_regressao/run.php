@@ -439,17 +439,10 @@ function runnerOrdemPagamentoTests(array &$summary): void
           'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => true, 'pagamentoSolicitado' => '03:00'],
          ['pago100' => '03:00', 'pago50' => '00:00', 'descontoManual' => '00:00', 'saldoFinal' => '07:00']],
 
-        // Digitado a mao o teto e o credito do periodo: o banco fica intacto.
-        ['Pedido digitado a mao nao passa do credito do periodo',
+        // O pedido e um total a pagar: alcanca o saldo acumulado, nao so a H.E.
+        ['Pedido na tela alcanca o saldo acumulado, nao so a HE do periodo',
          ['saldoAnterior' => '02:00', 'saldoPeriodo' => '04:00', 'he100' => '08:00', 'he50' => '02:00',
           'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '20:00'],
-         ['pago100' => '04:00', 'pago50' => '00:00', 'pagoBanco' => '00:00', 'saldoFinal' => '02:00']],
-
-        // Pelo link, que e pedido deliberado de usar tudo, alcanca o saldo bruto.
-        ['Pedido pelo link alcanca o saldo bruto',
-         ['saldoAnterior' => '02:00', 'saldoPeriodo' => '04:00', 'he100' => '08:00', 'he50' => '02:00',
-          'regimeBancoHoras' => true, 'pagarHEComPeriodoNegativo' => false, 'pagamentoSolicitado' => '20:00',
-          'pedidoPodeSacarBanco' => true],
          ['pago100' => '06:00', 'pago50' => '00:00', 'saldoFinal' => '00:00']],
 
         ['Pedido consome a HE 100% primeiro e a sobra vai para a HE 50%',
@@ -926,7 +919,6 @@ function runnerSaqueBancoTests(array &$summary): void
         'he100'         => '00:00',
         'he50'          => '04:00',   /* "Periodo 4h 50%" */
         'regimeBancoHoras' => true,
-        'pedidoPodeSacarBanco' => true,   /* valor escrito pelo link */
     ];
 
     runnerRunCase('saque-banco', 'o exemplo do documento: pede 64, paga 4 do periodo e 60 do banco', function () use ($doDocumento): void {
@@ -948,27 +940,36 @@ function runnerSaqueBancoTests(array &$summary): void
         runnerAssertSame('04:00', $r['saldoFinal'], 'Sobram as 4h que nao foram sacadas.');
     }, $summary);
 
-    runnerRunCase('saque-banco', 'digitado a mao, o pedido nao passa do credito do periodo', function (): void {
-        /* "(se nao clicar em Inserir todo o saldo possivel. Deve limitar a
-           pagar somente as horas 50% que estiverem disponiveis dentro do
-           periodo)". E o mesmo caso do documento, mas SEM o link: o banco de
-           60:00 fica intacto. Um numero errado digitado na pressa nao pode
-           esvaziar o banco de horas de ninguem. */
-        $aMao = [
+    runnerRunCase('saque-banco', 'o pedido digitado alcanca o banco: o caso que reprovou em producao', function (): void {
+        /* O pedido e um TOTAL A PAGAR, venha do link ou do teclado:
+           "Se o usuario digitar apenas 60 deve descontar as 4 do periodo e
+           56 do banco se houver saldo".
+
+           Houve uma versao que lia o parentese do mesmo paragrafo como se
+           digitar limitasse o teto ao periodo. Em producao, no endosso 485,
+           um pedido de 60:00 virou teto de 26:15 e pagou 05:15 - o teto
+           virou mentira, porque o pagamento ficava preso a HE classificada.
+           Foi rejeitado. Este caso existe para isso nao voltar. */
+        $base = [
             'saldoAnterior' => '60:00', 'saldoPeriodo' => '04:00',
             'he100' => '00:00', 'he50' => '04:00', 'regimeBancoHoras' => true,
         ];
-        foreach (['64:00', '60:00', '04:00'] as $pedido) {
-            $r = endossoOrdemPagamento($aMao + ['pagamentoSolicitado' => $pedido]);
-            runnerAssertSame('04:00', $r['tetoAplicado'],
-                "Pedido {$pedido} digitado: o teto e o credito do periodo.");
-            runnerAssertSame('00:00', $r['pagoBanco'], 'Sem link nao ha saque do banco.');
-            runnerAssertSame('04:00', $r['totalPago'], 'Paga-se so o que o periodo tem.');
-            runnerAssertSame('60:00', $r['saldoFinal'], 'O banco fica intacto.');
-        }
-        runnerAssertSame('pedido digitado, limitado ao periodo',
-            endossoOrdemPagamento($aMao + ['pagamentoSolicitado' => '64:00'])['origemTeto'],
-            'A origem do teto tem de dizer qual dos dois caminhos valeu.');
+        $r = endossoOrdemPagamento($base + ['pagamentoSolicitado' => '60:00']);
+        runnerAssertSame('60:00', $r['tetoAplicado'], 'O teto e o pedido, limitado ao saldo bruto.');
+        runnerAssertSame('04:00', $r['pago50'],      'As 4h de H.E. 50% do periodo saem primeiro.');
+        runnerAssertSame('56:00', $r['pagoBanco'],   'As 56h que faltam saem do banco.');
+        runnerAssertSame('60:00', $r['totalPago'],   'O total pago e o que foi pedido.');
+        runnerAssertSame('04:00', $r['saldoFinal'],  'Do bruto de 64:00 sobram as 04:00 nao pedidas.');
+
+        /* O numero exato do endosso 485: periodo 26:15, H.E. 50% 05:15. */
+        $edivan = endossoOrdemPagamento([
+            'saldoAnterior' => '100:00', 'saldoPeriodo' => '26:15',
+            'he100' => '00:00', 'he50' => '05:15', 'regimeBancoHoras' => true,
+            'pagarHEComPeriodoNegativo' => true, 'pagamentoSolicitado' => '60:00',
+        ]);
+        runnerAssertSame('60:00', $edivan['totalPago'],
+            'Pedir 60:00 tem de pagar 60:00, nao as 05:15 da H.E. classificada.');
+        runnerAssertSame('54:45', $edivan['pagoBanco'], 'O que falta vem do banco.');
     }, $summary);
 
     runnerRunCase('saque-banco', 'a prioridade HE 100% primeiro vale nos dois caminhos', function (): void {
@@ -976,28 +977,12 @@ function runnerSaqueBancoTests(array &$summary): void
             $r = endossoOrdemPagamento([
                 'saldoAnterior' => '60:00', 'saldoPeriodo' => '10:00',
                 'he100' => '06:00', 'he50' => '04:00', 'regimeBancoHoras' => true,
-                'pagamentoSolicitado' => '08:00', 'pedidoPodeSacarBanco' => $peloLink,
+                'pagamentoSolicitado' => '08:00',
             ]);
             runnerAssertSame('06:00', $r['pago100'], 'A HE 100% consome o teto primeiro.');
             runnerAssertSame('02:00', $r['pago50'],  'A sobra vai para a HE 50%.');
             runnerAssertSame('00:00', $r['pagoBanco'], 'O pedido caberia na HE: nao saca banco.');
         }
-    }, $summary);
-
-    runnerRunCase('saque-banco', 'a marca do link vale so para o valor que ele escreveu', function () use ($appDir): void {
-        /* O campo oculto guarda o VALOR que o link escreveu, nao um sim/nao.
-           Se o usuario digitar por cima, trocar de funcionario ou mudar as
-           datas, o valor deixa de casar e o teto volta a ser o periodo. Sem
-           isso, uma marca velha autorizaria um saque que ninguem pediu. */
-        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
-        runnerAssertContains('$_POST["saldoViaLink"] = $_POST["extraPago"];', $fonte,
-            'O link tem de gravar o proprio valor como marca.');
-        runnerAssertContains('=== trim(strval($_POST["extraPago"] ?? ""))', $fonte,
-            'O saque so pode ser autorizado se a marca casar com o campo.');
-        runnerAssertContains("if(m){m.value='';}", $fonte,
-            'Digitar no campo tem de apagar a marca do link.');
-        runnerAssertSame(0, substr_count($fonte, '"saldoViaLink"] = "sim"'),
-            'A marca nao pode voltar a ser um sim/nao, que sobrevive a troca de funcionario.');
     }, $summary);
 
     runnerRunCase('saque-banco', 'o saque respeita o saldo positivo e nunca o inventa', function (): void {
@@ -1007,7 +992,6 @@ function runnerSaqueBancoTests(array &$summary): void
             'saldoAnterior' => '10:00', 'saldoPeriodo' => '04:00',
             'he100' => '00:00', 'he50' => '04:00',
             'regimeBancoHoras' => true, 'pagamentoSolicitado' => '500:00',
-            'pedidoPodeSacarBanco' => true,   /* pelo link */
         ]);
         runnerAssertSame('14:00', $r['tetoAplicado'], 'Pelo link, o teto e o saldo bruto menos faltas.');
         runnerAssertSame('14:00', $r['totalPago'],    'Paga-se o que existe, nao o que foi pedido.');
@@ -1103,7 +1087,7 @@ function runnerLegendaTests(array &$summary): void
         runnerAssertSame('10:00', $branco['totalPago'], 'Em branco segue a ordem automatica.');
         runnerAssertSame('00:00', $zero['totalPago'],   'Zero pedido e zero pago.');
         runnerAssertSame('periodo positivo', $branco['origemTeto'], 'Em branco o teto vem da regra.');
-        runnerAssertSame('pedido digitado, limitado ao periodo', $zero['origemTeto'],
+        runnerAssertSame('pedido na tela', $zero['origemTeto'],
 			'Zero digitado e pedido, nao ausencia.');
     }, $summary);
 

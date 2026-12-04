@@ -73,7 +73,7 @@
 
 if (!defined("ENDOSSO_REGRA_VERSAO")) {
 	/** Gravada em cada endosso, para que o passado nao seja reinterpretado. */
-	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.2");
+	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.3");
 
 	/** Ver PENDENCIA P1. */
 	define("ENDOSSO_ORDEM_AUTOMATICA_SEMPRE", true);
@@ -160,8 +160,6 @@ if (!function_exists("endossoOrdemPagamento")) {
 	 *   regimeBancoHoras            bool   para_tx_banco
 	 *   pagarHEComPeriodoNegativo   bool   para_tx_pagarHEExComPerNeg
 	 *   pagamentoSolicitado         string hh:mm ou "" - tela, "Pagar HE = Sim"
-	 *   pedidoPodeSacarBanco        bool - o valor veio do link "Inserir todo o
-	 *                               saldo possivel". Digitado a mao, false.
 	 *   descontoSolicitado          string hh:mm ou "" - tela, "Descontar atrasos"
 	 *   zerarSaldoNegativo          bool   tela
 	 *   descontoFaltas              string hh:mm, faltas nao justificadas
@@ -188,7 +186,6 @@ if (!function_exists("endossoOrdemPagamento")) {
 
 		$temPedido = isset($e["pagamentoSolicitado"]) && trim((string)$e["pagamentoSolicitado"]) !== "";
 		$pedido = $temPedido ? max(0, endossoMinutos($e["pagamentoSolicitado"])) : 0;
-		$podeSacarBanco = !empty($e["pedidoPodeSacarBanco"]);
 
 		/* O sinal digitado em "Horas a descontar" e ignorado: desconto sempre
 		   subtrai. Quem digita -02:00 e quem digita 02:00 quer a mesma coisa. */
@@ -205,28 +202,21 @@ if (!function_exists("endossoOrdemPagamento")) {
 		   Um unico lugar decide o teto, e a origem dele fica registrada.
 		   Nao existe regra que ligue pagamento por fora deste bloco. */
 		if ($temPedido) {
-			/* Regra 5: a quantidade pedida na tela.
-
-			   O alcance depende de COMO o valor entrou no campo, e e a propria
-			   especificacao que separa os dois: "se nao clicar em Inserir todo o
-			   saldo possivel, deve limitar a pagar somente as horas que estiverem
-			   disponiveis dentro do periodo".
-
-			   Digitado a mao, o teto e o CREDITO DO PERIODO: um numero errado
-			   digitado na pressa nao pode esvaziar o banco de horas de ninguem.
-			   Pelo link, que e um pedido deliberado de usar tudo, o teto e o saldo
-			   bruto e o banco pode ser sacado.
-
-			   A prioridade nao muda nos dois casos: HE 100% primeiro. */
-			if ($podeSacarBanco) {
-				$disponivel = max(0, $saldoBruto - $descontoFaltas);
-				$origemTeto = "pedido pelo link, alcanca o banco";
-				$baseTeto = "bruto menos faltas";
-			} else {
-				$disponivel = max(0, $saldoPeriodo - $descontoFaltas);
-				$origemTeto = "pedido digitado, limitado ao periodo";
-				$baseTeto = "periodo menos faltas";
-			}
+			/* Regra 5: a quantidade pedida na tela e um TOTAL A PAGAR.
+			
+			   Atendido nesta ordem: HE 100%, HE 50% do periodo e, no que faltar, o
+			   saldo acumulado - sempre limitado ao saldo positivo. E o exemplo da
+			   especificacao: "Se o usuario digitar apenas 60 deve descontar as 4 do
+			   periodo e 56 do banco se houver saldo".
+			
+			   Houve uma tentativa de ler o parentese do mesmo paragrafo como se
+			   digitar limitasse o teto ao periodo, reservando o banco para o link.
+			   Em producao isso pagou 05:15 de um teto de 26:15, porque o pagamento
+			   ficava preso a HE classificada, e foi rejeitado. O exemplo acima, que
+			   fala em DIGITAR, e o que vale. */
+			$disponivel = max(0, $saldoBruto - $descontoFaltas);
+			$origemTeto = "pedido na tela";
+			$baseTeto = "bruto menos faltas";
 			$teto = min($pedido, $disponivel);
 			$trilha[] = "Pedido na tela " . endossoHoras($pedido)
 				. ", disponivel " . endossoHoras($disponivel)
@@ -277,7 +267,7 @@ if (!function_exists("endossoOrdemPagamento")) {
 		   garante que nada disso passa do saldo bruto menos as faltas. */
 		if ($temPedido) {
 			$pago50 = min($he50, max(0, $sobra));
-			$pagoBanco = $podeSacarBanco ? max(0, $sobra - $pago50) : 0;
+			$pagoBanco = max(0, $sobra - $pago50);
 			$trilha[] = "HE 50%: pedido na tela, trabalhada " . endossoHoras($he50)
 				. ", paga " . endossoHoras($pago50)
 				. ($comBanco ? " (o pedido alcanca a HE 50% mesmo com banco de horas)" : "");
