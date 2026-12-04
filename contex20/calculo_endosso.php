@@ -36,10 +36,13 @@
  *    Sem regime de banco de horas: 00:00 - nada atravessa o fechamento.
  *
  * 5. "Pagar Horas Extras = Sim" na tela
- *    Substitui o valor da ordem automatica pela quantidade pedida, limitada
- *    ao saldo disponivel. Pode consumir o banco de horas, por isso o teto e o
- *    saldo bruto e nao o saldo do periodo. A prioridade continua sendo
- *    HE 100% primeiro.
+ *    O valor digitado e a quantidade de HE 50% + banco a pagar. A HE 100%
+ *    fica FORA do campo: ela e paga antes, pela ordem automatica, e nao pode
+ *    ser limitada nem anulada pelo pedido. O periodo disponivel para a
+ *    HE 50% e o saldo do periodo menos a HE 100% e as faltas; o banco cobre o
+ *    restante, limitado ao saldo positivo. Ex.: periodo 26:15 com HE 100%
+ *    21:07 e banco 143:14 -> disponivel do pedido 148:22; pedido de 60:00
+ *    paga 05:08 do periodo e 54:52 do banco.
  *
  * ---------------------------------------------------------------------------
  * PENDENCIAS - pontos em que a especificacao nao fecha
@@ -73,7 +76,7 @@
 
 if (!defined("ENDOSSO_REGRA_VERSAO")) {
 	/** Gravada em cada endosso, para que o passado nao seja reinterpretado. */
-	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.3");
+	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.5");
 
 	/** Ver PENDENCIA P1. */
 	define("ENDOSSO_ORDEM_AUTOMATICA_SEMPRE", true);
@@ -198,33 +201,58 @@ if (!function_exists("endossoOrdemPagamento")) {
 		$trilha[] = "Saldo bruto = anterior " . endossoHoras($saldoAnterior)
 			. " + periodo " . endossoHoras($saldoPeriodo) . " = " . endossoHoras($saldoBruto);
 
+		/* A HE 100% e paga pela ordem automatica e fica FORA do campo
+		   "Max. de HE Semanal a pagar": ela nao entra no pedido manual. */
+		$tetoAutomatico = 0;
+		if ($saldoPeriodo < 0) {
+			$tetoAutomatico = $pagarPerNeg ? $he100 : 0;
+		} elseif ($saldoPeriodo > 0) {
+			$tetoAutomatico = $pagarPerNeg ? max($saldoPeriodo, $he100) : $saldoPeriodo;
+		}
+		$pago100 = min($he100, $tetoAutomatico);
+		$pago50Automatico = $comBanco
+			? 0
+			: min($he50, max(0, $tetoAutomatico - $pago100));
+
 		/* ── Teto do pagamento ──────────────────────────────────────────
 		   Um unico lugar decide o teto, e a origem dele fica registrada.
 		   Nao existe regra que ligue pagamento por fora deste bloco. */
 		if ($temPedido) {
-			/* Regra 5: a quantidade pedida na tela e um TOTAL A PAGAR.
-			
-			   Atendido nesta ordem: HE 100%, HE 50% do periodo e, no que faltar, o
-			   saldo acumulado - sempre limitado ao saldo positivo. E o exemplo da
-			   especificacao: "Se o usuario digitar apenas 60 deve descontar as 4 do
-			   periodo e 56 do banco se houver saldo".
-			
-			   Houve uma tentativa de ler o parentese do mesmo paragrafo como se
-			   digitar limitasse o teto ao periodo, reservando o banco para o link.
-			   Em producao isso pagou 05:15 de um teto de 26:15, porque o pagamento
-			   ficava preso a HE classificada, e foi rejeitado. O exemplo acima, que
-			   fala em DIGITAR, e o que vale. */
-			$disponivel = max(0, $saldoBruto - $descontoFaltas);
-			$origemTeto = "pedido na tela";
-			$baseTeto = "bruto menos faltas";
+			/* Regra 5: o pedido da tela e a quantidade de HE 50% + banco a
+			   pagar. A HE 100% nao entra nesta conta: ela ja foi paga acima,
+			   pela ordem automatica.
+
+			   O periodo disponivel para a HE 50% e o que sobra do saldo do
+			   periodo depois da HE 100% e das faltas. O banco entra apenas na
+			   parte positiva e absorve eventual resto negativo do periodo.
+			   Ex.: periodo 26:15, HE 100% 21:07 -> sobram 05:08 para HE 50%;
+			   banco 143:14 -> disponivel para o pedido = 148:22. Pedido de
+			   60:00 paga 05:08 do periodo e 54:52 do banco. */
+			$restantePeriodo = $saldoPeriodo - $pago100 - $descontoFaltas;
+			$periodoHE50Disponivel = min($he50, max(0, $restantePeriodo));
+			$bancoDisponivel = max(0, $saldoAnterior + min(0, $restantePeriodo));
+			$disponivel = $periodoHE50Disponivel + $bancoDisponivel;
 			$teto = min($pedido, $disponivel);
+			$pago50 = min($he50, $periodoHE50Disponivel, $teto);
+			$pagoBanco = max(0, $teto - $pago50);
+			$origemTeto = "pedido na tela (HE 50% + banco)";
+
+			$trilha[] = "HE 100%: trabalhada " . endossoHoras($he100)
+				. ", paga " . endossoHoras($pago100) . " (fora do pedido)";
 			$trilha[] = "Pedido na tela " . endossoHoras($pedido)
-				. ", disponivel " . endossoHoras($disponivel)
-				. " (" . $baseTeto . " " . endossoHoras($descontoFaltas) . ")"
+				. " (HE 50% + banco), periodo disponivel " . endossoHoras($periodoHE50Disponivel)
+				. ", banco disponivel " . endossoHoras($bancoDisponivel)
 				. " -> teto " . endossoHoras($teto);
+			$trilha[] = "HE 50%: trabalhada " . endossoHoras($he50)
+				. ", paga " . endossoHoras($pago50)
+				. ($comBanco ? " (o pedido alcanca a HE 50% mesmo com banco de horas)" : "");
+			if ($pagoBanco > 0) {
+				$trilha[] = "Saque do banco: " . endossoHoras($pagoBanco)
+					. " completam o pedido a partir do saldo acumulado";
+			}
 		} elseif ($saldoPeriodo < 0) {
 			// Regra 1.
-			$teto = $pagarPerNeg ? $he100 : 0;
+			$teto = $tetoAutomatico;
 			$origemTeto = $pagarPerNeg ? "periodo negativo, parametro paga HE 100%" : "periodo negativo";
 			$trilha[] = "Periodo negativo: " . ($pagarPerNeg
 				? "parametro manda pagar a HE 100% integral -> teto " . endossoHoras($teto)
@@ -236,7 +264,7 @@ if (!function_exists("endossoOrdemPagamento")) {
 			$trilha[] = "Periodo zerado: a compensacao diaria consumiu tudo, nada a pagar";
 		} else {
 			// Regra 3.1: o credito positivo do periodo e o teto.
-			$teto = $pagarPerNeg ? max($saldoPeriodo, $he100) : $saldoPeriodo;
+			$teto = $tetoAutomatico;
 			$origemTeto = $pagarPerNeg ? "periodo positivo, parametro paga HE 100% integral" : "periodo positivo";
 			$trilha[] = "Periodo positivo: teto " . endossoHoras($teto)
 				. ($pagarPerNeg && $he100 > $saldoPeriodo
@@ -244,46 +272,17 @@ if (!function_exists("endossoOrdemPagamento")) {
 					: "");
 		}
 
-		/* ── Prioridade: HE 100% consome o teto primeiro ───────────────── */
-		$pago100 = min($he100, $teto);
-		$sobra = $teto - $pago100;
-		$trilha[] = "HE 100%: trabalhada " . endossoHoras($he100)
-			. ", paga " . endossoHoras($pago100)
-			. ", sobra do teto " . endossoHoras($sobra);
-
-		/* ── Regra 3.3 e Regra 5: a HE 50% e o saque do banco ─────────────
-		   Na ordem AUTOMATICA a HE 50% so e paga quando nao ha regime de
-		   banco de horas: com o regime, ela vai para o banco.
-
-		   Com PEDIDO na tela a regra e outra, e e a propria especificacao que
-		   diz: o valor digitado e um total a pagar, atendido pela HE do periodo
-		   e, na diferenca, pelo saldo acumulado do banco - "deve ser pago o
-		   saldo de horas 50% do periodo e a diferenca sera completada com o
-		   saldo do banco, limitando-se ao saldo positivo". O exemplo do
-		   documento: periodo com 4h de HE 50% e banco com 60h, pedido de 64h
-		   -> 4h saem do periodo e 60h do banco. Pedido de 60h -> 4h do periodo
-		   e 56h do banco. Por isso o pedido pode pagar acima de he100+he50:
-		   o excedente e saque de saldo, nao hora extra classificada. O teto ja
-		   garante que nada disso passa do saldo bruto menos as faltas. */
-		if ($temPedido) {
-			$pago50 = min($he50, max(0, $sobra));
-			$pagoBanco = max(0, $sobra - $pago50);
-			$trilha[] = "HE 50%: pedido na tela, trabalhada " . endossoHoras($he50)
-				. ", paga " . endossoHoras($pago50)
-				. ($comBanco ? " (o pedido alcanca a HE 50% mesmo com banco de horas)" : "");
-			if ($pagoBanco > 0) {
-				$trilha[] = "Saque do banco: " . endossoHoras($pagoBanco)
-					. " completam o pedido a partir do saldo acumulado";
+		if (!$temPedido) {
+			$pago50 = $pago50Automatico;
+			$pagoBanco = 0;
+			$trilha[] = "HE 100%: trabalhada " . endossoHoras($he100)
+				. ", paga " . endossoHoras($pago100);
+			if ($comBanco) {
+				$trilha[] = "HE 50%: regime de banco de horas ativo, vai para o banco (nao paga)";
+			} else {
+				$trilha[] = "HE 50%: sem regime de banco de horas, trabalhada "
+					. endossoHoras($he50) . ", paga " . endossoHoras($pago50);
 			}
-		} elseif ($comBanco) {
-			$pago50 = 0;
-			$pagoBanco = 0;
-			$trilha[] = "HE 50%: regime de banco de horas ativo, vai para o banco (nao paga)";
-		} else {
-			$pago50 = min($he50, max(0, $sobra));
-			$pagoBanco = 0;
-			$trilha[] = "HE 50%: sem regime de banco de horas, trabalhada "
-				. endossoHoras($he50) . ", paga " . endossoHoras($pago50);
 		}
 
 		$totalPago = $pago100 + $pago50 + $pagoBanco;
