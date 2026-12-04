@@ -361,6 +361,7 @@
 
 		$totalResumo["he50APagar"]    = $previa["pago50"];
 		$totalResumo["he100APagar"]   = $previa["pago100"];
+		$totalResumo["pago_banco"]    = $previa["pagoBanco"];
 		$totalResumo["saldoAnterior"] = $previa["saldoAnterior"];
 		$totalResumo["saldoBruto"]    = $previa["saldoBruto"];
 
@@ -377,7 +378,14 @@
 			." O máximo que pode ser pago a este(a) funcionário(a) é: {$_POST["extraPago"]}"
 		);
 
-		if(!empty($previa["excedeuLimiteBanco"])){
+		if(endossoMinutos($previa["pagoBanco"]) > 0){
+		set_status(
+			"Do total pedido, " . $previa["pagoBanco"] . " sai do SALDO ACUMULADO (banco de horas),"
+			." porque a H.E. do periodo cobriu so " . $previa["he100APagar"] . " a 100% e "
+			. $previa["he50APagar"] . " a 50%."
+		);
+	}
+	if(!empty($previa["excedeuLimiteBanco"])){
 			set_status(
 				"Atenção: o saldo final de {$previa["saldoFinal"]} passa do limite de"
 				." {$previa["limiteBanco"]} declarado no parâmetro do banco de horas."
@@ -601,6 +609,7 @@ function cadastrar(){
 			$totalResumo["saldoFinal"]      = $pagamento["saldoFinal"];
 			$totalResumo["he50APagar"]      = $pagamento["pago50"];
 			$totalResumo["he100APagar"]     = $pagamento["pago100"];
+			$totalResumo["pago_banco"]      = $pagamento["pagoBanco"];
 			$totalResumo["HESemanalAPagar"] = $pagamento["pago50"];
 			$totalResumo["HEExAPagar"]      = $pagamento["pago100"];
 			/* Campos novos: sem eles o fechamento nao e auditavel depois.
@@ -801,8 +810,8 @@ function legendaEndosso(): string{
 		["Funcionario", "Deixe <b>vazio</b> para endossar todos os que passaram pelos filtros acima. Preencha para endossar um so. Os dois links de \"inserir saldo\" exigem um funcionario escolhido."],
 		["De / Ate", "Periodo que esta sendo fechado. Obrigatorio e no maximo <b>um mes</b>. Nao pode <u>incluir o dia de hoje nem data futura</u>: a tela recusa o fechamento, porque o dia corrente ainda pode receber batida."],
 		["Status", "Filtra a <b>lista de endossos ja gravados</b> (a tabela abaixo) entre ativos e excluidos. Nao tem efeito nenhum sobre o endosso novo."],
-		["Pagar Horas Extras", "<b>Nao</b> (padrao) deixa valer a <b>ordem automatica</b>: periodo negativo nao paga nada; periodo positivo paga a HE 100% ate o limite do saldo do periodo, e a HE 50% so quando o parametro <u>nao</u> usa regime de banco de horas. <b>Sim</b> libera o campo ao lado para voce definir <u>quanto</u> pagar, no lugar do valor automatico. <b>Importante:</b> o valor pedido e um teto do <u>total</u>, mas a prioridade segue sendo HE 100% primeiro e, <u>com</u> regime de banco de horas, o que sobrar do pedido <b>nao vai para a HE 50%</b> - ela vai para o banco de qualquer jeito. Logo, com banco de horas, pedir mais do que a HE 100% trabalhada nao aumenta o que e pago."],
-		["Máx. de HE Semanal a pagar", "Quanto pagar (hh:mm). E <b>teto</b>, nunca desconto: pedir menos do que a HE 100% trabalhada paga so o que foi pedido. Limitado ao saldo bruto menos as faltas nao justificadas, podendo consumir o banco de horas. A prioridade e sempre HE 100% primeiro. O link preenche com o maximo pagavel. <b>Em branco</b> o sistema usa a ordem automatica; <b>00:00 digitado nao e o mesmo que em branco</b>: e um pedido de zero, e nada e pago. O proprio link escreve 00:00 quando o funcionario nao tem nada pagavel."],
+		["Pagar Horas Extras", "<b>Nao</b> (padrao) deixa valer a <b>ordem automatica</b>: periodo negativo nao paga nada; periodo positivo paga a HE 100% ate o limite do saldo do periodo, e a HE 50% so quando o parametro <u>nao</u> usa regime de banco de horas. <b>Sim</b> libera o campo ao lado para voce definir <u>quanto</u> pagar, no lugar do valor automatico. <b>Importante:</b> o valor pedido e um teto do <u>total</u>, mas a prioridade segue sendo HE 100% primeiro e, <u>com</u> regime de banco de horas, o que sobrar do pedido <b>vai para a HE 50% do periodo</b> e, se ainda faltar, para o <u>saque do saldo acumulado</u>. Isso vale <u>so</u> com pedido na tela: na ordem automatica, com banco de horas, a HE 50% continua indo para o banco."],
+		["Máx. de HE Semanal a pagar", "Quanto pagar (hh:mm). E <b>teto</b>, nunca desconto: pedir menos do que a HE 100% trabalhada paga so o que foi pedido. Limitado ao saldo bruto menos as faltas nao justificadas, podendo consumir o banco de horas. A prioridade e sempre HE 100% primeiro. O link preenche com o maximo pagavel. <b>Em branco</b> o sistema usa a ordem automatica; <b>00:00 digitado nao e o mesmo que em branco</b>: e um pedido de zero, e nada e pago. O proprio link escreve 00:00 quando o funcionario nao tem nada pagavel. <b>O pedido pode passar da H.E. trabalhada</b>: a diferenca sai do <u>saldo acumulado</u> (banco de horas), limitada ao saldo positivo. Ex.: periodo com 04:00 de H.E. 50% e banco com 60:00, pedindo 64:00 -> paga 04:00 do periodo e 60:00 do banco. A tela avisa quanto saiu do banco."],
 		["Descontar atrasos?", "<b>Sim</b> libera \"Horas a descontar\". E <b>cobranca do funcionario</b>: entra no resumo como desconto e reduz o saldo final."],
 		["Horas a descontar", "Quanto descontar (hh:mm). O sinal e ignorado, o valor sempre subtrai. O link soma o periodo dia a dia e, se fechar negativo, preenche com esse valor."],
 		["Zerar saldos negativos?", "<b>Sim</b>: quem terminar com o <b>saldo final</b> (acumulado) negativo sai com 00:00 e comeca o proximo periodo do zero. A empresa absorve, <u>nao</u> e desconto e nao vai para a folha. Zera so o saldo final, nao o saldo do periodo. O valor absorvido fica gravado no endosso em <code>saldo_perdoado</code>, para conferencia depois. Vale para todos os funcionarios da gravacao e volta para <b>Nao</b> a cada vez que a tela abre."],
@@ -898,8 +907,8 @@ function index(){
 				</label>
 				<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4; white-space:normal;'>
 					<b>Sim</b>: libera o campo do limite ao lado e paga horas extras em dinheiro. O que é pago sai do banco de horas.
-					Com regime de banco de horas, o que sobrar do pedido <u>não</u> vira HE 50% paga: a prioridade é HE 100% e o
-					resto fica no banco.<br>
+					A prioridade é HE 100%, depois a HE 50% do período e, se ainda faltar, o saque do saldo acumulado — o
+					pedido pode passar da H.E. trabalhada, limitado ao saldo positivo.<br>
 					<b>Não</b>: não paga por escolha sua, <u>mas</u> a ordem automática continua valendo: período positivo
 					paga a HE 100% até o limite do saldo do período e, se o parâmetro <u>não</u> usa banco de horas,
 					paga também a HE 50% com o que sobrar.
