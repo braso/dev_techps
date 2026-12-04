@@ -43,6 +43,7 @@
         "TRANS ROCHA"           => "transrocha",
         "TRANSP RAISSA"         => "trans_raissa",
         "SAMBAIBA"              => "sambaiba",
+        "HELENA_TRANSPORTES_LTDA"              => "helena_transportes_ltda",
        
 
 
@@ -85,7 +86,8 @@
         "transrocha"        => "TRANS ROCHA",
         "trans_raissa"      => "TRANSP RAISSA",
         "sambaiba"          => "SAMBAIBA",
-        "trans_rocha"       => "TRANS_ROCHA",      
+        "trans_rocha"       => "TRANS_ROCHA",  
+        "helena_transportes_ltda"       => "HELENA_TRANSPORTES_LTDA",    
     ];
 
     // Empresas criadas pelo provisionador (empresas.json). Sem o arquivo, vale só a lista acima.
