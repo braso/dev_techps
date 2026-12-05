@@ -116,14 +116,14 @@
 				if(strtolower($ponto["macr_tx_nome"]) == "inicio de jornada"){
 					$currentBreak = [];
 					$currentJourney->breaks = [];
-					$currentJourney = create_journey_ob($ponto, "journey", $ponto["pont_nb_userCadastro"]);
+					$currentJourney = create_journey_ob($ponto, "journey", $userid);
 					$currentJourney->finalDateTime = null;
 				}else{
 					$currentBreak[$ponto["pont_tx_tipo"]] = null;
 					$currentBreak[$ponto["pont_tx_tipo"]] = create_journey_ob(
 						$ponto,
 						"break",
-						$ponto["pont_nb_userCadastro"],
+						$userid,
 						trim(str_replace("inicio de ", "", strtolower($macroNomes[$ponto["pont_tx_tipo"]])))
 					);
 					$currentBreak[$ponto["pont_tx_tipo"]]->finalDateTime = null;
@@ -131,7 +131,7 @@
 			}else{
 				if(strtolower($ponto["macr_tx_nome"]) == "fim de jornada"){
 					if(empty($currentJourney) || $currentJourney == (object)[]){
-						$currentJourney= create_journey_ob($ponto, "journey" ,$ponto["pont_nb_userCadastro"]);
+						$currentJourney= create_journey_ob($ponto, "journey", $userid);
 						$currentJourney->startDateTime = null;
 					}
 
