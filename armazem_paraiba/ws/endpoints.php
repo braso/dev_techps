@@ -209,6 +209,32 @@
         exit;
     }
 
+    /**
+     * Garante que o usuario informado na requisicao (userID / id / rota) e o
+     * mesmo do token. Devolve o id do usuario a usar.
+     *
+     * Antes o begin/finish aceitavam qualquer userID: o app autenticado como
+     * um funcionario podia gravar ponto na matricula de outro, e o ponto saia
+     * com matricula de um e pont_nb_userCadastro de outro (ex.: o app trocou
+     * o token global no meio do sync offline). Agora a identidade vem do
+     * token; um userID diferente e recusado com 403 em vez de gravado.
+     *
+     * Tokens sem user_id (login RFID/SE do embarcado, que monta o token com
+     * chaves id/nome) seguem como antes, para nao derrubar esses aparelhos.
+     */
+    function ws_usuario_autorizado($decoded, $userIdInformado = null): int{
+        $usuarioToken = intval($decoded->data->user_id ?? 0);
+        $informado = ($userIdInformado === null || $userIdInformado === "")? 0: intval($userIdInformado);
+
+        if($usuarioToken > 0 && $informado > 0 && $informado !== $usuarioToken){
+            http_response_code(403);
+            echo "Forbidden: userID does not match the authenticated user";
+            exit;
+        }
+
+        return ($usuarioToken > 0)? $usuarioToken: $informado;
+    }
+
 
     function get_user($userid = null){
 
@@ -218,9 +244,7 @@
             die($e->getMessage());
         }
 
-        if(empty($userid)){
-            $userid = $decoded->data->user_id;
-        }
+        $userid = ws_usuario_autorizado($decoded, $userid);
         
         $query = 
             "SELECT 
@@ -303,9 +327,7 @@
             die($e->getMessage());
         }
 
-        if(empty($userId)){
-            $userId = $decoded->data->user_id;
-        }
+        $userId = ws_usuario_autorizado($decoded, $userId);
 
         /* Placa compartilhada aparece para funcionarios de todas as empresas.
            Se o ALTER nao passar (banco sem permissao), a clausula fica de
@@ -379,6 +401,7 @@
                 echo "Bad Request: missing values (userID, startDateTime)";
                 exit;
             }
+            $_POST["userID"] = ws_usuario_autorizado($decoded, $_POST["userID"]);
             if(!in_array($_POST["type"], ["journey", "break"])){
                 // header('HTTP/1.0 400 Bad Request');
                 echo "Bad Request: type value";
@@ -624,6 +647,7 @@
                 echo "Bad Request missing values (userID, endDateTime, journeyID)";
                 exit;
             }
+            $requestdata->userID = ws_usuario_autorizado($decoded, $requestdata->userID);
             if(empty($requestdata->type)){
                 $requestdata->type = 'journey';
             }
@@ -807,6 +831,14 @@
     }
 
     function delLastRegister(int $userId){
+        /* Apagava o ultimo ponto de qualquer matricula sem token nenhum. */
+        try{
+            $decoded = validate_token($_ENV["APP_KEY"]);
+        }catch(Exception $e){
+            die($e->getMessage());
+        }
+        $userId = ws_usuario_autorizado($decoded, $userId);
+
         $userEntityRegistry = get_data(
             "SELECT entidade.enti_tx_matricula FROM entidade 
                 JOIN user ON enti_nb_id = user_nb_entidade
