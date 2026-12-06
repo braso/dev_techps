@@ -44,6 +44,7 @@ deployment:
     - export HELENA=/home/tech1694/public_html/gestaodeponto/helena_transportes_ltda
     - export RCM=/home/tech1694/public_html/gestaodeponto/rcm_transportadora_ltda
     - export TIGRE=/home/tech1694/public_html/gestaodeponto/tigre_transportes_ltda
+    - export CIRNE=/home/tech1694/public_html/gestaodeponto/cirne_pneus_comercio_e_servicos_ltda
 
 
 
@@ -87,5 +88,6 @@ deployment:
     - /bin/cp -R $DOMAIN $HELENA
     - /bin/cp -R $DOMAIN $RCM
     - /bin/cp -R $DOMAIN $TIGRE
+    - /bin/cp -R $DOMAIN $CIRNE
       
 
