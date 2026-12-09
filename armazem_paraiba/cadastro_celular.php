@@ -644,6 +644,11 @@
             "ESTADO"            => "celu_tx_estadoConservacao",
             "VALOR ESTIMADO"    => "celu_tx_valorEstimado",
             "ENTREGA"           => "DATE_FORMAT(celu_dt_dataEntrega, '%d/%m/%Y')",
+            /* Quando o aparelho entrou no sistema. A coluna celu_tx_dataCadastro
+               já era preenchida no insert, mas não aparecia em lugar nenhum.
+               O traço cobre os registros antigos, gravados antes da coluna
+               existir: célula vazia no grid parece defeito. */
+            "CADASTRO"          => "IFNULL(DATE_FORMAT(celu_tx_dataCadastro, '%d/%m/%Y'), '-') AS CADASTRO",
             "RESPONSÁVEL"       => "enti_tx_nome",
             "STATUS"            => "CASE celu_tx_status
                 WHEN 'disponivel' THEN '<span class=\"label label-success\">Disponível</span>'

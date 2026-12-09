@@ -2842,6 +2842,68 @@ runnerRunCase('source-contracts', 'arquivos principais mantem contratos sensivei
     runnerSourceContracts();
 }, $summary);
 
+/**
+ * Ticket #74: RG de 11 digitos e data de cadastro do celular.
+ *
+ * Duas telas, duas coisas que nao tinham nada no codigo segurando: um
+ * maxlength que nao batia com a mascara, e uma coluna do banco que era
+ * gravada e nunca exibida.
+ */
+function runnerTicketsDezembroTests(array &$summary): void
+{
+    global $appDir;
+
+    $raiz = dirname($appDir);
+
+    runnerRunCase('ticket-rg', 'o RG aceita os 11 digitos da identidade nova', function () use ($raiz, $appDir): void {
+        /* A Carteira de Identidade Nacional usa o numero do CPF: 11 digitos.
+           A mascara antiga, '999.999.999', travava em 9 e nenhum maxlength
+           resolvia isso sozinho. */
+        $funcoes = runnerReadFile($raiz . '/contex20/funcoes.php');
+        $inicio = strpos($funcoes, 'case "MASCARA_RG":');
+        runnerAssertTrue($inicio !== false, 'Nao achei a MASCARA_RG.');
+        $trecho = substr($funcoes, $inicio, 1400);
+
+        runnerAssertContains("'999.999.999-99'", $trecho,
+            'A mascara do RG nao aceita os 11 digitos da identidade nova.');
+        runnerAssertContains("'999.999.999'", $trecho,
+            'A mascara do RG deixou de aceitar o formato antigo, de 9 digitos.');
+        runnerAssertTrue(
+            strpos($trecho, 'numericInput: true') === false,
+            'O numericInput voltou: ele preenche da direita para a esquerda e trava o campo numa mascara so.'
+        );
+    }, $summary);
+
+    runnerRunCase('ticket-rg', 'o maxlength conta os pontos, nao os digitos', function () use ($appDir): void {
+        /* '999.999.999-99' sao 14 caracteres na tela. Com maxlength 11 o campo
+           cortaria em '999.999.999' e os 11 digitos nunca entrariam — e o erro
+           seria invisivel, porque a mascara ja estaria certa. */
+        foreach (['cadastro_funcionario.php', 'correcao_funcionario.php'] as $tela) {
+            $src = runnerReadFile($appDir . '/' . $tela);
+            $pos = strpos($src, '"MASCARA_RG"');
+            runnerAssertTrue($pos !== false, "Nao achei o campo de RG em {$tela}.");
+            $trecho = substr($src, $pos, 120);
+            runnerAssertContains("maxlength='14'", $trecho,
+                "O RG de {$tela} ficaria cortado antes dos 11 digitos.");
+        }
+    }, $summary);
+
+    runnerRunCase('ticket-74', 'o grid de celulares mostra a data de cadastro', function () use ($appDir): void {
+        /* A coluna celu_tx_dataCadastro ja era gravada no insert; faltava
+           aparecer. */
+        $src = runnerReadFile($appDir . '/cadastro_celular.php');
+        runnerAssertContains('"CADASTRO"', $src, 'A coluna CADASTRO nao esta no grid.');
+        runnerAssertContains('celu_tx_dataCadastro', $src, 'O grid nao le a data de cadastro.');
+        runnerAssertContains("IFNULL(DATE_FORMAT(celu_tx_dataCadastro", $src,
+            'Sem o IFNULL, registro antigo deixaria a celula vazia, que parece defeito.');
+
+        /* E continua sendo gravada: mostrar coluna que ninguem preenche
+           so troca um problema por outro. */
+        runnerAssertContains('$novoCelular["celu_tx_dataCadastro"]', $src,
+            'O insert deixou de gravar a data de cadastro.');
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
@@ -2864,6 +2926,9 @@ runnerAbonoFaixaTests($summary);
 
 runnerPrintLine('Executando testes da jornada iniciada em DSR ou feriado...');
 runnerDsrViradaTests($summary);
+
+runnerPrintLine('Executando testes dos tickets de dezembro (RG e celular)...');
+runnerTicketsDezembroTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');
