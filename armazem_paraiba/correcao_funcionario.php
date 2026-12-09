@@ -515,7 +515,7 @@
 			campo("Nome*", 					"nome", 			($a_mod["enti_tx_nome"]?? ""),			4, "", "maxlength='65'"),
 			campo_data("Nascido em*", 		"nascimento", 		($a_mod["enti_tx_nascimento"]?? ""),	2),
 			campo("CPF*", 					"cpf", 				($a_mod["enti_tx_cpf"]?? ""),			2, "MASCARA_CPF"),
-			campo("RG*", 					"rg", 				($a_mod["enti_tx_rg"]?? ""),			2, "MASCARA_RG", "maxlength='11'"),
+			campo("RG*", 					"rg", 				($a_mod["enti_tx_rg"]?? ""),			2, "MASCARA_RG", "maxlength='14'"),
 			combo("Estado Civil", 			"civil", 			($a_mod["enti_tx_civil"]?? ""),			2, $estadoCivilOpt),
 			combo("Sexo", 					"sexo", 			($a_mod["enti_tx_sexo"]?? ""),			2, $sexoOpt),
 			campo("Emissor RG", 			"rgOrgao", 			($a_mod["enti_tx_rgOrgao"]?? ""),		2, "", "maxlength='6'"),

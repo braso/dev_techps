@@ -64,6 +64,7 @@ if (!function_exists("assinaturaMarcas_garantirEstrutura_interno")) {
 			alt DECIMAL(9,6) NOT NULL DEFAULT 0,
 			rotacao SMALLINT NOT NULL DEFAULT 0,
 			conteudo TEXT NULL DEFAULT NULL,
+			fonte_texto VARCHAR(20) NOT NULL DEFAULT 'arial',
 			caminho_imagem VARCHAR(255) NULL DEFAULT NULL,
 			origem VARCHAR(12) NOT NULL DEFAULT 'signatario',
 			obrigatoria TINYINT(1) NOT NULL DEFAULT 0,
@@ -78,6 +79,13 @@ if (!function_exists("assinaturaMarcas_garantirEstrutura_interno")) {
 		$r = @mysqli_query($conn, "SHOW COLUMNS FROM solicitacoes_assinatura LIKE 'caminho_marcado'");
 		if ($r && mysqli_num_rows($r) === 0) {
 			@mysqli_query($conn, "ALTER TABLE solicitacoes_assinatura ADD COLUMN caminho_marcado VARCHAR(255) NULL DEFAULT NULL");
+		}
+
+		/* Fonte do texto livre. O CREATE acima já traz a coluna nas bases
+		   novas; este ALTER é para as que criaram a tabela antes dela. */
+		$r = @mysqli_query($conn, "SHOW COLUMNS FROM " . ASSINATURA_MARCAS_TABELA . " LIKE 'fonte_texto'");
+		if ($r && mysqli_num_rows($r) === 0) {
+			@mysqli_query($conn, "ALTER TABLE " . ASSINATURA_MARCAS_TABELA . " ADD COLUMN fonte_texto VARCHAR(20) NOT NULL DEFAULT 'arial' AFTER conteudo");
 		}
 	}
 }
@@ -134,11 +142,16 @@ if (!function_exists("assinaturaMarcas_tipos")) {
 				"larg"   => 0.24,
 				"alt"    => 0.022,
 			],
+			/* Nasce mais alto que os outros campos de texto de proposito. Os
+			   demais (nome, CPF, RG, data) sao etiquetas discretas de rodape;
+			   o texto livre a pessoa escreveu para ser lido. Em 0.022 ele
+			   saia com 13 pt, que num documento A4 e letra miuda. Em 0.034
+			   sai perto de 20 pt, e quem quiser maior estica a marca. */
 			"texto" => [
 				"rotulo" => "Texto livre",
 				"fonte"  => "texto",
-				"larg"   => 0.30,
-				"alt"    => 0.022,
+				"larg"   => 0.34,
+				"alt"    => 0.034,
 			],
 		];
 	}
@@ -216,6 +229,7 @@ if (!function_exists("assinaturaMarcas_normalizarLista")) {
 			}
 
 			$texto = "";
+			$fonteTexto = "arial";
 			if ($tipo === "texto") {
 				$texto = trim(strval($item["conteudo"] ?? ""));
 				if (function_exists("mb_substr")) {
@@ -226,17 +240,21 @@ if (!function_exists("assinaturaMarcas_normalizarLista")) {
 				if ($texto === "") {
 					continue;
 				}
+				/* Só o texto livre escolhe fonte. Nos demais tipos o conteúdo é
+				   montado pelo servidor e a fonte é a padrão, de propósito. */
+				$fonteTexto = assinaturaMarcas_normalizarFonte($item["fonte_texto"] ?? "");
 			}
 
 			$lista[] = [
-				"tipo"     => $tipo,
-				"pagina"   => $pagina,
-				"pos_x"    => $x,
-				"pos_y"    => $y,
-				"larg"     => $larg,
-				"alt"      => $alt,
-				"rotacao"  => $rotacao,
-				"conteudo" => $texto,
+				"tipo"        => $tipo,
+				"pagina"      => $pagina,
+				"pos_x"       => $x,
+				"pos_y"       => $y,
+				"larg"        => $larg,
+				"alt"         => $alt,
+				"rotacao"     => $rotacao,
+				"conteudo"    => $texto,
+				"fonte_texto" => $fonteTexto,
 			];
 
 			/* Teto defensivo: ninguém posiciona 500 carimbos à mão, mas um
@@ -292,8 +310,8 @@ if (!function_exists("assinaturaMarcas_salvar_interno")) {
 
 		$sql = "INSERT INTO " . ASSINATURA_MARCAS_TABELA . "
 					(id_solicitacao, id_assinante, tipo, pagina, pos_x, pos_y, larg, alt,
-					 rotacao, conteudo, caminho_imagem, origem, obrigatoria, ip, criado_em)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+					 rotacao, conteudo, fonte_texto, caminho_imagem, origem, obrigatoria, ip, criado_em)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 		$stmt = mysqli_prepare($conn, $sql);
 		if (!$stmt) {
 			return 0;
@@ -336,10 +354,14 @@ if (!function_exists("assinaturaMarcas_salvar_interno")) {
 			$rotacao = intval($m["rotacao"]);
 			$idAss   = $idAssinante > 0 ? $idAssinante : null;
 			$obrig   = $obrigatoria ? 1 : 0;
+			/* Só o texto livre carrega fonte própria; o resto fica no padrão. */
+			$fonteTexto = ($tipo === "texto")
+				? assinaturaMarcas_normalizarFonte($m["fonte_texto"] ?? "")
+				: "arial";
 
 			mysqli_stmt_bind_param(
 				$stmt,
-				"iisidddd" . "isssiss",
+				"iisidddd" . "issssiss",
 				$idSolicitacao,
 				$idAss,
 				$tipo,
@@ -350,6 +372,7 @@ if (!function_exists("assinaturaMarcas_salvar_interno")) {
 				$alt,
 				$rotacao,
 				$conteudo,
+				$fonteTexto,
 				$imagem,
 				$origem,
 				$obrig,
@@ -650,7 +673,10 @@ if (!function_exists("assinaturaMarcas_listarDoRemetente_interno")) {
 
 		$stmt = mysqli_prepare(
 			$conn,
-			"SELECT tipo, pagina, pos_x, pos_y, larg, alt
+			/* conteudo e fonte_texto vêm junto por causa do texto livre: é o
+			   único tipo cuja marca já nasce com texto e fonte escolhidos pelo
+			   remetente, e sem eles a tela redesenharia a marca em branco. */
+			"SELECT tipo, pagina, pos_x, pos_y, larg, alt, conteudo, fonte_texto
 				FROM " . ASSINATURA_MARCAS_TABELA . "
 				WHERE id_solicitacao = ? AND id_assinante = ? AND origem = 'remetente'
 				ORDER BY pagina ASC, id ASC"
@@ -670,7 +696,7 @@ if (!function_exists("assinaturaMarcas_listarDoRemetente_interno")) {
 
 if (!function_exists("assinaturaMarcas_seloArquivo")) {
 	/**
-	 * Caminho e proporção da logo TechPS estampada na rubrica.
+	 * Caminho e proporção da logo TechPS estampada no carimbo.
 	 *
 	 * Usa __DIR__ e não o $baseDir que chega por parâmetro porque cada pasta de
 	 * cliente tem a sua cópia de assets/logo.png: o selo sai com a logo da pasta
@@ -787,45 +813,184 @@ if (!function_exists("assinaturaMarcas_seloSemFundo")) {
 	}
 }
 
-if (!function_exists("assinaturaMarcas_seloCaixa")) {
+if (!function_exists("assinaturaMarcas_seloCaixaCarimbo")) {
 	/**
-	 * Onde o selo entra dentro da área da rubrica: canto superior direito.
+	 * Onde a logo entra dentro do carimbo: coluna da ESQUERDA, no padrão gov.br.
+	 *
+	 * O carimbo do gov.br põe a marca na frente e os dados do assinante depois,
+	 * separados por um filete. É esse o desenho pedido, e é por isso que a logo
+	 * saiu da rubrica: na rubrica ela disputava espaço com o traço à mão, que é
+	 * o que precisa ser visto ali.
 	 *
 	 * O tamanho acompanha a marca em vez de ser fixo em milímetros porque o
-	 * signatário redimensiona a rubrica arrastando na tela — selo de tamanho
-	 * fixo ficaria maior que a própria rubrica numa marca pequena.
+	 * signatário redimensiona o carimbo arrastando na tela — logo de tamanho
+	 * fixo estouraria a caixa num carimbo pequeno.
 	 *
 	 * A proporção da logo é respeitada: o lado que estoura primeiro manda e o
-	 * outro sai dele. Esticar a logo para preencher a caixa a deforma.
+	 * outro sai dele. Esticar a logo para preencher a coluna a deforma. A logo
+	 * da TechPS é deitada (perto de 4:1), então quem limita quase sempre é a
+	 * largura da coluna, não a altura.
 	 *
-	 * Devolve caixa vazia quando a marca é pequena demais para caber um selo
-	 * legível — abaixo de 4 mm de largura a logo vira um borrão, e borrão no
-	 * documento assinado é pior que selo nenhum.
+	 * Devolve caixa vazia quando o carimbo é pequeno demais para caber uma logo
+	 * legível — abaixo de 8 mm de largura ela vira um borrão, e borrão no
+	 * documento assinado é pior que logo nenhuma. Nesse caso o texto ocupa a
+	 * largura inteira, em vez de ficar espremido ao lado de uma mancha.
 	 *
 	 * @param float $proporcao largura/altura da logo
 	 * @return array{x: float, y: float, w: float, h: float} em mm, vazia se não cabe
 	 */
-	function assinaturaMarcas_seloCaixa(float $x, float $y, float $w, float $h, float $proporcao): array {
+	function assinaturaMarcas_seloCaixaCarimbo(float $x, float $y, float $w, float $h, float $proporcao, float $pad): array {
 		$vazio = ["x" => 0.0, "y" => 0.0, "w" => 0.0, "h" => 0.0];
 		if ($proporcao <= 0 || $w <= 0 || $h <= 0) {
 			return $vazio;
 		}
 
-		/* 30% da área da rubrica: o bastante para ler a marca, pouco o bastante
-		   para a rubrica continuar sendo o que se vê primeiro. */
-		$selW = min($w * 0.30, $h * 0.30 * $proporcao);
+		/* Até 30% da largura do carimbo. Acima disso a logo rouba a linha do
+		   nome, que é o dado que a pessoa procura quando olha um carimbo. */
+		$maxW = $w * 0.30;
+		$maxH = max(0.1, $h - $pad * 2);
+
+		$selW = min($maxW, $maxH * $proporcao);
 		$selH = $selW / $proporcao;
 
-		if ($selW < 4.0) {
+		if ($selW < 8.0) {
 			return $vazio;
 		}
 
 		return [
-			"x" => $x + $w - ($w * 0.04) - $selW,
-			"y" => $y + ($h * 0.06),
+			"x" => $x + $pad,
+			"y" => $y + ($h - $selH) / 2,  /* centrada na altura, como no gov.br */
 			"w" => $selW,
 			"h" => $selH,
 		];
+	}
+}
+
+if (!function_exists("assinaturaMarcas_fontes")) {
+	/**
+	 * As fontes que o texto livre pode usar, e como cada uma se chama de cada
+	 * lado: no TCPDF (que desenha o PDF) e no CSS (que mostra a prévia na tela).
+	 *
+	 * São três de propósito: uma sem serifa para texto comum, uma com serifa
+	 * para quem quer ar de documento, e uma manuscrita para quem usa o texto
+	 * livre como se fosse a própria rubrica — foi esse o pedido.
+	 *
+	 * A chave é o que vai gravado no banco. Mudar o nome de uma chave invalida
+	 * as marcas já gravadas com ela, que caem no padrão.
+	 *
+	 * @return array<string, array{rotulo: string, tcpdf: string, css: string, estilo: string}>
+	 */
+	function assinaturaMarcas_fontes(): array {
+		return [
+			"arial" => [
+				"rotulo" => "Arial",
+				"tcpdf"  => "helvetica",
+				"css"    => "Arial, Helvetica, sans-serif",
+				"estilo" => "",
+			],
+			"serifada" => [
+				"rotulo" => "Times",
+				"tcpdf"  => "times",
+				"css"    => "'Times New Roman', Times, serif",
+				"estilo" => "",
+			],
+			"manuscrita" => [
+				"rotulo" => "Manuscrita",
+				/* Resolvida em tempo de desenho por
+				   assinaturaMarcas_fonteManuscrita(): depende de a fonte estar
+				   instalada na pasta de fontes do TCPDF. */
+				"tcpdf"  => "",
+				"css"    => "'Segoe Script', 'Brush Script MT', 'Lucida Handwriting', cursive",
+				"estilo" => "I",
+			],
+		];
+	}
+}
+
+if (!function_exists("assinaturaMarcas_normalizarFonte")) {
+	/**
+	 * Devolve sempre uma chave válida da tabela acima. Nada que venha da tela
+	 * entra no PDF sem passar por aqui.
+	 */
+	function assinaturaMarcas_normalizarFonte($bruto): string {
+		$chave = strtolower(trim(strval($bruto)));
+		return isset(assinaturaMarcas_fontes()[$chave]) ? $chave : "arial";
+	}
+}
+
+if (!function_exists("assinaturaMarcas_fonteManuscrita")) {
+	/**
+	 * Nome da família manuscrita registrada no TCPDF, ou "" se não houver.
+	 *
+	 * O TCPDF não traz nenhuma fonte manuscrita: ela precisa ser convertida
+	 * (TCPDF_FONTS::addTTFfont) e os arquivos gerados ficam na pasta fonts/.
+	 * Procuramos pelos nomes conhecidos; achando o .php da fonte, ela existe.
+	 *
+	 * Sem a fonte instalada, devolve "" e quem chama cai no Times itálico, que
+	 * ao menos sai inclinado. Texto que não aparece seria pior que texto na
+	 * fonte errada — e o documento assinado não pode ficar com um buraco.
+	 */
+	function assinaturaMarcas_fonteManuscrita(): string {
+		static $cache = null;
+		if ($cache !== null) {
+			return $cache;
+		}
+
+		$cache = "";
+		$pastas = [
+			__DIR__ . "/vendor/tecnickcom/tcpdf/fonts/",
+			__DIR__ . "/../vendor/tecnickcom/tcpdf/fonts/",
+		];
+		if (defined("K_PATH_FONTS")) {
+			array_unshift($pastas, constant("K_PATH_FONTS"));
+		}
+
+		foreach (["techpsmanuscrita", "dancingscript", "greatvibes", "caveat"] as $familia) {
+			foreach ($pastas as $p) {
+				if (is_file(rtrim(strval($p), "/\\") . "/" . $familia . ".php")) {
+					$cache = $familia;
+					return $cache;
+				}
+			}
+		}
+		return $cache;
+	}
+}
+
+if (!function_exists("assinaturaMarcas_aplicarFonte")) {
+	/**
+	 * Põe no TCPDF a fonte da marca, no corpo pedido.
+	 *
+	 * Centraliza a escolha num lugar só para o carimbo, o texto livre e as
+	 * demais marcas de texto não divergirem com o tempo.
+	 */
+	function assinaturaMarcas_aplicarFonte($pdf, string $chaveFonte, float $corpo, bool $negrito): void {
+		$fontes = assinaturaMarcas_fontes();
+		$f = $fontes[$chaveFonte] ?? $fontes["arial"];
+
+		$familia = strval($f["tcpdf"]);
+		$estilo  = strval($f["estilo"]);
+
+		if ($chaveFonte === "manuscrita") {
+			$instalada = assinaturaMarcas_fonteManuscrita();
+			if ($instalada !== "") {
+				$familia = $instalada;
+				$estilo  = "";          /* a fonte já é inclinada por desenho */
+				$negrito = false;       /* engrossar manuscrita borra o traço */
+			} else {
+				$familia = "times";
+				$estilo  = "I";
+			}
+		}
+
+		if ($familia === "") {
+			$familia = "helvetica";
+		}
+		if ($negrito && strpos($estilo, "B") === false) {
+			$estilo .= "B";
+		}
+
+		$pdf->SetFont($familia, $estilo, $corpo);
 	}
 }
 
@@ -893,28 +1058,10 @@ if (!function_exists("assinaturaMarcas_desenharUma")) {
 				}
 			}
 
-			/* Selo TechPS no canto superior direito da própria área da rubrica.
-			   Fica dentro do StartTransform aberto acima, então acompanha a marca
-			   quando o signatário a girou.
-			   Vale para a rubrica e não para a assinatura: são duas marcas de
-			   imagem, e o pedido foi selar a rubrica.
-			   Fora do try de cima de propósito: falha do selo não pode transformar
-			   a rubrica em texto. */
-			if ($fonte === "imagem" && $tipo === "rubrica") {
-				$selo = assinaturaMarcas_seloArquivo();
-				if ($selo["caminho"] !== "") {
-					$caixa = assinaturaMarcas_seloCaixa($x, $y, $w, $h, $selo["proporcao"]);
-					if ($caixa["w"] > 0) {
-						try {
-							$pdf->Image($selo["caminho"], $caixa["x"], $caixa["y"], $caixa["w"], $caixa["h"], "", "", "", false, 300, "", false, false, 0, "", false, false);
-						} catch (Throwable $e) {
-							/* Selo é enfeite: documento sem ele vale, documento que
-							   não finaliza não vale nada. */
-							$aviso = "selo TechPS não pôde ser embutido (" . $e->getMessage() . ")";
-						}
-					}
-				}
-			}
+			/* A logo NÃO entra aqui. Ela ficava estampada no canto da rubrica e
+			   foi movida para o carimbo, no padrão gov.br — logo na frente, dados
+			   depois. Na rubrica ela disputava espaço com o traço à mão, que é
+			   justamente o que se quer ver nessa marca. */
 		}
 
 		if ($fonte !== "imagem") {
@@ -925,29 +1072,90 @@ if (!function_exists("assinaturaMarcas_desenharUma")) {
 			if (empty($linhas)) {
 				$erro = "marca de texto sem conteúdo";
 			} else {
+				$pad = $fonte === "bloco" ? min(1.5, $h * 0.12) : 0.0;
+				$textoX = $x + $pad;
+				$areaH = max(0.1, $h - $pad * 2);
+				$areaW = max(0.1, $w - $pad * 2);
+
 				if ($fonte === "bloco") {
 					$pdf->SetFillColor(255, 255, 255);
 					$pdf->SetDrawColor(120, 120, 120);
 					$pdf->SetLineStyle(["width" => 0.2, "color" => [120, 120, 120]]);
 					$pdf->Rect($x, $y, $w, $h, "DF");
+
+					/* Logo do carimbo, no padrão gov.br: marca na coluna da
+					   esquerda, filete, e só então os dados de quem assinou.
+					   Falha da logo não pode derrubar o carimbo — ela é o
+					   enfeite, os dados é que valem. */
+					$selo = assinaturaMarcas_seloArquivo();
+					if ($selo["caminho"] !== "") {
+						$caixa = assinaturaMarcas_seloCaixaCarimbo($x, $y, $w, $h, $selo["proporcao"], $pad);
+						if ($caixa["w"] > 0) {
+							$desenhou = true;
+							try {
+								$pdf->Image($selo["caminho"], $caixa["x"], $caixa["y"], $caixa["w"], $caixa["h"], "", "", "", false, 300, "", false, false, 0, "", false, false);
+							} catch (Throwable $e) {
+								$desenhou = false;
+								$aviso = "logo do carimbo não pôde ser embutida (" . $e->getMessage() . ")";
+							}
+
+							if ($desenhou) {
+								/* Filete separando a marca dos dados, como no
+								   carimbo do gov.br. Fica a meio caminho entre a
+								   logo e o texto, e não encosta nas bordas. */
+								$fileteX = $caixa["x"] + $caixa["w"] + $pad;
+								$pdf->SetLineStyle(["width" => 0.2, "color" => [170, 170, 170]]);
+								$pdf->Line($fileteX, $y + $pad, $fileteX, $y + $h - $pad);
+
+								$textoX = $fileteX + $pad;
+								$areaW = max(0.1, ($x + $w - $pad) - $textoX);
+							}
+						}
+					}
 				}
 
-				$pad = $fonte === "bloco" ? min(1.5, $h * 0.12) : 0.0;
-				$areaH = max(0.1, $h - $pad * 2);
-				$areaW = max(0.1, $w - $pad * 2);
+				/* A fonte escolhida vale para o texto livre. O carimbo e os
+				   demais tipos têm conteúdo montado pelo servidor e seguem na
+				   fonte padrão, para o documento não virar colcha de retalhos. */
+				$chaveFonte = ($tipo === "texto")
+					? assinaturaMarcas_normalizarFonte($marca["fonte_texto"] ?? "")
+					: "arial";
 
 				/* Corpo da fonte pela altura disponível por linha (1 mm vale
-				   2.834 pt), preso entre 4 e 13 pt: abaixo de 4 não se lê, e
-				   acima de 13 o carimbo fica maior que a assinatura. */
+				   2.834 pt). O piso de 4 pt é onde a letra deixa de ser legível.
+				   O teto depende do tipo. O carimbo e os campos montados pelo
+				   servidor param em 13 pt, senão ficam maiores que a própria
+				   assinatura. O texto livre não para aí: quem escreveu escolhe
+				   o tamanho esticando a marca, e o teto de 13 pt era o que
+				   deixava letra miúda dentro de um quadro grande. */
 				$alturaLinhaMm = $areaH / count($linhas);
 				$corpo = $alturaLinhaMm * 2.834 * 0.72;
-				$corpo = max(4.0, min(13.0, $corpo));
+				$teto = ($tipo === "texto") ? 96.0 : 13.0;
+				$corpo = max(4.0, min($teto, $corpo));
+
+				/* No texto livre a largura também manda. Crescer só pela altura
+				   faria a frase passar da borda — e o Cell abaixo recebe
+				   stretch = 1, que comprimiria as letras na horizontal para
+				   caber. Letra achatada é pior que letra pequena. Então mede a
+				   linha mais longa e, se não couber, reduz o corpo na mesma
+				   proporção: a letra fica tão grande quanto cabe nos dois
+				   sentidos, sem distorcer. */
+				if ($tipo === "texto" && $areaW > 0) {
+					assinaturaMarcas_aplicarFonte($pdf, $chaveFonte, $corpo, false);
+					$maisLarga = 0.0;
+					foreach ($linhas as $linha) {
+						$maisLarga = max($maisLarga, (float) $pdf->GetStringWidth($linha));
+					}
+					if ($maisLarga > $areaW) {
+						$corpo = max(4.0, $corpo * ($areaW / $maisLarga));
+					}
+				}
 
 				$pdf->SetTextColor(20, 20, 20);
 				$yLinha = $y + $pad;
 				foreach ($linhas as $i => $linha) {
-					$pdf->SetFont("helvetica", $i === 0 ? "B" : "", $corpo);
-					$pdf->SetXY($x + $pad, $yLinha);
+					assinaturaMarcas_aplicarFonte($pdf, $chaveFonte, $corpo, ($i === 0 && $tipo !== "texto"));
+					$pdf->SetXY($textoX, $yLinha);
 					$pdf->Cell($areaW, $alturaLinhaMm, $linha, 0, 0, "L", false, "", 1);
 					$yLinha += $alturaLinhaMm;
 				}

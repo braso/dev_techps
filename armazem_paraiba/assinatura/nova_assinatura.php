@@ -2410,19 +2410,13 @@ include_once "componentes/layout_footer.php";
         <button type="button" id="posLimpar" class="btn-pos text-red-600 bg-red-50 border-red-200">
           <i class="fas fa-eraser mr-1"></i>Limpar
         </button>
-        <label class="text-[11px] text-gray-600 flex items-center gap-1">
-          <span>clicar na página insere:</span>
-          <select id="marcaTipoAtivo" class="text-[11px] border border-gray-300 rounded px-1 py-0.5 bg-white">
-            <option value="">nada</option>
-            <option value="rubrica">Rubrica</option>
-            <option value="assinatura">Assinatura</option>
-            <option value="carimbo">Carimbo</option>
-            <option value="cpf">CPF</option>
-            <option value="rg">RG</option>
-            <option value="nome">Nome</option>
-            <option value="data">Data</option>
-          </select>
-        </label>
+        <!-- O select "clicar na página insere" saiu daqui: os botões de
+             Adicionar acima passaram a fazer isso. Escolher o tipo em dois
+             lugares diferentes era o que confundia — um soltava a marca longe,
+             o outro esperava o clique. -->
+        <span class="text-[11px] text-gray-500">
+          <i class="fas fa-hand-pointer mr-1"></i>Escolha acima e clique no documento
+        </span>
         <div class="flex items-center gap-1.5 ml-auto">
           <span class="text-[11px] text-gray-500">Zoom</span>
           <button type="button" id="posZoomMenos" class="btn-pos"><i class="fas fa-minus"></i></button>
@@ -2628,7 +2622,9 @@ include_once "componentes/layout_footer.php";
             if (!Ed.pronto()) {
                 return avisar('Documento ainda carregando', 'Aguarde o documento aparecer.', 'info');
             }
-            Ed.adicionar(btn.getAttribute('data-posmarca'));
+            /* Arma o tipo. A marca nasce onde o remetente clicar no documento,
+               e não mais na página à vista a 80% da altura. */
+            Ed.armar(btn.getAttribute('data-posmarca'));
         });
     });
 

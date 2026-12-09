@@ -784,7 +784,20 @@ if(function_exists("index")){
 				$dataScript .= "$('[name=\"$variavel\"]').inputmask({mask: ['999.999.999-99', '99.999.999/9999-99']});";
 			break;
 			case "MASCARA_RG":
-				$dataScript .= "$('[name=\"$variavel\"]').inputmask({mask: ['999.999.999'], numericInput: true, rightAlign: false});";
+				/* Dois formatos convivendo: o RG antigo, de 9 dígitos, e a
+				   Carteira de Identidade Nacional, que usa o próprio número do
+				   CPF — 11 dígitos. A máscara aceita os dois e o inputmask
+				   passa de um para o outro conforme a pessoa digita, mesmo
+				   arranjo do MASCARA_CPF/CNPJ acima.
+
+				   O numericInput saiu junto. Ele preenchia da direita para a
+				   esquerda, o que trava o campo no tamanho de uma máscara só e
+				   impediria chegar aos 11 dígitos; além disso o CPF, ao lado
+				   no mesmo formulário, sempre foi da esquerda para a direita.
+
+				   Quem mexer aqui: o maxlength do campo conta os pontos e o
+				   traço, não os dígitos — '999.999.999-99' são 14 caracteres. */
+				$dataScript .= "$('[name=\"$variavel\"]').inputmask({mask: ['999.999.999', '999.999.999-99'], keepStatic: true, rightAlign: false});";
 			break;
 			case "MASCARA_DINHEIRO":
 				$dataScript .= 
