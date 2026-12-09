@@ -2842,6 +2842,66 @@ runnerRunCase('source-contracts', 'arquivos principais mantem contratos sensivei
     runnerSourceContracts();
 }, $summary);
 
+/**
+ * Filtro de subsetor do espelho de ponto: marcar varios de uma vez.
+ *
+ * Era um combo de escolha unica. Quem precisava de dois subsetores rodava o
+ * espelho duas vezes e juntava na mao. Virou o mesmo grupo de caixas de marcar
+ * que Empresa e Funcionario ja usam no mesmo formulario.
+ */
+function runnerEspelhoSubsetorTests(array &$summary): void
+{
+    global $appDir;
+
+    $espelho = $appDir . '/espelho_ponto.php';
+
+    runnerRunCase('espelho-subsetor', 'o filtro marca varios, nao um por vez', function () use ($espelho): void {
+        $src = runnerReadFile($espelho);
+
+        runnerAssertTrue(
+            strpos($src, 'combo_bd("!Subsetor"') === false,
+            'O combo de escolha unica voltou: e ele que obriga a rodar um subsetor por vez.'
+        );
+        runnerAssertContains('renderFiltroCheckboxGroup(', $src, 'O filtro de subsetor nao usa o grupo de caixas.');
+
+        /* O mesmo componente de Empresa e Funcionario, para o formulario nao
+           ficar com dois jeitos de escolher a mesma coisa. */
+        $pos = strpos($src, '"busca_subsetor",');
+        runnerAssertTrue($pos !== false, 'Nao achei o filtro de subsetor na montagem dos campos.');
+        $antes = substr($src, max(0, $pos - 400), 400);
+        runnerAssertContains('renderFiltroCheckboxGroup(', $antes,
+            'O subsetor nao esta sendo montado pelo grupo de caixas.');
+    }, $summary);
+
+    runnerRunCase('espelho-subsetor', 'o SQL aceita varios ids e descarta lixo', function () use ($espelho): void {
+        $src = runnerReadFile($espelho);
+
+        runnerAssertContains('enti_subSetor_id IN (', $src,
+            'O filtro continua comparando com um id so.');
+        runnerAssertTrue(
+            strpos($src, 'enti_subSetor_id = ".intval($_POST["busca_subsetor"]') === false,
+            'Voltou a comparacao com um unico subsetor.'
+        );
+        /* intval em cada item e descarte do que nao for positivo: e o que
+           impede um "9 OR 1=1" vindo do POST de virar SQL. */
+        runnerAssertContains("array_map('intval', normalizarFiltroArray(", $src,
+            'Os ids do subsetor nao passam por intval: abriria injecao.');
+    }, $summary);
+
+    runnerRunCase('espelho-subsetor', 'uma consulta so decide e monta as opcoes', function () use ($espelho): void {
+        /* Antes eram duas: um COUNT para saber se o filtro aparecia e, mais
+           abaixo, a do proprio combo_bd para listar. */
+        $src = runnerReadFile($espelho);
+        runnerAssertContains('$subsetoresOpcoes', $src, 'As opcoes de subsetor nao sao mais montadas aqui.');
+        runnerAssertContains('$hasSubsetor = count($subsetoresOpcoes);', $src,
+            'A decisao de mostrar o filtro deveria sair da propria lista.');
+        runnerAssertTrue(
+            strpos($src, 'SELECT COUNT(*) AS c FROM sbgrupos_documentos') === false,
+            'O COUNT separado voltou: sao duas consultas para a mesma coisa.'
+        );
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
@@ -2864,6 +2924,9 @@ runnerAbonoFaixaTests($summary);
 
 runnerPrintLine('Executando testes da jornada iniciada em DSR ou feriado...');
 runnerDsrViradaTests($summary);
+
+runnerPrintLine('Executando testes do filtro de subsetor do espelho...');
+runnerEspelhoSubsetorTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

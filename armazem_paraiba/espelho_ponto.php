@@ -513,8 +513,16 @@
                 if (!empty($_POST["busca_setor"])) {
                     $condCargoSetor .= " AND enti_setor_id = ".intval($_POST["busca_setor"]);
                 }
-                if (!empty($_POST["busca_subsetor"])) {
-                    $condCargoSetor .= " AND enti_subSetor_id = ".intval($_POST["busca_subsetor"]);
+                /* Vários subsetores de uma vez. Antes era um por um: quem
+                   precisava de dois tinha de rodar o espelho duas vezes e
+                   juntar na mão. Mesmo tratamento que empresa e funcionário já
+                   recebem — o filtro chega como lista separada por vírgula. */
+                $subsetoresSelecionados = array_values(array_filter(
+                    array_map('intval', normalizarFiltroArray($_POST["busca_subsetor"] ?? "")),
+                    function($v){ return $v > 0; }
+                ));
+                if (!empty($subsetoresSelecionados)) {
+                    $condCargoSetor .= " AND enti_subSetor_id IN (".implode(',', $subsetoresSelecionados).")";
                 }
 				$funcionariosOpcoes = [];
 				if (!empty($empresasSelecionadas)) {
@@ -570,13 +578,24 @@
 					}
 				}
 
-                $hasSubsetor = 0;
+                /* Subsetores do setor escolhido. Aqui só se contava quantos
+                   havia, para decidir se o filtro aparecia, e a lista era
+                   buscada de novo lá embaixo pelo combo_bd. Agora uma consulta
+                   só resolve as duas coisas: decidir e montar as opções. */
+                $subsetoresOpcoes = [];
                 if (!empty($_POST["busca_setor"])) {
-                    $row = mysqli_fetch_assoc(query(
-                        "SELECT COUNT(*) AS c FROM sbgrupos_documentos WHERE sbgr_tx_status = 'ativo' AND sbgr_nb_idgrup = ".intval($_POST["busca_setor"])." LIMIT 1;"
-                    ));
-                    $hasSubsetor = (int)($row["c"]??0);
+                    $subsetoresResult = query(
+                        "SELECT sbgr_nb_id, sbgr_tx_nome
+                           FROM sbgrupos_documentos
+                          WHERE sbgr_tx_status = 'ativo'
+                            AND sbgr_nb_idgrup = ".intval($_POST["busca_setor"])."
+                          ORDER BY sbgr_tx_nome ASC"
+                    );
+                    while($subsetoresResult && ($rowSubsetor = mysqli_fetch_assoc($subsetoresResult))){
+                        $subsetoresOpcoes[$rowSubsetor["sbgr_nb_id"]] = $rowSubsetor["sbgr_tx_nome"];
+                    }
                 }
+                $hasSubsetor = count($subsetoresOpcoes);
 
                 $infoPlacaFuncionario = "<div class='js-filtro-placa' style='display:none; margin-top:6px; font-size:12px; color:#2c3e50;'>"
                     ."<i class='fa fa-truck'></i> Placa: <strong class='js-filtro-placa-valor'></strong>"
@@ -589,7 +608,20 @@
                     combo_bd("!Setor", "busca_setor", (!empty($_POST["busca_setor"]) ? $_POST["busca_setor"] : ""), 2, "grupos_documentos", "onchange='this.form.submit()'"),
                 ];
                 if ($hasSubsetor > 0) {
-                    $searchFields[] = combo_bd("!Subsetor", "busca_subsetor", (!empty($_POST["busca_subsetor"]) ? $_POST["busca_subsetor"] : ""), 2, "sbgrupos_documentos", "onchange='this.form.submit()'", (!empty($_POST["busca_setor"]) ? " AND sbgr_nb_idgrup = ".intval($_POST["busca_setor"])." ORDER BY sbgr_tx_nome ASC" : " AND 1 = 0 ORDER BY sbgr_tx_nome ASC"));
+                    /* Caixas de marcar no lugar do combo de escolha única, que
+                       era o que obrigava a rodar um subsetor por vez. Mesmo
+                       componente de Empresa e Funcionário logo acima, com
+                       "Marcar todos"/"Desmarcar todos" e o contador no rótulo.
+                       Não envia o formulário ao marcar, de propósito: marcar
+                       três e recarregar três vezes seria trocar um incômodo
+                       por outro. Marca os que quiser e clica em buscar. */
+                    $searchFields[] = renderFiltroCheckboxGroup(
+                        "Subsetor",
+                        "busca_subsetor",
+                        $subsetoresOpcoes,
+                        $_POST["busca_subsetor"] ?? "",
+                        2
+                    );
                 }
 
             }
