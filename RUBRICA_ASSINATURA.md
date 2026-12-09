@@ -133,3 +133,52 @@ O que mudou:
   o arquivo em disco só produziria lixo.
 - Depois de cada anexo, um `SELECT` relê o que ficou gravado. É o que separa
   "subiu e salvou" de "subiu e sumiu", a confusão que gerou esta correção.
+
+## 09/12/2026 — posicionar por clique e tamanho da letra do texto livre
+
+### O botão solta a marca longe
+
+Os botões da barra "Adicionar" criavam a marca na página à vista, sempre a
+**80% da altura**. Quem estava olhando o topo do documento não via nada
+acontecer e tinha de rolar atrás dela. Havia ainda um segundo controle — o
+`<select>` "clicar na página insere" — que fazia a mesma escolha de outro
+jeito: um soltava a marca longe, o outro esperava o clique.
+
+Agora é um caminho só. O botão **arma** o tipo (`Ed.armar(tipo)`); a marca
+nasce no ponto clicado e já sai selecionada para arrastar. Enquanto está
+armado, uma legenda fica **fixa na janela** — não na barra, que sai de vista
+assim que o documento rola, e é rolando que a pessoa procura onde assinar — e
+uma prévia tracejada segue o cursor no tamanho real do tipo. Desiste com `Esc`,
+com Cancelar, ou clicando de novo no mesmo botão.
+
+O padrão `0.80` do `criarMarca()` foi removido: a posição passou a ser
+obrigatória, para o defeito não voltar por descuido. Faltando, a marca vai para
+o meio da página e o console registra.
+
+### A letra do texto livre não crescia
+
+`assinaturaMarcas_desenharUma()` já tirava o corpo da fonte da altura da marca
+(`altura por linha × 2.834 × 0.72`), mas prendia o resultado **entre 4 e 13
+pt**. O teto de 13 pt existe para o carimbo e os campos montados pelo servidor
+(nome, CPF, RG, data) não ficarem maiores que a própria assinatura — mas no
+texto livre era ele que deixava letra miúda dentro de um quadro grande.
+
+- O teto do **texto livre** subiu para 96 pt; os demais tipos seguem em 13 pt.
+- O texto livre agora também **encolhe pela largura**: mede a linha mais longa
+  com `GetStringWidth()` e reduz na mesma proporção. Sem isso o `Cell()`, que
+  recebe `stretch = 1`, comprimiria as letras na horizontal — e letra achatada é
+  pior que letra pequena.
+- O tamanho inicial passou de `alt 0.022` (13 pt) para `0.034` (~20 pt).
+
+Na tela o CSS fixava `font-size: 9px` para qualquer tamanho. `dimensionarLetra()`
+refaz a mesma conta do PHP em pixel, com o mesmo 0.72 e os mesmos limites
+convertidos pela escala da página, e mede a largura com `measureText()`. Como o
+corpo sai em pixel, `desenharPagina()` repinta as marcas: as posições são
+percentuais e acompanham o zoom sozinhas, a letra não.
+
+| altura da marca | corpo da fonte |
+|---|---|
+| 2,2% (6,5 mm) | 13,3 pt |
+| 3,4% (10,1 mm) — padrão novo | 20,6 pt |
+| 8,0% (23,8 mm) | 48,5 pt |
+| 12,0% (35,6 mm) | 72,7 pt |

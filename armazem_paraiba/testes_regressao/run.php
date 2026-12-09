@@ -2710,6 +2710,142 @@ function runnerPosicionarMarcaTests(array &$summary): void
 }
 
 /**
+ * Tamanho da letra do texto livre.
+ *
+ * A marca crescia e a letra nao: o corpo da fonte estava preso em 13 pt, que
+ * num A4 e letra miuda, e na tela o CSS fixava 9px para qualquer tamanho. Quem
+ * esticava a marca ganhava um quadro grande com a mesma letrinha dentro.
+ *
+ * Os campos montados pelo servidor (nome, CPF, RG, data) continuam presos em
+ * 13 pt de proposito: sao etiquetas de rodape, e soltas ficariam maiores que a
+ * propria assinatura.
+ */
+function runnerTamanhoTextoTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+
+    /* TCPDF de mentira: guarda o maior corpo de fonte que foi pedido e deixa
+       passar o resto das chamadas. O GetStringWidth e aproximado, so para a
+       conta que encolhe por largura ter o que medir: meia largura de corpo por
+       caractere, convertida de ponto para milimetro. */
+    $desenhar = static function (string $tipo, float $larg, float $alt, string $conteudo): float {
+        $falso = new class {
+            public $corpo = 10.0;
+            public $desenhado = 0.0;
+            public function SetFont($familia, $estilo = '', $corpo = 0) {
+                $this->corpo = floatval($corpo);
+            }
+            public function GetStringWidth($s) {
+                return strlen((string) $s) * $this->corpo * 0.5 / 2.834;
+            }
+            /* O corpo que vale e o que estava valendo na hora de escrever.
+               Pegar o maior SetFont nao serve: para medir a largura, o
+               desenharUma aplica a fonte no tamanho de antes de encolher. */
+            public function Cell($w, $h = 0, $txt = '') {
+                $this->desenhado = $this->corpo;
+            }
+            public function __call($nome, $args) { return null; }
+        };
+
+        assinaturaMarcas_desenharUma($falso, [
+            'tipo'        => $tipo,
+            'pagina'      => 1,
+            'pos_x'       => 0.1,
+            'pos_y'       => 0.1,
+            'larg'        => $larg,
+            'alt'         => $alt,
+            'rotacao'     => 0,
+            'conteudo'    => $conteudo,
+            'fonte_texto' => 'arial',
+        ], 210.0, 297.0, __DIR__);
+
+        return $falso->desenhado;
+    };
+
+    runnerRunCase('texto-tamanho', 'esticar a marca aumenta a letra do texto livre', function () use ($desenhar): void {
+        $p = $desenhar('texto', 0.80, 0.022, 'OK');
+        $m = $desenhar('texto', 0.80, 0.050, 'OK');
+        $g = $desenhar('texto', 0.80, 0.100, 'OK');
+
+        runnerAssertTrue($p > 0, 'O texto livre nao chegou a ser escrito.');
+        runnerAssertTrue($m > $p, "Marca mais alta deveria dar letra maior ({$p} -> {$m}).");
+        runnerAssertTrue($g > $m, "Marca mais alta ainda deveria dar letra maior ({$m} -> {$g}).");
+        runnerAssertTrue($g > 13.0,
+            "O teto de 13 pt continua prendendo o texto livre: {$g} pt na marca de 10% da pagina.");
+    }, $summary);
+
+    runnerRunCase('texto-tamanho', 'os campos montados pelo servidor seguem presos em 13 pt', function () use ($desenhar): void {
+        /* Se estes soltassem junto, uma data esticada sem querer sairia
+           maior que a assinatura.
+           O conteudo tem de vir preenchido: sem ele o desenharUma nao escreve
+           nada, e o teste passaria sem ter medido coisa alguma. */
+        foreach (['nome', 'cpf', 'rg', 'data'] as $tipo) {
+            $g = $desenhar($tipo, 0.80, 0.120, 'PABLO DANTAS');
+            runnerAssertTrue($g > 0, "O campo {$tipo} nao chegou a ser escrito: o caso nao mediu nada.");
+            runnerAssertTrue($g <= 13.0 + 0.001,
+                "O campo {$tipo} passou de 13 pt ({$g}): o teto dele nao deveria ter mudado.");
+        }
+
+        /* E o contraste que da sentido ao caso: mesma marca, mesmo conteudo,
+           so mudando o tipo, o texto livre passa de 13 pt e o campo nao. */
+        $livre = $desenhar('texto', 0.80, 0.120, 'PABLO DANTAS');
+        runnerAssertTrue($livre > 13.0,
+            "O texto livre deveria passar de 13 pt na mesma marca ({$livre}).");
+    }, $summary);
+
+    runnerRunCase('texto-tamanho', 'frase longa encolhe para caber na largura, sem achatar', function () use ($desenhar): void {
+        /* Crescer so pela altura jogaria a frase fora da borda. O Cell recebe
+           stretch = 1 e comprimiria as letras na horizontal para caber, e
+           letra achatada e pior que letra pequena. */
+        $curta = $desenhar('texto', 0.30, 0.080, 'OK');
+        $longa = $desenhar('texto', 0.30, 0.080,
+            'ESTA FRASE E BEM MAIS COMPRIDA DO QUE CABE NA LARGURA DESSA MARCA');
+
+        runnerAssertTrue($longa < $curta,
+            "A frase longa deveria ter reduzido o corpo ({$curta} -> {$longa}).");
+        runnerAssertTrue($longa >= 4.0, "A reducao passou do piso de 4 pt: {$longa}.");
+    }, $summary);
+
+    runnerRunCase('texto-tamanho', 'a previa na tela usa a mesma conta do PDF', function () use ($assinatura): void {
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+
+        runnerAssertContains('function dimensionarLetra', $editor,
+            'A previa nao dimensiona a letra: voltaria ao 9px fixo do CSS.');
+        runnerAssertContains('dimensionarLetra(corpo, marca, pag);', $editor,
+            'O pintar() nao chama o dimensionamento.');
+        /* Mesmo 0.72 do PHP: e o que faz tela e PDF concordarem. */
+        runnerAssertContains('* 0.72', $editor, 'A proporcao 0.72 do PHP nao aparece na previa.');
+        runnerAssertContains('measureText', $editor,
+            'A previa nao mede a largura, entao cortaria o texto que o PDF encolhe.');
+
+        /* O corpo da letra sai em pixel; sem repintar, o zoom esticaria a
+           marca e deixaria a letra do tamanho antigo. */
+        $inicio = strpos($editor, 'function desenharPagina(pag)');
+        runnerAssertTrue($inicio !== false, 'Nao achei o desenharPagina.');
+        $trecho = substr($editor, $inicio, 1400);
+        runnerAssertContains('pag.escala = escala;', $trecho, 'A escala nao fica guardada para a previa.');
+        runnerAssertContains('pintar(m);', $trecho, 'O zoom nao repinta as marcas.');
+    }, $summary);
+
+    runnerRunCase('texto-tamanho', 'o texto livre nasce legivel, e nao do tamanho de uma etiqueta', function () use ($assinatura): void {
+        /* Em 0.022 a marca nascia com 13 pt. O pedido foi justamente que nao
+           nascesse miuda. Tela e servidor tem de combinar no mesmo numero. */
+        $tipos = assinaturaMarcas_tipos();
+        runnerAssertTrue(isset($tipos['texto']), 'O tipo texto saiu da lista.');
+        $alt = floatval($tipos['texto']['alt']);
+        runnerAssertTrue($alt > 0.022,
+            "O texto livre voltou a nascer do tamanho de etiqueta (alt = {$alt}).");
+
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('larg: 0.34, alt: 0.034', $editor,
+            'O tamanho inicial do texto na tela nao bate com o do PHP.');
+        runnerAssertSame(0.034, $alt, 'O PHP e a tela discordam do tamanho inicial do texto.');
+    }, $summary);
+}
+
+/**
  * Link de assinatura copiavel na tela de consulta.
  *
  * O link e a credencial de quem assina. Estes casos cobrem as duas coisas
@@ -3128,6 +3264,7 @@ runnerPrintLine('Executando testes da logo no carimbo e das fontes do texto livr
 runnerSeloRubricaTests($summary);
 runnerFonteTextoTests($summary);
 runnerPosicionarMarcaTests($summary);
+runnerTamanhoTextoTests($summary);
 
 runnerPrintLine('Executando testes do link na consulta...');
 runnerLinkConsultaTests($summary);

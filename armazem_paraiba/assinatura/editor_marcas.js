@@ -63,7 +63,11 @@
 		cpf:        { rotulo: "CPF",        icone: "fa-id-card",      larg: 0.22, alt: 0.022 },
 		rg:         { rotulo: "RG",         icone: "fa-address-card", larg: 0.22, alt: 0.022 },
 		data:       { rotulo: "Data",       icone: "fa-clock",        larg: 0.24, alt: 0.022 },
-		texto:      { rotulo: "Texto",      icone: "fa-font",         larg: 0.30, alt: 0.022 }
+		/* Mais alto que os outros campos de texto de propósito, igual ao PHP:
+		   nome/CPF/RG/data são etiquetas discretas, o texto livre a pessoa
+		   escreveu para ser lido. Em 0.022 saía com 13 pt — letra miúda num
+		   A4. Em 0.034 sai perto de 20 pt, e quem quiser maior estica. */
+		texto:      { rotulo: "Texto",      icone: "fa-font",         larg: 0.34, alt: 0.034 }
 	};
 
 	/* Fontes do texto livre. As chaves são as de assinaturaMarcas_fontes() no
@@ -173,6 +177,7 @@
 
 		corpo.textContent = textoDaMarca(marca);
 		aplicarFonte(corpo, marca);
+		dimensionarLetra(corpo, marca, pag);
 	}
 
 	/* Prévia do carimbo no padrão gov.br: logo na coluna da esquerda, filete e
@@ -217,6 +222,68 @@
 		var f = FONTES[marca.fonte_texto] || FONTES.arial;
 		corpo.style.fontFamily = (marca.tipo === "texto") ? f.css : "";
 		corpo.style.fontStyle = (marca.tipo === "texto" && f.italico) ? "italic" : "";
+	}
+
+	/* Mede a linha mais longa na fonte que está aplicada.
+	   Serve para a prévia encolher igual ao PDF quando a frase não cabe na
+	   largura: lá o GetStringWidth decide, aqui o measureText. Sem isso a tela
+	   cortaria o texto e o documento sairia com letra menor — duas coisas
+	   diferentes olhando a mesma marca. */
+	var medidor = null;
+	function larguraDoTextoPx(linhas, px, corpo) {
+		if (!medidor) {
+			var c = document.createElement("canvas");
+			medidor = c.getContext ? c.getContext("2d") : null;
+		}
+		if (!medidor) { return 0; }
+		var estilo = corpo.style.fontStyle ? (corpo.style.fontStyle + " ") : "";
+		medidor.font = estilo + px + "px " + (corpo.style.fontFamily || "Arial, sans-serif");
+		var maior = 0;
+		for (var i = 0; i < linhas.length; i++) {
+			maior = Math.max(maior, medidor.measureText(linhas[i]).width);
+		}
+		return maior;
+	}
+
+	/* Corpo da letra na prévia, pela mesma conta de
+	   assinaturaMarcas_desenharUma() no PHP: a altura disponível dividida pelo
+	   número de linhas, vezes 0.72. Lá em milímetro e ponto, aqui em pixel; a
+	   proporção é a mesma, e é ela que faz a letra crescer junto quando a
+	   pessoa arrasta a alça.
+	   Antes o CSS fixava 9px para qualquer tamanho: a marca crescia e a letra
+	   não, e no texto livre sobrava um quadro grande com letra miúda.
+	   Vale só para os tipos de texto. O carimbo monta o próprio desenho em
+	   pintarCarimbo() e reserva margem em milímetro, que não tem equivalente
+	   exato aqui; mexer nele à toa só criaria divergência com o PDF. */
+	function dimensionarLetra(corpo, marca, pag) {
+		var t = TIPOS[marca.tipo] || {};
+		if (t.imagem || t.bloco) { return; }
+
+		/* clientHeight/clientWidth já descontam o padding do .marca-corpo e
+		   valem o pixel real desta escala, inclusive durante o arrasto. */
+		var altPx = corpo.clientHeight;
+		var largPx = corpo.clientWidth;
+		if (!(altPx > 0)) { corpo.style.fontSize = ""; return; }
+
+		var linhas = String(corpo.textContent || "").split("\n");
+		var px = (altPx / Math.max(1, linhas.length)) * 0.72;
+
+		/* Mesmos limites do PHP — 4 pt de piso, 96 pt de teto no texto livre e
+		   13 pt nos campos montados pelo servidor — convertidos de ponto para
+		   pixel pela escala em que a página está desenhada agora. */
+		var pxPorPt = pag.escala || 1;
+		var teto = (marca.tipo === "texto") ? 96 : 13;
+		px = prender(px, 4 * pxPorPt, teto * pxPorPt);
+
+		/* A largura também manda, como no PHP: não cabendo a linha mais longa,
+		   reduz na mesma proporção em vez de deixar o texto ser cortado. */
+		if (largPx > 0) {
+			var maior = larguraDoTextoPx(linhas, px, corpo);
+			if (maior > largPx) { px = Math.max(px * (largPx / maior), 1); }
+		}
+
+		corpo.style.fontSize = px.toFixed(2) + "px";
+		corpo.style.lineHeight = "1.15";
 	}
 
 	function textoDaMarca(marca) {
@@ -830,6 +897,18 @@
 
 		pag.wrap.style.width = vp.width + "px";
 		pag.wrap.style.height = vp.height + "px";
+
+		/* Guardado para dimensionarLetra(): o limite da fonte está em ponto e
+		   precisa da escala atual para virar pixel. */
+		pag.escala = escala;
+
+		/* Posição e tamanho das marcas são percentuais e acompanham a nova
+		   escala sozinhos, mas o corpo da letra é calculado em pixel. Sem
+		   repintar, o zoom esticaria a marca e deixaria a letra do tamanho
+		   antigo. */
+		ST.marcas.forEach(function (m) {
+			if (m.pagina === pag.numero) { pintar(m); }
+		});
 
 		var canvas = pag.wrap.querySelector("canvas");
 		canvas.width = Math.floor(vp.width * dpr);

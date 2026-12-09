@@ -142,11 +142,16 @@ if (!function_exists("assinaturaMarcas_tipos")) {
 				"larg"   => 0.24,
 				"alt"    => 0.022,
 			],
+			/* Nasce mais alto que os outros campos de texto de proposito. Os
+			   demais (nome, CPF, RG, data) sao etiquetas discretas de rodape;
+			   o texto livre a pessoa escreveu para ser lido. Em 0.022 ele
+			   saia com 13 pt, que num documento A4 e letra miuda. Em 0.034
+			   sai perto de 20 pt, e quem quiser maior estica a marca. */
 			"texto" => [
 				"rotulo" => "Texto livre",
 				"fonte"  => "texto",
-				"larg"   => 0.30,
-				"alt"    => 0.022,
+				"larg"   => 0.34,
+				"alt"    => 0.034,
 			],
 		];
 	}
@@ -1109,19 +1114,42 @@ if (!function_exists("assinaturaMarcas_desenharUma")) {
 					}
 				}
 
-				/* Corpo da fonte pela altura disponível por linha (1 mm vale
-				   2.834 pt), preso entre 4 e 13 pt: abaixo de 4 não se lê, e
-				   acima de 13 o carimbo fica maior que a assinatura. */
-				$alturaLinhaMm = $areaH / count($linhas);
-				$corpo = $alturaLinhaMm * 2.834 * 0.72;
-				$corpo = max(4.0, min(13.0, $corpo));
-
 				/* A fonte escolhida vale para o texto livre. O carimbo e os
 				   demais tipos têm conteúdo montado pelo servidor e seguem na
 				   fonte padrão, para o documento não virar colcha de retalhos. */
 				$chaveFonte = ($tipo === "texto")
 					? assinaturaMarcas_normalizarFonte($marca["fonte_texto"] ?? "")
 					: "arial";
+
+				/* Corpo da fonte pela altura disponível por linha (1 mm vale
+				   2.834 pt). O piso de 4 pt é onde a letra deixa de ser legível.
+				   O teto depende do tipo. O carimbo e os campos montados pelo
+				   servidor param em 13 pt, senão ficam maiores que a própria
+				   assinatura. O texto livre não para aí: quem escreveu escolhe
+				   o tamanho esticando a marca, e o teto de 13 pt era o que
+				   deixava letra miúda dentro de um quadro grande. */
+				$alturaLinhaMm = $areaH / count($linhas);
+				$corpo = $alturaLinhaMm * 2.834 * 0.72;
+				$teto = ($tipo === "texto") ? 96.0 : 13.0;
+				$corpo = max(4.0, min($teto, $corpo));
+
+				/* No texto livre a largura também manda. Crescer só pela altura
+				   faria a frase passar da borda — e o Cell abaixo recebe
+				   stretch = 1, que comprimiria as letras na horizontal para
+				   caber. Letra achatada é pior que letra pequena. Então mede a
+				   linha mais longa e, se não couber, reduz o corpo na mesma
+				   proporção: a letra fica tão grande quanto cabe nos dois
+				   sentidos, sem distorcer. */
+				if ($tipo === "texto" && $areaW > 0) {
+					assinaturaMarcas_aplicarFonte($pdf, $chaveFonte, $corpo, false);
+					$maisLarga = 0.0;
+					foreach ($linhas as $linha) {
+						$maisLarga = max($maisLarga, (float) $pdf->GetStringWidth($linha));
+					}
+					if ($maisLarga > $areaW) {
+						$corpo = max(4.0, $corpo * ($areaW / $maisLarga));
+					}
+				}
 
 				$pdf->SetTextColor(20, 20, 20);
 				$yLinha = $y + $pad;
