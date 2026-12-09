@@ -35,7 +35,14 @@
 
 		largBase: 0,          // largura de ajuste à coluna, em pixels
 		zoom: 1,              // 1 = largura da coluna
-		obrigatorias: 0       // lugares reservados pelo remetente
+		obrigatorias: 0,      // lugares reservados pelo remetente
+
+		/* Tipo escolhido na barra e ainda não posicionado.
+		   Antes o botão soltava a marca na página à vista, a 80% da altura, e
+		   quem estava olhando o topo do documento não via nada acontecer: a
+		   marca tinha nascido lá embaixo e era preciso rolar para achar. Agora
+		   o botão só ARMA o tipo; o lugar é o ponto onde a pessoa clicar. */
+		armado: ""
 	};
 
 	/* Cores por signatário no modo remetente: sem isso, com três signatários
@@ -304,11 +311,27 @@
 	}
 
 	// ─── Criação e remoção ────────────────────────────────────────────────
+	//
+	// posX e posY são OBRIGATÓRIOS. Já foram opcionais, com padrão 0.08/0.80, e
+	// era esse padrão que fazia a marca nascer a 80% da altura — fora da vista
+	// de quem estava olhando o topo do documento, que então tinha de rolar
+	// atrás dela. Hoje todo caminho sabe o lugar antes de criar: o clique na
+	// página sabe onde foi, e o "rubricar todas" copia a rubrica existente.
+	// Faltando a coordenada, a marca vai para o meio da página — visível — e o
+	// console registra o descuido, em vez de reviver o defeito em silêncio.
 	function criarMarca(tipo, pagina, posX, posY) {
 		var t = TIPOS[tipo];
 		if (!t) { return null; }
 		var pag = ST.paginas[pagina - 1];
 		if (!pag) { return null; }
+
+		if (posX === undefined || posY === undefined) {
+			if (window.console && console.warn) {
+				console.warn("MarcasEditor: criarMarca sem posição para " + tipo + "; usando o meio da página.");
+			}
+			posX = (posX === undefined) ? (0.5 - t.larg / 2) : posX;
+			posY = (posY === undefined) ? (0.5 - t.alt / 2) : posY;
+		}
 
 		var marca = {
 			id: ++ST.seq,
@@ -321,8 +344,8 @@
 			fonte_texto: FONTE_PADRAO,
 			dono: ST.dono
 		};
-		marca.pos_x = prender(posX !== undefined ? posX : 0.08, 0, 1 - marca.larg);
-		marca.pos_y = prender(posY !== undefined ? posY : 0.80, 0, 1 - marca.alt);
+		marca.pos_x = prender(posX, 0, 1 - marca.larg);
+		marca.pos_y = prender(posY, 0, 1 - marca.alt);
 
 		var node = el("div", "marca" + (t.bloco ? " marca-bloco" : ""));
 		node.setAttribute("data-tipo", tipo);
@@ -506,9 +529,145 @@
 		atualizarContador();
 	}
 
+	// ─── Escolher o tipo e clicar onde ele vai ────────────────────────────
+	//
+	// Duas etapas, porque posicionar é uma decisão de lugar e o botão não sabe
+	// o lugar. Armar o tipo, mostrar na tela qual é, e deixar a pessoa apontar.
+	//
+	// A legenda é FIXA na janela, não na barra de botões: a barra sai de vista
+	// assim que o documento rola, e é rolando que a pessoa procura onde
+	// assinar. Era justamente a queixa — clicar no botão e ter de caçar a
+	// marca que nasceu longe.
+
+	function rotuloDoTipo(tipo) {
+		var t = TIPOS[tipo] || {};
+		return t.rotulo || tipo;
+	}
+
+	function botoesDaBarra() {
+		/* As duas telas (link de assinatura e nova assinatura) marcam os
+		   botões com atributos diferentes. Pegar os dois aqui evita repetir
+		   este trecho em cada uma delas. */
+		return Array.prototype.slice.call(
+			document.querySelectorAll("[data-marca], [data-posmarca]")
+		);
+	}
+
+	function pintarBotoes() {
+		botoesDaBarra().forEach(function (b) {
+			var tipo = b.getAttribute("data-marca") || b.getAttribute("data-posmarca");
+			var ligado = (tipo === ST.armado && ST.armado !== "");
+			b.classList.toggle("btn-marca-armado", ligado);
+			/* Estilo inline junto da classe: as duas telas usam utilitários de
+			   CSS diferentes e nenhuma define essa classe. */
+			b.style.boxShadow = ligado ? "0 0 0 2px #2563eb" : "";
+			b.style.fontWeight = ligado ? "700" : "";
+		});
+	}
+
+	function legenda() {
+		var el0 = document.getElementById("marcasLegendaArmado");
+		if (el0) { return el0; }
+		var l = el("div");
+		l.id = "marcasLegendaArmado";
+		l.style.cssText = "position:fixed; left:50%; transform:translateX(-50%);"
+			+ " top:12px; z-index:13000; background:#1d4ed8; color:#fff;"
+			+ " padding:9px 16px; border-radius:999px; font-size:13px;"
+			+ " font-family:Arial,Helvetica,sans-serif; box-shadow:0 6px 20px rgba(0,0,0,.25);"
+			+ " display:flex; align-items:center; gap:10px; pointer-events:auto;";
+		document.body.appendChild(l);
+		return l;
+	}
+
+	function mostrarLegenda(tipo) {
+		var l = legenda();
+		l.innerHTML = "";
+		var txt = el("span");
+		txt.innerHTML = "Clique no documento para posicionar <b>" + rotuloDoTipo(tipo) + "</b>";
+		var bt = el("button", null, "Cancelar");
+		bt.type = "button";
+		bt.style.cssText = "background:rgba(255,255,255,.18); color:#fff; border:0;"
+			+ " border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer;";
+		bt.addEventListener("click", function (e) { e.stopPropagation(); desarmar(); });
+		l.appendChild(txt);
+		l.appendChild(bt);
+		l.style.display = "flex";
+	}
+
+	function esconderLegenda() {
+		var l = document.getElementById("marcasLegendaArmado");
+		if (l) { l.style.display = "none"; }
+	}
+
+	/* Prévia que segue o cursor: mostra o tipo escolhido no tamanho real que
+	   ele vai ter, para a pessoa saber o que está colocando antes de soltar. */
+	function fantasma(p) {
+		var f = p.camada.querySelector(".marca-fantasma");
+		if (f) { return f; }
+		f = el("div", "marca-fantasma");
+		/* pointer-events:none é o que mantém o clique chegando na camada: com
+		   a prévia capturando o evento, o e.target deixaria de ser a página e
+		   a marca nunca seria criada. */
+		f.style.cssText = "position:absolute; pointer-events:none; display:none;"
+			+ " border:2px dashed #2563eb; background:rgba(37,99,235,.10);"
+			+ " border-radius:3px; color:#1d4ed8; font-size:11px; font-weight:700;"
+			+ " font-family:Arial,Helvetica,sans-serif;"
+			+ " align-items:center; justify-content:center; overflow:hidden; z-index:5;";
+		p.camada.appendChild(f);
+		return f;
+	}
+
+	function moverFantasma(p, e) {
+		if (!ST.armado) { return; }
+		var t = TIPOS[ST.armado] || {};
+		var r = p.camada.getBoundingClientRect();
+		var f = fantasma(p);
+		f.textContent = rotuloDoTipo(ST.armado);
+		f.style.display = "flex";
+		f.style.width = ((t.larg || 0.1) * 100) + "%";
+		f.style.height = ((t.alt || 0.03) * 100) + "%";
+		f.style.left = (((e.clientX - r.left) / (r.width || 1) - (t.larg || 0.1) / 2) * 100) + "%";
+		f.style.top = (((e.clientY - r.top) / (r.height || 1) - (t.alt || 0.03) / 2) * 100) + "%";
+	}
+
+	function limparFantasmas() {
+		ST.paginas.forEach(function (p) {
+			var f = p.camada ? p.camada.querySelector(".marca-fantasma") : null;
+			if (f) { f.style.display = "none"; }
+		});
+	}
+
+	function armar(tipo) {
+		if (!ST.pronto || !TIPOS[tipo]) { return false; }
+		/* Clicar de novo no mesmo botão desarma: é o jeito que a pessoa
+		   desiste sem procurar um botão de cancelar. */
+		if (ST.armado === tipo) { desarmar(); return false; }
+
+		ST.armado = tipo;
+		selecionar(null);
+		mostrarLegenda(tipo);
+		pintarBotoes();
+		ST.paginas.forEach(function (p) {
+			if (p.numero <= ST.paginasOriginais && p.camada) { p.camada.style.cursor = "crosshair"; }
+		});
+		return true;
+	}
+
+	function desarmar() {
+		if (ST.armado === "") { return; }
+		ST.armado = "";
+		esconderLegenda();
+		limparFantasmas();
+		pintarBotoes();
+		ST.paginas.forEach(function (p) {
+			if (p.camada) { p.camada.style.cursor = ""; }
+		});
+	}
+
 	function paginaVisivel() {
 		/* A página "atual" é a que ocupa o meio da área de rolagem — é onde o
-		   usuário está olhando quando clica em adicionar. */
+		   usuário está olhando. Usada pelo "rubricar todas", que não pede
+		   clique. */
 		var caixa = document.getElementById("marcasScroll");
 		if (!caixa) { return 1; }
 		var meio = caixa.getBoundingClientRect().top + caixa.clientHeight / 2;
@@ -788,17 +947,30 @@
 					var rotuloZoom = document.getElementById("marcasZoomRotulo");
 					if (rotuloZoom) { rotuloZoom.textContent = Math.round(ST.zoom * 100) + "%"; }
 
-					/* Clicar numa página adiciona a marca escolhida na barra
-					   exatamente onde o usuário clicou. */
+					/* Com um tipo armado na barra, clicar numa página solta a
+					   marca exatamente onde o usuário clicou — e não a 80% da
+					   altura da página à vista, como era antes. */
 					ST.paginas.forEach(function (p) {
 						if (p.numero > ST.paginasOriginais) { return; }
+
+						p.camada.addEventListener("pointermove", function (e) {
+							if (ST.armado) { moverFantasma(p, e); }
+						});
+						p.camada.addEventListener("pointerleave", function () {
+							var f = p.camada.querySelector(".marca-fantasma");
+							if (f) { f.style.display = "none"; }
+						});
+
 						p.camada.addEventListener("pointerdown", function (e) {
 							if (e.target !== p.camada) { return; }
-							var sel = document.getElementById("marcaTipoAtivo");
-							var tipo = sel ? sel.value : "";
-							if (!tipo) { selecionar(null); return; }
+							if (!ST.armado) { selecionar(null); return; }
+							var tipo = ST.armado;
 							var r = p.camada.getBoundingClientRect();
 							var t = TIPOS[tipo] || {};
+							/* Desarma ANTES de criar: o texto livre abre um
+							   diálogo em seguida, e a legenda continuaria
+							   pedindo um clique que já aconteceu. */
+							desarmar();
 							criarMarca(
 								tipo, p.numero,
 								(e.clientX - r.left) / (r.width || 1) - (t.larg || 0.1) / 2,
@@ -806,6 +978,13 @@
 							);
 						});
 					});
+
+					/* Esc desiste do posicionamento. Vem na fase de captura
+					   porque o diálogo do texto livre também escuta Esc. */
+					document.addEventListener("keydown", function (e) {
+						if (e.key === "Escape" && ST.armado) { desarmar(); }
+					});
+
 					return true;
 				});
 			});
@@ -837,14 +1016,22 @@
 			});
 		},
 
-		adicionar: function (tipo) {
-			if (!ST.pronto) { return null; }
-			return criarMarca(tipo, paginaVisivel());
+		/** Arma o tipo escolhido na barra. A marca só nasce quando a pessoa
+		 *  clicar na página, no ponto em que clicou.
+		 *  @return {boolean} true se ficou armado; false se desarmou ou não deu. */
+		armar: function (tipo) {
+			if (!ST.pronto) { return false; }
+			return armar(tipo);
 		},
+
+		desarmar: function () { desarmar(); },
+
+		armado: function () { return ST.armado; },
 
 		rubricarTodas: function () { return ST.pronto ? rubricarTodas() : 0; },
 
 		limpar: function () {
+			desarmar();
 			ST.marcas.slice().forEach(removerMarca);
 		},
 
@@ -852,6 +1039,10 @@
 		 *  posicionado. Sem isso, as marcas do documento antigo seriam
 		 *  enviadas junto com o documento novo. */
 		reiniciar: function () {
+			/* Desarmar aqui também: as páginas vão embora logo abaixo, e a
+			   legenda ficaria na tela pedindo clique num documento que não
+			   existe mais. */
+			desarmar();
 			ST.marcas.slice().forEach(removerMarca);
 			ST.paginas.forEach(function (pag) {
 				if (pag.tarefa && pag.tarefa.cancel) {

@@ -2598,6 +2598,118 @@ function runnerFonteTextoTests(array &$summary): void
 }
 
 /**
+ * Escolher o tipo e clicar onde a marca vai.
+ *
+ * O botao da barra soltava a marca na pagina a vista, a 80% da altura. Quem
+ * estava olhando o topo do documento nao via nada acontecer e tinha de rolar
+ * atras da marca. Agora o botao arma o tipo e a marca nasce no ponto clicado.
+ *
+ * Nao precisa de navegador: o que nao pode voltar esta no codigo — o padrao
+ * de 80%, o segundo controle que fazia a mesma coisa, e a legenda presa a uma
+ * barra que sai de vista ao rolar.
+ */
+function runnerPosicionarMarcaTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+
+    runnerRunCase('posicionar', 'o botao arma o tipo, nao solta a marca', function () use ($assinatura): void {
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('armar: function (tipo)', $editor, 'A API do editor nao expoe o armar().');
+        runnerAssertTrue(
+            strpos($editor, 'adicionar: function') === false,
+            'O adicionar() continua na API: e ele que soltava a marca longe.'
+        );
+
+        foreach (['assinar_via_link.php', 'nova_assinatura.php'] as $tela) {
+            $src = runnerReadFile($assinatura . '/' . $tela);
+            runnerAssertContains('Ed.armar(', $src, "A tela {$tela} nao arma o tipo ao clicar no botao.");
+            runnerAssertTrue(
+                strpos($src, 'Ed.adicionar(') === false,
+                "A tela {$tela} ainda chama Ed.adicionar()."
+            );
+        }
+    }, $summary);
+
+    runnerRunCase('posicionar', 'sumiu o segundo controle que fazia a mesma coisa', function () use ($assinatura): void {
+        /* Havia um select "clicar na pagina insere" alem dos botoes. Dois
+           controles para a mesma decisao, com comportamentos diferentes, era
+           o que confundia. */
+        foreach (['assinar_via_link.php', 'nova_assinatura.php'] as $tela) {
+            $src = runnerReadFile($assinatura . '/' . $tela);
+            runnerAssertTrue(
+                strpos($src, 'id="marcaTipoAtivo"') === false,
+                "O select marcaTipoAtivo voltou a {$tela}."
+            );
+        }
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertTrue(
+            strpos($editor, 'marcaTipoAtivo') === false,
+            'O editor ainda le o select que foi removido das telas.'
+        );
+    }, $summary);
+
+    runnerRunCase('posicionar', 'a marca nasce no ponto clicado, nunca mais a 80% da altura', function () use ($assinatura): void {
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+
+        /* O padrao 0.80 no criarMarca era a origem do problema. */
+        runnerAssertTrue(
+            preg_match('/posY\s*!==\s*undefined\s*\?\s*posY\s*:\s*0\.80/', $editor) !== 1,
+            'Voltou o padrao de 0.80 da altura no criarMarca.'
+        );
+        runnerAssertContains('marca.pos_y = prender(posY, 0, 1 - marca.alt);', $editor,
+            'O criarMarca deveria usar a posicao recebida, sem padrao.');
+
+        /* O clique tem de criar a partir do tipo armado e da coordenada do
+           evento. */
+        runnerAssertContains('if (!ST.armado) { selecionar(null); return; }', $editor,
+            'O clique na pagina nao consulta o tipo armado.');
+        runnerAssertContains('(e.clientX - r.left)', $editor, 'O clique nao usa a coordenada do evento.');
+        runnerAssertContains('(e.clientY - r.top)', $editor, 'O clique nao usa a coordenada do evento.');
+    }, $summary);
+
+    runnerRunCase('posicionar', 'a legenda fica fixa na janela, nao na barra', function () use ($assinatura): void {
+        /* Presa a barra de botoes, a legenda sai de vista assim que o
+           documento rola — e e rolando que a pessoa procura onde assinar. */
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        $inicio = strpos($editor, 'function legenda()');
+        runnerAssertTrue($inicio !== false, 'Nao achei a funcao que monta a legenda.');
+        $trecho = substr($editor, $inicio, 900);
+        runnerAssertContains('position:fixed', $trecho, 'A legenda deixou de ser fixa na janela.');
+        runnerAssertContains('Clique no documento para posicionar', $editor, 'O texto da legenda sumiu.');
+    }, $summary);
+
+    runnerRunCase('posicionar', 'da para desistir: Esc, cancelar, ou o mesmo botao de novo', function () use ($assinatura): void {
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('e.key === "Escape" && ST.armado', $editor, 'Esc nao desarma mais.');
+        runnerAssertContains('if (ST.armado === tipo) { desarmar(); return false; }', $editor,
+            'Clicar de novo no mesmo botao deveria desarmar.');
+
+        /* Limpar e reiniciar tem de desarmar tambem: as paginas somem e a
+           legenda ficaria pedindo clique num documento que nao existe. */
+        $posLimpar = strpos($editor, 'limpar: function ()');
+        runnerAssertTrue($posLimpar !== false, 'Nao achei o limpar() na API.');
+        runnerAssertContains('desarmar();', substr($editor, $posLimpar, 200), 'O limpar() nao desarma.');
+    }, $summary);
+
+    runnerRunCase('posicionar', 'a previa mostra o tipo escolhido no tamanho real', function () use ($assinatura): void {
+        /* Sem ver o tamanho antes de soltar, posicionar vira tentativa e erro
+           — sobretudo o carimbo, que e a maior das marcas. */
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('function moverFantasma', $editor, 'A previa que segue o cursor sumiu.');
+        runnerAssertContains('pointermove', $editor, 'A previa nao acompanha o cursor.');
+        runnerAssertContains('f.textContent = rotuloDoTipo(ST.armado);', $editor,
+            'A previa deveria dizer qual tipo esta sendo posicionado.');
+        /* Mesmo calculo de tamanho do criarMarca, senao a previa mente. */
+        runnerAssertContains("f.style.width = ((t.larg || 0.1) * 100)", $editor,
+            'A previa nao usa a largura do tipo.');
+        runnerAssertContains("f.style.height = ((t.alt || 0.03) * 100)", $editor,
+            'A previa nao usa a altura do tipo.');
+    }, $summary);
+}
+
+/**
  * Link de assinatura copiavel na tela de consulta.
  *
  * O link e a credencial de quem assina. Estes casos cobrem as duas coisas
@@ -3015,6 +3127,7 @@ runnerSaqueBancoTests($summary);
 runnerPrintLine('Executando testes da logo no carimbo e das fontes do texto livre...');
 runnerSeloRubricaTests($summary);
 runnerFonteTextoTests($summary);
+runnerPosicionarMarcaTests($summary);
 
 runnerPrintLine('Executando testes do link na consulta...');
 runnerLinkConsultaTests($summary);

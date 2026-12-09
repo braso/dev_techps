@@ -938,21 +938,14 @@ $cadastro_ok = $exigeCpfRg ? $cadastro_cpf_rg_ok : true;
                                 <button type="button" id="btnLimparMarcas" class="text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200 rounded px-2 py-1 hover:bg-red-100">
                                     <i class="fas fa-eraser mr-1"></i>Limpar marcas
                                 </button>
-                                <label class="text-[11px] text-gray-600 flex items-center gap-1 ml-auto">
-                                    <span>Clicar na página insere:</span>
-                                    <select id="marcaTipoAtivo" class="text-[11px] border border-gray-300 rounded px-1 py-0.5 bg-white">
-                                        <option value="">nada</option>
-                                        <?php if ($exigeRubrica): ?>
-                                        <option value="rubrica">Rubrica</option>
-                                        <option value="assinatura">Assinatura</option>
-                                        <?php endif; ?>
-                                        <option value="carimbo">Carimbo</option>
-                                        <option value="cpf">CPF</option>
-                                        <option value="rg">RG</option>
-                                        <option value="nome">Nome</option>
-                                        <option value="data">Data</option>
-                                    </select>
-                                </label>
+                                <!-- O select "Clicar na página insere" saiu daqui: os
+                                     botões de Adicionar acima passaram a fazer isso.
+                                     Escolher o tipo em dois lugares diferentes era o
+                                     que confundia — um soltava a marca longe, o outro
+                                     esperava o clique. -->
+                                <span class="text-[11px] text-gray-500 ml-auto">
+                                    <i class="fas fa-hand-pointer mr-1"></i>Escolha acima e clique no documento
+                                </span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <span class="text-[11px] text-gray-500">Zoom</span>
@@ -1202,10 +1195,13 @@ $cadastro_ok = $exigeCpfRg ? $cadastro_cpf_rg_ok : true;
                             if ((tipo === 'rubrica' || tipo === 'assinatura')) {
                                 var r = document.getElementById('rubrica');
                                 if (!r || !r.value) {
-                                    avisar('Desenhe a rubrica primeiro', 'A marca será posicionada agora e a imagem aparece assim que você desenhar a rubrica no quadro ao lado.', 'info');
+                                    avisar('Desenhe a rubrica primeiro', 'Escolha o lugar normalmente: a imagem aparece assim que você desenhar a rubrica no quadro ao lado.', 'info');
                                 }
                             }
-                            Ed.adicionar(tipo);
+                            /* Arma o tipo. A marca nasce onde a pessoa clicar no
+                               documento, e não mais na página à vista a 80% da
+                               altura — que obrigava a rolar para achar. */
+                            Ed.armar(tipo);
                         });
                     });
 
