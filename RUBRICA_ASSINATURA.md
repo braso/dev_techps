@@ -91,12 +91,19 @@ esquerda, filete, e os dados do assinante depois.
 - O `window.prompt` do texto livre virou um diálogo com prévia ao vivo da
   fonte. Duplo clique na marca reabre o diálogo.
 
-**Pendente:** o TCPDF não traz nenhuma fonte manuscrita. Enquanto nenhuma for
-instalada, a opção "Manuscrita" sai em **Times itálico** — inclinada, mas não
-cursiva. Para ficar com cara de rubrica é preciso converter um `.ttf` com
-`TCPDF_FONTS::addTTFfont()` e deixar os arquivos em
-`assinatura/vendor/tecnickcom/tcpdf/fonts/`. `assinaturaMarcas_fonteManuscrita()`
-já procura por `techpsmanuscrita`, `dancingscript`, `greatvibes` e `caveat`.
+**A fonte manuscrita instalada é a Great Vibes**, caligráfica, sob licença
+**SIL Open Font License 1.1** (uso comercial permitido, sem custo). Veio do
+repositório do Google Fonts e foi convertida com `TCPDF_FONTS::addTTFfont()`
+em modo `TrueTypeUnicode`/UTF-8, porque o módulo roda o TCPDF em unicode e com
+fonte não-unicode os acentos do português sairiam errados. Os arquivos
+(`greatvibes.php`, `greatvibes.z`, `greatvibes.ctg.z` e a licença
+`greatvibes-OFL.txt`) estão em `assinatura/vendor/tecnickcom/tcpdf/fonts/`.
+O TCPDF embute só o subconjunto usado, então o PDF final não engorda.
+
+Para trocar por outra fonte, basta converter o `.ttf` para a mesma pasta:
+`assinaturaMarcas_fonteManuscrita()` procura, nesta ordem, por
+`techpsmanuscrita`, `dancingscript`, `greatvibes` e `caveat`. Sumindo todas, a
+opção cai em **Times itálico** em vez de derrubar a finalização.
 
 ### 3. A rubrica do funcionário subia e não salvava
 
