@@ -47,3 +47,82 @@ Copiar os 6 arquivos acima para a pasta de cada empresa em produção. Nenhum SQ
 
 ## Expiração automática
 Solicitações `pendente`/`em_progresso` com `expires_at` vencido passam a `status = 'expirado'` automaticamente (função `assinatura_expirarPendentes` em `tipo_assinatura_helper.php`), executada ao abrir qualquer tela do módulo (`componentes/layout_header.php`), o link de assinatura e o webservice do app (`/ws/signatures`). Ao renovar o link (`renovar_link.php`) o status volta para `pendente` (ou `em_progresso` se alguém já assinou). O filtro "Expirado" em `consultar.php` também considera esse status.
+
+---
+
+## 09/12/2026 — logo no carimbo, fontes do texto livre e a rubrica que não salvava
+
+Três pedidos do cliente, e um defeito que apareceu ao apurar o terceiro.
+
+### 1. A logo saiu da rubrica e foi para o carimbo
+
+A logo da TechPS era estampada no canto superior direito da **rubrica**. Lá ela
+disputava espaço com o traço à mão, que é justamente o que se quer ver nessa
+marca. Agora ela é do **carimbo**, no desenho do gov.br: marca na coluna da
+esquerda, filete, e os dados do assinante depois.
+
+- `assinaturaMarcas_seloCaixa()` virou `assinaturaMarcas_seloCaixaCarimbo()`:
+  coluna à esquerda, até **30%** da largura, centrada na altura, proporção da
+  logo respeitada.
+- Abaixo de **8 mm** de largura a logo não entra e o texto ocupa a caixa
+  inteira — logo ilegível num documento assinado é pior que logo nenhuma.
+  (O limite anterior, na rubrica, era 4 mm.)
+- `editor_marcas.js` perdeu o `seloTechps()` e ganhou o `pintarCarimbo()`, que
+  mostra na tela o mesmo desenho que o PDF vai estampar.
+
+### 2. Texto livre com três fontes
+
+`assinaturaMarcas_fontes()` define as três, e a chave é o que vai gravado:
+
+| chave | TCPDF | para que serve |
+|---|---|---|
+| `arial` (padrão) | `helvetica` | texto comum |
+| `serifada` | `times` | ar de documento |
+| `manuscrita` | fonte instalada, ou `times` itálico | usar o texto como rubrica |
+
+- Coluna nova `assinatura_marcas.fonte_texto`, criada no `CREATE TABLE` e por
+  `ALTER` nas bases que já tinham a tabela.
+- **Só o texto livre escolhe fonte.** Carimbo, nome, CPF e data têm conteúdo
+  montado no servidor e seguem no padrão, para o documento não virar colcha de
+  retalhos.
+- `assinaturaMarcas_normalizarFonte()` só aceita as três chaves: o nome vai
+  para o `SetFont()` do TCPDF, e aceitar o que a tela mandasse deixaria o POST
+  escolher arquivo no servidor.
+- O `window.prompt` do texto livre virou um diálogo com prévia ao vivo da
+  fonte. Duplo clique na marca reabre o diálogo.
+
+**Pendente:** o TCPDF não traz nenhuma fonte manuscrita. Enquanto nenhuma for
+instalada, a opção "Manuscrita" sai em **Times itálico** — inclinada, mas não
+cursiva. Para ficar com cara de rubrica é preciso converter um `.ttf` com
+`TCPDF_FONTS::addTTFfont()` e deixar os arquivos em
+`assinatura/vendor/tecnickcom/tcpdf/fonts/`. `assinaturaMarcas_fonteManuscrita()`
+já procura por `techpsmanuscrita`, `dancingscript`, `greatvibes` e `caveat`.
+
+### 3. A rubrica do funcionário subia e não salvava
+
+**A coluna `entidade.enti_tx_rubrica` não existe em nenhuma base de produção.**
+Verificado nas 39 em 09/12/2026.
+
+O `cadastro_funcionario.php` cria a coluna sozinho na primeira abertura da tela,
+mas o `ALTER` estava num `@query()` e o `query()` engole a exceção: falhando,
+ninguém ficava sabendo. O `enviar()` gravava o PNG no disco, o `atualizar()`
+morria calado e a tela continuava dizendo "Nenhuma rubrica cadastrada" — por
+isso a rubrica nunca aparecia no documento. Os arquivos estão lá:
+`techps/arquivos/empresa/3/motoristas/*/RUBRICA_*.png` (3) e
+`tigre_transportes_ltda/arquivos/empresa/1/motoristas/*/RUBRICA_*.png` (2).
+
+Descartado na apuração: privilégio (o usuário tem `ALL`), tamanho de linha
+(folga de 60 KB no MyISAM), tabela corrompida (`CHECK TABLE` = OK), banco
+errado (o `conecta.php` abre o mesmo do `.env`) e falta de deploy (o arquivo em
+produção tem o bloco, md5 igual nos 39). Um `ALTER` idêntico numa cópia
+temporária da tabela funciona. A causa do fracasso em si continua sem
+explicação — e é por isso que a correção é parar de escondê-lo.
+
+O que mudou:
+
+- `funcionarioGarantirColuna()` devolve se a coluna existe e **guarda o erro do
+  banco**, conferindo de novo depois do `ALTER` em vez de confiar no retorno.
+- Sem a coluna, a tela avisa **antes** do envio e o upload nem é feito — gravar
+  o arquivo em disco só produziria lixo.
+- Depois de cada anexo, um `SELECT` relê o que ficou gravado. É o que separa
+  "subiu e salvou" de "subiu e sumiu", a confusão que gerou esta correção.

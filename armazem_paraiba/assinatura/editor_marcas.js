@@ -59,6 +59,19 @@
 		texto:      { rotulo: "Texto",      icone: "fa-font",         larg: 0.30, alt: 0.022 }
 	};
 
+	/* Fontes do texto livre. As chaves são as de assinaturaMarcas_fontes() no
+	   PHP — se mudar lá, muda aqui, senão a marca sai na tela de um jeito e no
+	   PDF de outro.
+	   A manuscrita usa as fontes de sistema que existem em Windows e Mac, com
+	   "cursive" por último: a prévia na tela não vale um download de webfont,
+	   e quem decide o desenho final do PDF é a fonte instalada no servidor. */
+	var FONTES = {
+		arial:      { rotulo: "Arial",      css: "Arial, Helvetica, sans-serif" },
+		serifada:   { rotulo: "Times",      css: "'Times New Roman', Times, serif" },
+		manuscrita: { rotulo: "Manuscrita", css: "'Segoe Script', 'Brush Script MT', 'Lucida Handwriting', 'Snell Roundhand', cursive", italico: true }
+	};
+	var FONTE_PADRAO = "arial";
+
 	var MIN_LARG = 0.03;
 	var MIN_ALT = 0.012;
 
@@ -138,36 +151,65 @@
 				img.src = ST.rubricaDataUrl;
 				img.style.cssText = "width:100%;height:100%;object-fit:contain;pointer-events:none;";
 				corpo.appendChild(img);
-				if (marca.tipo === "rubrica") {
-					/* position no corpo porque o .marca-corpo do CSS não tem: sem
-					   isso o selo se ancora na página, não na marca. */
-					corpo.style.position = "relative";
-					corpo.appendChild(seloTechps());
-				}
+				/* A logo saiu daqui: hoje ela é do carimbo. Na rubrica ela
+				   disputava espaço com o traço à mão, que é o que se quer ver. */
 			} else {
 				corpo.innerHTML = "<span class='marca-aviso'>Desenhe sua rubrica</span>";
 			}
 			return;
 		}
 
+		if (t.bloco) {
+			pintarCarimbo(corpo, marca);
+			return;
+		}
+
 		corpo.textContent = textoDaMarca(marca);
+		aplicarFonte(corpo, marca);
 	}
 
-	/* Selo TechPS no canto superior direito da rubrica.
-	   As medidas são as do assinaturaMarcas_seloCaixa() no PHP — 30% da área,
-	   margem de 4% na direita e 6% no topo — para a tela mostrar onde o PDF vai
-	   estampar. Se mudar lá, muda aqui.
-	   O PHP desiste do selo abaixo de 4 mm de largura; aqui não dá para saber o
-	   milímetro, então a tela mostra sempre — errar mostrando é melhor que o
-	   signatário ser surpreendido pelo selo no documento final. */
-	function seloTechps() {
-		var selo = el("img");
-		selo.src = window.ASSINATURA_LOGO_URL || "assets/logo.png";
-		selo.alt = "TechPS";
-		selo.style.cssText = "position:absolute; top:6%; right:4%;"
-			+ " width:30%; max-height:30%; object-fit:contain; pointer-events:none;";
-		selo.onerror = function () { selo.style.display = "none"; };
-		return selo;
+	/* Prévia do carimbo no padrão gov.br: logo na coluna da esquerda, filete e
+	   os dados depois. É o mesmo desenho de assinaturaMarcas_desenharUma() no
+	   PHP — 30% da largura para a logo, filete cinza, texto no resto. Se mudar
+	   lá, muda aqui.
+	   O PHP desiste da logo abaixo de 8 mm de largura; aqui não dá para saber o
+	   milímetro, então a tela mostra sempre — errar mostrando é melhor que a
+	   pessoa ser surpreendida pela logo no documento final. */
+	function pintarCarimbo(corpo, marca) {
+		corpo.innerHTML = "";
+		corpo.style.display = "flex";
+		corpo.style.alignItems = "stretch";
+		corpo.style.overflow = "hidden";
+
+		var colLogo = el("div");
+		colLogo.style.cssText = "flex:0 0 30%; display:flex; align-items:center;"
+			+ " justify-content:center; padding:4% 3%; border-right:1px solid #aaa;"
+			+ " margin-right:3%; pointer-events:none;";
+
+		var logo = el("img");
+		logo.src = window.ASSINATURA_LOGO_URL || "assets/logo.png";
+		logo.alt = "TechPS";
+		logo.style.cssText = "max-width:100%; max-height:100%; object-fit:contain;";
+		logo.onerror = function () {
+			/* Sem a logo não sobra uma coluna vazia roubando a linha do nome. */
+			colLogo.style.display = "none";
+		};
+		colLogo.appendChild(logo);
+
+		var colTexto = el("div");
+		colTexto.style.cssText = "flex:1 1 auto; min-width:0; display:flex;"
+			+ " flex-direction:column; justify-content:center; overflow:hidden;";
+		colTexto.textContent = textoDaMarca(marca);
+
+		corpo.appendChild(colLogo);
+		corpo.appendChild(colTexto);
+	}
+
+	/* Mostra na tela a fonte que o PDF vai usar. Só o texto livre escolhe. */
+	function aplicarFonte(corpo, marca) {
+		var f = FONTES[marca.fonte_texto] || FONTES.arial;
+		corpo.style.fontFamily = (marca.tipo === "texto") ? f.css : "";
+		corpo.style.fontStyle = (marca.tipo === "texto" && f.italico) ? "italic" : "";
 	}
 
 	function textoDaMarca(marca) {
@@ -276,16 +318,11 @@
 			alt: t.alt,
 			rotacao: 0,
 			conteudo: "",
+			fonte_texto: FONTE_PADRAO,
 			dono: ST.dono
 		};
 		marca.pos_x = prender(posX !== undefined ? posX : 0.08, 0, 1 - marca.larg);
 		marca.pos_y = prender(posY !== undefined ? posY : 0.80, 0, 1 - marca.alt);
-
-		if (tipo === "texto") {
-			var txt = window.prompt("Texto do carimbo:", "");
-			if (txt === null || String(txt).trim() === "") { return null; }
-			marca.conteudo = String(txt).trim().slice(0, 200);
-		}
 
 		var node = el("div", "marca" + (t.bloco ? " marca-bloco" : ""));
 		node.setAttribute("data-tipo", tipo);
@@ -317,7 +354,146 @@
 		pintar(marca);
 		selecionar(marca);
 		atualizarContador();
+
+		if (tipo === "texto") {
+			/* A marca nasce no documento e só então pede o texto. Antes isso era
+			   um window.prompt, que não cabe mais: agora há a fonte para
+			   escolher, e escolher fonte sem ver o resultado é adivinhar.
+			   Desistir no diálogo remove a marca recém-criada. */
+			node.addEventListener("dblclick", function (e) {
+				e.stopPropagation();
+				abrirDialogoTexto(marca, null);
+			});
+			abrirDialogoTexto(marca, function () { removerMarca(marca); });
+		}
+
 		return marca;
+	}
+
+	// ─── Diálogo do texto livre: o que escrever e em que fonte ────────────
+	//
+	// Três fontes, com prévia ao vivo no próprio texto digitado. A prévia usa a
+	// fonte do sistema; o PDF usa a do servidor. São parecidas, não idênticas —
+	// por isso o rodapé do diálogo avisa.
+	function abrirDialogoTexto(marca, aoDesistir) {
+		var fundo = el("div");
+		fundo.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.45);"
+			+ " z-index:12000; display:flex; align-items:center; justify-content:center; padding:16px;";
+
+		var caixa = el("div");
+		caixa.style.cssText = "background:#fff; border-radius:8px; width:100%; max-width:460px;"
+			+ " box-shadow:0 10px 40px rgba(0,0,0,.3); font-family:Arial,Helvetica,sans-serif;";
+
+		var topo = el("div", null, "<b>Texto livre</b>");
+		topo.style.cssText = "padding:14px 16px; border-bottom:1px solid #e5e5e5; font-size:15px;";
+
+		var meio = el("div");
+		meio.style.cssText = "padding:16px;";
+
+		var area = el("textarea");
+		area.value = marca.conteudo || "";
+		area.rows = 3;
+		area.maxLength = 200;
+		area.placeholder = "Escreva o texto que vai aparecer no documento";
+		area.style.cssText = "width:100%; box-sizing:border-box; padding:10px; font-size:18px;"
+			+ " border:1px solid #ccc; border-radius:5px; resize:vertical; line-height:1.3;";
+
+		var rotuloFonte = el("div", null, "Fonte");
+		rotuloFonte.style.cssText = "margin:14px 0 6px; font-size:13px; color:#555;";
+
+		var linha = el("div");
+		linha.style.cssText = "display:flex; gap:8px; flex-wrap:wrap;";
+
+		var escolhida = FONTES[marca.fonte_texto] ? marca.fonte_texto : FONTE_PADRAO;
+		var botoes = {};
+
+		function aplicarPrevia() {
+			var f = FONTES[escolhida] || FONTES[FONTE_PADRAO];
+			area.style.fontFamily = f.css;
+			area.style.fontStyle = f.italico ? "italic" : "normal";
+			Object.keys(botoes).forEach(function (k) {
+				var sel = (k === escolhida);
+				botoes[k].style.borderColor = sel ? "#2b7" : "#ccc";
+				botoes[k].style.background = sel ? "#eafaf2" : "#fff";
+				botoes[k].style.fontWeight = sel ? "bold" : "normal";
+			});
+		}
+
+		Object.keys(FONTES).forEach(function (chave) {
+			var f = FONTES[chave];
+			var b = el("button", null, f.rotulo);
+			b.type = "button";
+			b.style.cssText = "flex:1 1 120px; padding:10px 8px; border:2px solid #ccc;"
+				+ " border-radius:5px; background:#fff; cursor:pointer; font-size:16px;"
+				+ " font-family:" + f.css + ";" + (f.italico ? " font-style:italic;" : "");
+			b.addEventListener("click", function () { escolhida = chave; aplicarPrevia(); area.focus(); });
+			botoes[chave] = b;
+			linha.appendChild(b);
+		});
+
+		var nota = el("div", null,
+			"A fonte na tela é a do seu computador; no PDF é a do servidor. O desenho pode variar um pouco.");
+		nota.style.cssText = "margin-top:12px; font-size:12px; color:#888; line-height:1.4;";
+
+		var rodape = el("div");
+		rodape.style.cssText = "padding:12px 16px; border-top:1px solid #e5e5e5; display:flex;"
+			+ " justify-content:flex-end; gap:8px;";
+
+		var btCancelar = el("button", null, "Cancelar");
+		btCancelar.type = "button";
+		btCancelar.style.cssText = "padding:9px 16px; border:1px solid #ccc; border-radius:5px;"
+			+ " background:#fff; cursor:pointer;";
+
+		var btOk = el("button", null, "Aplicar");
+		btOk.type = "button";
+		btOk.style.cssText = "padding:9px 18px; border:1px solid #2b7; border-radius:5px;"
+			+ " background:#2b7; color:#fff; cursor:pointer; font-weight:bold;";
+
+		function fechar() {
+			if (fundo.parentNode) { fundo.parentNode.removeChild(fundo); }
+			document.removeEventListener("keydown", aoTeclar, true);
+		}
+		function desistir() {
+			fechar();
+			if (typeof aoDesistir === "function") { aoDesistir(); }
+		}
+		function confirmar() {
+			var txt = String(area.value || "").trim().slice(0, 200);
+			if (txt === "") { area.focus(); return; }
+			marca.conteudo = txt;
+			marca.fonte_texto = escolhida;
+			fechar();
+			pintar(marca);
+		}
+		function aoTeclar(e) {
+			/* O editor escuta Delete e Backspace para apagar a marca
+			   selecionada. Com o diálogo aberto, digitar no textarea apagaria a
+			   marca por baixo — daí o stopPropagation na fase de captura. */
+			e.stopPropagation();
+			if (e.key === "Escape") { desistir(); }
+			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { confirmar(); }
+		}
+
+		btCancelar.addEventListener("click", desistir);
+		btOk.addEventListener("click", confirmar);
+		fundo.addEventListener("click", function (e) { if (e.target === fundo) { desistir(); } });
+		document.addEventListener("keydown", aoTeclar, true);
+
+		meio.appendChild(area);
+		meio.appendChild(rotuloFonte);
+		meio.appendChild(linha);
+		meio.appendChild(nota);
+		rodape.appendChild(btCancelar);
+		rodape.appendChild(btOk);
+		caixa.appendChild(topo);
+		caixa.appendChild(meio);
+		caixa.appendChild(rodape);
+		fundo.appendChild(caixa);
+		document.body.appendChild(fundo);
+
+		aplicarPrevia();
+		area.focus();
+		area.select();
 	}
 
 	function removerMarca(marca) {
@@ -424,10 +600,23 @@
 			node.style.top    = (parseFloat(m.pos_y) * 100) + "%";
 			node.style.width  = (parseFloat(m.larg) * 100) + "%";
 			node.style.height = (parseFloat(m.alt) * 100) + "%";
+			/* O texto livre é o único tipo que já chega escrito: quem enviou
+			   definiu o texto e a fonte. Mostrar só o rótulo "Texto" esconderia
+			   do signatário o que vai sair estampado ali. */
+			var ehTexto = (String(m.tipo || "") === "texto" && String(m.conteudo || "") !== "");
 			node.title = "Lugar reservado por quem enviou o documento: "
-				+ (t.rotulo || m.tipo) + ". Será preenchido com a sua assinatura.";
-			node.appendChild(el("span", "", "<i class='fas fa-thumbtack mr-1'></i>"
-				+ (t.rotulo || m.tipo)));
+				+ (t.rotulo || m.tipo)
+				+ (ehTexto ? "." : ". Será preenchido com a sua assinatura.");
+
+			var etiqueta = el("span", "", "<i class='fas fa-thumbtack mr-1'></i>"
+				+ (t.rotulo || m.tipo));
+			if (ehTexto) {
+				var f = FONTES[String(m.fonte_texto || "")] || FONTES[FONTE_PADRAO];
+				etiqueta.textContent = String(m.conteudo);
+				etiqueta.style.fontFamily = f.css;
+				etiqueta.style.fontStyle = f.italico ? "italic" : "normal";
+			}
+			node.appendChild(etiqueta);
 			pag.camada.appendChild(node);
 			ST.obrigatorias++;
 		});
@@ -703,7 +892,8 @@
 					larg: Number(m.larg.toFixed(6)),
 					alt: Number(m.alt.toFixed(6)),
 					rotacao: m.rotacao || 0,
-					conteudo: m.tipo === "texto" ? m.conteudo : ""
+					conteudo: m.tipo === "texto" ? m.conteudo : "",
+					fonte_texto: m.tipo === "texto" ? (m.fonte_texto || FONTE_PADRAO) : FONTE_PADRAO
 				};
 				if (ST.modo === "remetente") {
 					saida.ordem = m.dono || 1;

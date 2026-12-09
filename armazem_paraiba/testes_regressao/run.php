@@ -2277,7 +2277,11 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
 }
 
 /**
- * Selo TechPS no canto superior direito da rubrica.
+ * Logo TechPS no carimbo, no padrao gov.br.
+ *
+ * A logo ficava estampada no canto da RUBRICA. Foi movida para o carimbo, a
+ * esquerda dos dados, por pedido do cliente: na rubrica ela disputava espaco
+ * com o traco a mao, que e o que se quer ver ali.
  *
  * Nao precisa de banco: o desenho das marcas e uma funcao de arquivo para
  * arquivo. Quando nao ha PDF nem rubrica de amostra na pasta, o caso de
@@ -2312,73 +2316,95 @@ function runnerSeloRubricaTests(array &$summary): void
         runnerAssertSame(127, $alfa, 'O canto do selo deveria ser totalmente transparente.');
     }, $summary);
 
-    runnerRunCase('selo', 'a caixa do selo fica no canto superior direito da marca', function (): void {
+    runnerRunCase('selo', 'a logo fica na coluna da esquerda do carimbo, centrada na altura', function (): void {
+        /* Padrao gov.br: marca na frente, dados depois. Era no canto superior
+           direito da RUBRICA; mudou de marca e de lado. */
         $x = 30.0;
         $y = 100.0;
-        $w = 0.16 * 210;
-        $h = 0.045 * 297;
+        $w = 0.40 * 210;
+        $h = 0.085 * 297;
         $prop = 4.617;
+        $pad = min(1.5, $h * 0.12);
 
-        $c = assinaturaMarcas_seloCaixa($x, $y, $w, $h, $prop);
-        runnerAssertTrue($c['w'] > 0, 'Rubrica de tamanho padrao deveria receber selo.');
-        runnerAssertTrue($c['x'] >= $x, 'Selo saiu pela esquerda da marca.');
-        runnerAssertTrue(($c['x'] + $c['w']) <= $x + $w + 0.001, 'Selo saiu pela direita da marca.');
-        runnerAssertTrue($c['y'] >= $y, 'Selo saiu por cima da marca.');
-        runnerAssertTrue(($c['y'] + $c['h']) <= $y + $h + 0.001, 'Selo saiu por baixo da marca.');
+        $c = assinaturaMarcas_seloCaixaCarimbo($x, $y, $w, $h, $prop, $pad);
+        runnerAssertTrue($c['w'] > 0, 'Carimbo de tamanho padrao deveria receber a logo.');
+        runnerAssertTrue($c['x'] >= $x, 'Logo saiu pela esquerda do carimbo.');
+        runnerAssertTrue(($c['x'] + $c['w']) <= $x + $w + 0.001, 'Logo saiu pela direita do carimbo.');
+        runnerAssertTrue($c['y'] >= $y, 'Logo saiu por cima do carimbo.');
+        runnerAssertTrue(($c['y'] + $c['h']) <= $y + $h + 0.001, 'Logo saiu por baixo do carimbo.');
 
-        $folgaDireita = ($x + $w) - ($c['x'] + $c['w']);
         $folgaEsquerda = $c['x'] - $x;
-        runnerAssertTrue($folgaDireita < $folgaEsquerda, 'Selo deveria estar encostado na direita.');
+        $folgaDireita = ($x + $w) - ($c['x'] + $c['w']);
+        runnerAssertTrue($folgaEsquerda < $folgaDireita, 'A logo deveria estar encostada na ESQUERDA.');
 
+        /* Centrada na vertical: as duas folgas iguais, a menos de arredondamento. */
         $folgaTopo = $c['y'] - $y;
         $folgaBaixo = ($y + $h) - ($c['y'] + $c['h']);
-        runnerAssertTrue($folgaTopo < $folgaBaixo, 'Selo deveria estar encostado no topo.');
+        runnerAssertTrue(abs($folgaTopo - $folgaBaixo) < 0.01, 'A logo deveria ficar centrada na altura.');
 
-        runnerAssertTrue(abs(($c['w'] / $c['h']) - $prop) < 0.01, 'Selo saiu deformado.');
-        runnerAssertTrue($c['w'] <= $w * 0.31, 'Selo passou de 30% da largura da marca.');
+        runnerAssertTrue(abs(($c['w'] / $c['h']) - $prop) < 0.01, 'Logo saiu deformada.');
+        runnerAssertTrue($c['w'] <= $w * 0.31, 'Logo passou de 30% da largura do carimbo.');
     }, $summary);
 
-    runnerRunCase('selo', 'marca pequena demais dispensa o selo', function (): void {
-        /* Abaixo de 4 mm de largura a logo vira borrao: melhor nenhum selo
-           que um carimbo ilegivel no documento assinado. */
-        $minima = assinaturaMarcas_seloCaixa(0, 0, 0.03 * 210, 0.012 * 297, 4.617);
-        runnerAssertSame(0.0, $minima['w'], 'Marca minima nao deveria receber selo.');
+    runnerRunCase('selo', 'carimbo pequeno demais dispensa a logo', function (): void {
+        /* Abaixo de 8 mm de largura a logo vira borrao: melhor carimbo sem
+           logo que logo ilegivel no documento assinado. Nesse caso o texto
+           ocupa a largura inteira. */
+        $minimo = assinaturaMarcas_seloCaixaCarimbo(0, 0, 0.06 * 210, 0.02 * 297, 4.617, 0.5);
+        runnerAssertSame(0.0, $minimo['w'], 'Carimbo minimo nao deveria receber a logo.');
 
-        $semProporcao = assinaturaMarcas_seloCaixa(0, 0, 50, 10, 0);
+        $semProporcao = assinaturaMarcas_seloCaixaCarimbo(0, 0, 80, 20, 0, 1.5);
         runnerAssertSame(0.0, $semProporcao['w'], 'Proporcao invalida nao deveria desenhar.');
     }, $summary);
 
-    runnerRunCase('selo', 'so a rubrica leva selo, a assinatura nao', function () use ($assinatura): void {
+    runnerRunCase('selo', 'a logo saiu da rubrica e so o carimbo a leva', function () use ($assinatura): void {
         $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
+
+        /* O desenho da logo tem de estar no ramo do bloco (carimbo), nao no
+           ramo da imagem (rubrica e assinatura). */
         runnerAssertTrue(
-            preg_match('/\$fonte === "imagem" && \$tipo === "rubrica"/', $fonte) === 1,
-            'O desenho do selo deveria estar preso ao tipo rubrica.'
+            strpos($fonte, '$fonte === "imagem" && $tipo === "rubrica"') === false,
+            'A logo ainda esta presa ao tipo rubrica.'
         );
-        /* Fora do try da rubrica: falha do selo nao pode virar rubrica em texto. */
-        $posSelo = strpos($fonte, 'assinaturaMarcas_seloArquivo();');
-        $posCatch = strpos($fonte, '"); usei o texto";');
+        /* A busca comeca dentro do desenharUma: fora dele a primeira ocorrencia
+           de seloCaixaCarimbo e a DEFINICAO da funcao, que vem antes de tudo e
+           faria o teste medir a ordem errada. */
+        $inicio = strpos($fonte, 'function assinaturaMarcas_desenharUma(');
+        runnerAssertTrue($inicio !== false, 'Nao achei o desenharUma para ancorar a busca.');
+        $posBloco = strpos($fonte, 'if ($fonte === "bloco") {', $inicio);
+        $posLogo = strpos($fonte, 'assinaturaMarcas_seloCaixaCarimbo(', $inicio);
+        $posTexto = strpos($fonte, '$alturaLinhaMm = $areaH / count($linhas);', $inicio);
         runnerAssertTrue(
-            $posSelo !== false && $posCatch !== false && $posSelo > $posCatch,
-            'O selo deveria ser desenhado depois do try/catch da rubrica.'
+            $posBloco !== false && $posLogo !== false && $posTexto !== false
+                && $posLogo > $posBloco && $posLogo < $posTexto,
+            'A logo deveria ser desenhada dentro do bloco do carimbo, antes do texto.'
         );
+
+        /* Filete separando a logo dos dados, como no gov.br. */
+        runnerAssertContains('$pdf->Line($fileteX', $fonte, 'O filete do carimbo sumiu.');
+        /* O texto do carimbo precisa comecar depois do filete, senao escreve
+           por cima da logo. */
+        runnerAssertContains('$textoX = $fileteX + $pad;', $fonte,
+            'O texto do carimbo deveria comecar depois do filete.');
     }, $summary);
 
     runnerRunCase('selo', 'a tela e o PDF usam as mesmas medidas', function () use ($assinatura): void {
-        /* Se a tela mostrar o selo num canto e o PDF estampar noutro, o
+        /* Se a tela mostrar a logo num lugar e o PDF estampar noutro, o
            signatario assina uma coisa e recebe outra. */
         $editor = runnerReadFile($assinatura . '/editor_marcas.js');
-        runnerAssertContains('top:6%', $editor, 'A margem de topo do selo sumiu do editor.');
-        runnerAssertContains('right:4%', $editor, 'A margem da direita do selo sumiu do editor.');
-        runnerAssertContains('width:30%', $editor, 'A largura do selo sumiu do editor.');
-        runnerAssertContains('marca.tipo === "rubrica"', $editor, 'O editor deveria selar so a rubrica.');
+        runnerAssertContains('flex:0 0 30%', $editor, 'A coluna de 30% da logo sumiu do editor.');
+        runnerAssertContains('border-right', $editor, 'O filete do carimbo sumiu do editor.');
+        runnerAssertContains('function pintarCarimbo', $editor, 'O editor deveria desenhar o carimbo a parte.');
+        runnerAssertTrue(
+            strpos($editor, 'function seloTechps') === false,
+            'O editor ainda carimba a logo na rubrica.'
+        );
 
         $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
         runnerAssertContains('$w * 0.30', $fonte, 'A largura de 30% sumiu do PHP.');
-        runnerAssertContains('$w * 0.04', $fonte, 'A margem da direita sumiu do PHP.');
-        runnerAssertContains('$h * 0.06', $fonte, 'A margem do topo sumiu do PHP.');
     }, $summary);
 
-    runnerRunCase('selo', 'o PDF sai com a rubrica e o selo, e so a rubrica os tem', function () use ($assinatura): void {
+    runnerRunCase('selo', 'no PDF a logo acompanha o carimbo, nao a rubrica', function () use ($assinatura): void {
         $rubricas = glob($assinatura . '/rubricas/*.png') ?: [];
         $pdfs = glob($assinatura . '/uploads/*.pdf') ?: [];
         if (empty($rubricas) || empty($pdfs)) {
@@ -2396,21 +2422,32 @@ function runnerSeloRubricaTests(array &$summary): void
             'rotacao' => 0, 'conteudo' => '',
             'caminho_imagem' => 'rubricas/' . basename($rubricas[0]),
         ];
+        $carimbo = [
+            'tipo' => 'carimbo', 'pagina' => 1,
+            'pos_x' => 0.10, 'pos_y' => 0.50,
+            'larg' => 0.40, 'alt' => 0.085,
+            'rotacao' => 0, 'caminho_imagem' => '',
+            'conteudo' => "Assinado eletronicamente\nFulano de Tal\nCPF 000.000.000-00\n01/01/2026 10:00",
+        ];
 
         /* O PDF de origem tem imagem propria: o que vale e a diferenca para
            uma passada sem marca nenhuma. */
         $semMarca = $tmp . '/base.pdf';
         $comRubrica = $tmp . '/rubrica.pdf';
         $comAssinatura = $tmp . '/assinatura.pdf';
+        $comCarimbo = $tmp . '/carimbo.pdf';
 
         assinaturaMarcas_desenharNoArquivo([], $pdfs[0], $semMarca, $assinatura);
         $r = assinaturaMarcas_desenharNoArquivo([$marca], $pdfs[0], $comRubrica, $assinatura);
-        $r2 = assinaturaMarcas_desenharNoArquivo(
+        assinaturaMarcas_desenharNoArquivo(
             [array_merge($marca, ['tipo' => 'assinatura'])], $pdfs[0], $comAssinatura, $assinatura
         );
+        $rc = assinaturaMarcas_desenharNoArquivo([$carimbo], $pdfs[0], $comCarimbo, $assinatura);
 
         runnerAssertTrue(!empty($r['ok']), 'Desenho da rubrica falhou: ' . strval($r['error'] ?? ''));
         runnerAssertSame([], $r['avisos'] ?? [], 'O desenho da rubrica reclamou de alguma coisa.');
+        runnerAssertTrue(!empty($rc['ok']), 'Desenho do carimbo falhou: ' . strval($rc['error'] ?? ''));
+        runnerAssertSame([], $rc['avisos'] ?? [], 'O desenho do carimbo reclamou de alguma coisa.');
 
         $conta = function (string $arquivo): int {
             $bruto = @file_get_contents($arquivo);
@@ -2427,11 +2464,136 @@ function runnerSeloRubricaTests(array &$summary): void
         };
 
         $base = $conta($semMarca);
-        runnerAssertSame(2, $conta($comRubrica) - $base, 'A rubrica deveria acrescentar rubrica E selo.');
-        runnerAssertSame(1, $conta($comAssinatura) - $base, 'A assinatura nao deveria levar selo.');
+        runnerAssertSame(1, $conta($comRubrica) - $base, 'A rubrica deveria entrar SOZINHA, sem logo.');
+        runnerAssertSame(1, $conta($comAssinatura) - $base, 'A assinatura nao deveria levar logo.');
+        runnerAssertSame(1, $conta($comCarimbo) - $base, 'O carimbo deveria acrescentar a logo.');
 
-        foreach ([$semMarca, $comRubrica, $comAssinatura] as $f) { @unlink($f); }
+        foreach ([$semMarca, $comRubrica, $comAssinatura, $comCarimbo] as $f) { @unlink($f); }
         @rmdir($tmp);
+    }, $summary);
+}
+
+/**
+ * Fontes do texto livre.
+ *
+ * O pedido foi tres opcoes, uma delas parecida com uma rubrica. O que nao
+ * pode e a tela oferecer uma fonte e o PDF sair noutra, nem um POST forjado
+ * escolher uma fonte que nao existe no servidor.
+ */
+function runnerFonteTextoTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+    require_once $assinatura . '/marcas_helper.php';
+
+    runnerRunCase('fonte-texto', 'sao tres fontes, e uma delas e manuscrita', function (): void {
+        $fontes = assinaturaMarcas_fontes();
+        runnerAssertSame(3, count($fontes), 'Deveriam ser tres opcoes de fonte.');
+        runnerAssertTrue(isset($fontes['arial']), 'Falta a Arial.');
+        runnerAssertTrue(isset($fontes['serifada']), 'Falta a serifada.');
+        runnerAssertTrue(isset($fontes['manuscrita']), 'Falta a manuscrita, que foi o pedido.');
+        foreach ($fontes as $chave => $f) {
+            runnerAssertTrue(trim(strval($f['rotulo'])) !== '', "A fonte {$chave} esta sem rotulo.");
+            runnerAssertTrue(trim(strval($f['css'])) !== '', "A fonte {$chave} esta sem CSS para a previa.");
+        }
+    }, $summary);
+
+    runnerRunCase('fonte-texto', 'fonte desconhecida cai no padrao, nunca no PDF', function (): void {
+        /* O nome da fonte vai para o SetFont do TCPDF. Aceitar o que a tela
+           mandar deixaria o POST escolher arquivo no servidor. */
+        runnerAssertSame('arial', assinaturaMarcas_normalizarFonte(''), 'Vazio deveria cair no padrao.');
+        runnerAssertSame('arial', assinaturaMarcas_normalizarFonte('comic'), 'Fonte inventada deveria cair no padrao.');
+        runnerAssertSame('arial', assinaturaMarcas_normalizarFonte('../../etc/passwd'), 'Caminho deveria cair no padrao.');
+        runnerAssertSame('arial', assinaturaMarcas_normalizarFonte(null), 'Nulo deveria cair no padrao.');
+        runnerAssertSame('manuscrita', assinaturaMarcas_normalizarFonte('MANUSCRITA'), 'Deveria aceitar em maiusculas.');
+        runnerAssertSame('serifada', assinaturaMarcas_normalizarFonte(' serifada '), 'Deveria aceitar com espacos.');
+    }, $summary);
+
+    runnerRunCase('fonte-texto', 'so o texto livre escolhe fonte', function (): void {
+        /* Carimbo, nome, CPF e data tem conteudo montado no servidor: deixar
+           cada um com uma fonte faria o documento virar colcha de retalhos. */
+        $marcas = assinaturaMarcas_normalizarLista([
+            ['tipo' => 'texto',   'pagina' => 1, 'pos_x' => 0.1, 'pos_y' => 0.1, 'larg' => 0.3, 'alt' => 0.02,
+             'conteudo' => 'Ciente', 'fonte_texto' => 'manuscrita'],
+            ['tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.1, 'pos_y' => 0.3, 'larg' => 0.4, 'alt' => 0.08,
+             'conteudo' => 'nao usado', 'fonte_texto' => 'manuscrita'],
+        ], 3);
+
+        runnerAssertSame(2, count($marcas), 'As duas marcas deveriam passar.');
+        runnerAssertSame('manuscrita', $marcas[0]['fonte_texto'], 'O texto livre deveria manter a fonte escolhida.');
+        runnerAssertSame('arial', $marcas[1]['fonte_texto'], 'O carimbo deveria ficar na fonte padrao.');
+    }, $summary);
+
+    runnerRunCase('fonte-texto', 'a tela oferece as mesmas tres chaves do servidor', function () use ($assinatura): void {
+        /* Chave so na tela = marca gravada com fonte que o PHP descarta.
+           Chave so no PHP = opcao que ninguem consegue escolher. */
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        foreach (array_keys(assinaturaMarcas_fontes()) as $chave) {
+            runnerAssertTrue(
+                preg_match('/\b' . preg_quote($chave, '/') . '\s*:\s*\{/', $editor) === 1,
+                "A fonte {$chave} existe no PHP e nao no editor."
+            );
+        }
+        runnerAssertContains('fonte_texto', $editor, 'O editor nao envia a fonte escolhida.');
+        runnerAssertTrue(
+            strpos($editor, 'window.prompt("Texto do carimbo:"') === false,
+            'O texto livre ainda usa o prompt do navegador, que nao deixa escolher fonte.'
+        );
+    }, $summary);
+
+    runnerRunCase('fonte-texto', 'sem a fonte manuscrita instalada o PDF nao quebra', function (): void {
+        /* O TCPDF nao traz nenhuma fonte manuscrita: ela precisa ser
+           convertida e posta na pasta fonts/. Faltando, cai no Times italico
+           em vez de derrubar a finalizacao. */
+        $instalada = assinaturaMarcas_fonteManuscrita();
+
+        $registro = [];
+        $falso = new class($registro) {
+            public $familia = '';
+            public $estilo = '';
+            private $ref;
+            public function __construct(&$ref) { $this->ref = &$ref; }
+            public function SetFont($familia, $estilo = '', $corpo = 0) {
+                $this->familia = $familia;
+                $this->estilo = $estilo;
+            }
+        };
+
+        assinaturaMarcas_aplicarFonte($falso, 'manuscrita', 8.0, false);
+        if ($instalada === '') {
+            runnerAssertSame('times', $falso->familia, 'Sem a fonte instalada deveria cair no Times.');
+            runnerAssertSame('I', $falso->estilo, 'O retrato deveria ao menos sair inclinado.');
+        } else {
+            runnerAssertSame($instalada, $falso->familia, 'Deveria usar a fonte manuscrita instalada.');
+        }
+
+        assinaturaMarcas_aplicarFonte($falso, 'arial', 8.0, false);
+        runnerAssertSame('helvetica', $falso->familia, 'Arial deveria virar helvetica no TCPDF.');
+
+        assinaturaMarcas_aplicarFonte($falso, 'serifada', 8.0, true);
+        runnerAssertSame('times', $falso->familia, 'A serifada deveria virar times no TCPDF.');
+        runnerAssertContains('B', $falso->estilo, 'O negrito pedido deveria chegar ao TCPDF.');
+    }, $summary);
+
+    runnerRunCase('fonte-texto', 'a coluna fonte_texto nasce com a tabela e e gravada', function () use ($assinatura): void {
+        $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
+        runnerAssertContains("fonte_texto VARCHAR(20) NOT NULL DEFAULT 'arial'", $fonte,
+            'A coluna fonte_texto saiu do CREATE TABLE.');
+        runnerAssertContains("ADD COLUMN fonte_texto", $fonte,
+            'Falta o ALTER para as bases que criaram a tabela antes da coluna.');
+        runnerAssertContains('rotacao, conteudo, fonte_texto, caminho_imagem', $fonte,
+            'O INSERT nao grava a fonte escolhida.');
+
+        /* Um ? a mais no VALUES sem um tipo a mais no bind_param derruba a
+           gravacao de TODAS as marcas, nao so a da fonte. */
+        if (preg_match('/VALUES \(([^)]*)\)/', $fonte, $mv) === 1) {
+            $interrogacoes = substr_count($mv[1], '?');
+            runnerAssertSame(16, $interrogacoes, 'O INSERT deveria ter 16 valores.');
+        }
+        if (preg_match('/"iisidddd" \. "([a-z]+)"/', $fonte, $mb) === 1) {
+            runnerAssertSame(16, 8 + strlen($mb[1]), 'Os tipos do bind_param nao batem com os 16 valores.');
+        }
     }, $summary);
 }
 
@@ -2850,8 +3012,9 @@ runnerParametrosTests($summary);
 runnerLegendaTests($summary);
 runnerSaqueBancoTests($summary);
 
-runnerPrintLine('Executando testes do selo da rubrica...');
+runnerPrintLine('Executando testes da logo no carimbo e das fontes do texto livre...');
 runnerSeloRubricaTests($summary);
+runnerFonteTextoTests($summary);
 
 runnerPrintLine('Executando testes do link na consulta...');
 runnerLinkConsultaTests($summary);

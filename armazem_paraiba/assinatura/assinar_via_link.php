@@ -127,6 +127,10 @@ if (strval($_GET["marcas"] ?? "") === "1") {
                 "pos_y"  => floatval($o["pos_y"]),
                 "larg"   => floatval($o["larg"]),
                 "alt"    => floatval($o["alt"]),
+                /* Texto livre já vem escrito e com a fonte escolhida por quem
+                   enviou: a tela mostra o que vai sair, não só o rótulo. */
+                "conteudo"    => strval($o["conteudo"] ?? ""),
+                "fonte_texto" => strval($o["fonte_texto"] ?? "arial"),
             ];
         }
     }

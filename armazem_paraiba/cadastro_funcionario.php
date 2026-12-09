@@ -16,12 +16,43 @@
 	if(!is_string($chkRfidUserCol) && $chkRfidUserCol && mysqli_num_rows($chkRfidUserCol) == 0){
 		@query("ALTER TABLE rfids ADD COLUMN rfids_nb_user_id INT(11) DEFAULT NULL AFTER rfids_tx_uid;");
 	}
-	// Rubrica do funcionário (imagem com fundo branco) usada na assinatura eletrônica
-	$chkRubricaCol = query("SHOW COLUMNS FROM entidade LIKE 'enti_tx_rubrica';");
-	if(!is_string($chkRubricaCol) && $chkRubricaCol && mysqli_num_rows($chkRubricaCol) == 0){
-		@query("ALTER TABLE entidade ADD COLUMN enti_tx_rubrica VARCHAR(255) DEFAULT NULL;");
+	/* Rubrica do funcionário (imagem com fundo branco) usada na assinatura
+	   eletrônica.
+
+	   Antes isto era um ALTER solto com @: se ele falhasse, ninguém ficava
+	   sabendo. E foi o que aconteceu em produção — a coluna não existia em
+	   nenhuma base, o arquivo da rubrica subia para o disco e o UPDATE morria
+	   calado, então a tela dizia "Nenhuma rubrica cadastrada" para sempre e a
+	   rubrica nunca aparecia no documento assinado.
+
+	   Agora a função devolve se a coluna existe e guarda o erro do banco. Quem
+	   grava a rubrica consulta isso antes e avisa na tela em vez de fingir que
+	   deu certo. */
+	function funcionarioGarantirColuna(string $tabela, string $coluna, string $definicao): array {
+		$chk = query("SHOW COLUMNS FROM `{$tabela}` LIKE '{$coluna}';");
+		if(is_string($chk) || !$chk){
+			return ["ok" => false, "erro" => strval($GLOBALS["last_sql_error"] ?? "não foi possível ler a estrutura de {$tabela}")];
+		}
+		if(mysqli_num_rows($chk) > 0){
+			return ["ok" => true, "erro" => ""];
+		}
+
+		$feito = query("ALTER TABLE `{$tabela}` ADD COLUMN `{$coluna}` {$definicao};");
+		if($feito === false){
+			return ["ok" => false, "erro" => strval($GLOBALS["last_sql_error"] ?? "o banco recusou criar a coluna {$coluna}")];
+		}
+
+		/* Confere de novo em vez de confiar no retorno: ALTER que "passa" e não
+		   cria a coluna deixaria o mesmo buraco silencioso de antes. */
+		$chk2 = query("SHOW COLUMNS FROM `{$tabela}` LIKE '{$coluna}';");
+		if(is_string($chk2) || !$chk2 || mysqli_num_rows($chk2) == 0){
+			return ["ok" => false, "erro" => "a coluna {$coluna} não existe em {$tabela} mesmo depois do ALTER"];
+		}
+		return ["ok" => true, "erro" => ""];
 	}
-	
+
+	$colunaRubrica = funcionarioGarantirColuna("entidade", "enti_tx_rubrica", "VARCHAR(255) DEFAULT NULL");
+
 
 	function carregarJS(){
 		global $a_mod;
@@ -1026,6 +1057,15 @@
 				continue;
 			}
 
+			/* Sem a coluna no banco, gravar o arquivo em disco só produziria
+			   lixo: a tela continuaria dizendo que não há rubrica. Melhor nem
+			   subir e dizer o motivo. */
+			if ($campoArquivo === "rubrica" && empty($colunaRubrica["ok"])) {
+				$avisosAnexos[] = "A rubrica não pôde ser salva: a coluna enti_tx_rubrica não existe neste banco ("
+					. strval($colunaRubrica["erro"] ?? "motivo não informado") . "). Avise o suporte.";
+				continue;
+			}
+
 			if (!is_dir($pastaAnexos)) {
 				mkdir($pastaAnexos, 0777, true);
 			}
@@ -1037,6 +1077,23 @@
 			}
 
 			atualizar("entidade", [$anexo["coluna"]], [$arq], $id);
+
+			/* Relê o que ficou gravado em vez de confiar no atualizar(), que
+			   não devolve nada. É um SELECT por anexo trocado, e é o que separa
+			   "subiu e salvou" de "subiu e sumiu" — a confusão que gerou esta
+			   correção. */
+			$conferir = query(
+				"SELECT `" . $anexo["coluna"] . "` AS valor FROM entidade WHERE enti_nb_id = ? LIMIT 1;",
+				"i",
+				[intval($id)]
+			);
+			$gravado = (!is_string($conferir) && $conferir) ? mysqli_fetch_assoc($conferir) : null;
+			if (empty($gravado["valor"])) {
+				$avisosAnexos[] = $anexo["rotulo"] . " foi enviada mas não ficou gravada no cadastro"
+					. (!empty($GLOBALS["last_sql_error"]) ? " (" . strval($GLOBALS["last_sql_error"]) . ")" : "")
+					. ". Avise o suporte.";
+				continue;
+			}
 
 			/* A foto do funcionário é também a foto do usuário dele. */
 			if ($campoArquivo === "foto" && !empty($idUserFoto["user_nb_id"])) {
@@ -1641,7 +1698,18 @@
 			$btnAlterarRfid = "&nbsp;&nbsp;<small style='color:red;'>(Ative o usuário para vincular crachá)</small>";
 		}
 
-		if(!empty($a_mod["enti_tx_rubrica"])){
+		global $colunaRubrica;
+		if(empty($colunaRubrica["ok"])){
+			/* Dizer isto aqui, e não só depois de enviar: a pessoa escolhia o
+			   arquivo, via "foi enviado" e descobria o problema dias depois,
+			   quando a rubrica não saía no documento. */
+			$imgRubrica = texto(
+				"Rubrica",
+				"<small style='color:#a94442'>Indisponível neste banco: a coluna <code>enti_tx_rubrica</code> não existe."
+				." Avise o suporte antes de enviar o arquivo.</small>",
+				2
+			);
+		}elseif(!empty($a_mod["enti_tx_rubrica"])){
 			$imgRubrica = texto(
 				"<a style='color:gray' onclick='javascript:remover_foto(\"".($a_mod["enti_nb_id"]?? "")."\",\"excluirRubrica\",\"".($a_mod["enti_tx_rubrica"]?? "")."\");' >
 					<spam class='glyphicon glyphicon-remove'></spam>
