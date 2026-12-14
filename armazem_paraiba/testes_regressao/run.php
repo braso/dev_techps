@@ -3694,6 +3694,50 @@ function runnerOrdemSignatariosTests(array &$summary): void
             'Os assinantes nao sao mais ordenados pelo campo ordem.');
     }, $summary);
 
+    runnerRunCase('ordem', 'a setinha sem destino fica apagada', function () use ($assinatura): void {
+        /* Uma setinha que nao tem para onde ir ficava identica a uma que
+           funciona. O remetente clicava, nada acontecia, e concluia que a
+           ordenacao estava quebrada -- foi exatamente a queixa recebida. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains('function estadoDaSeta(btn, ativa) {', $src,
+            'Sumiu o helper que liga e desliga a setinha.');
+        runnerAssertContains("estadoDaSeta(bloco.querySelector('[data-mover=\"up\"]'),   i > 0);", $src,
+            'A setinha de subir nao e mais apagada no primeiro da fila.');
+        runnerAssertContains("estadoDaSeta(bloco.querySelector('[data-mover=\"down\"]'), i < blocos.length - 1);", $src,
+            'A setinha de descer nao e mais apagada no ultimo da fila.');
+
+        /* Desligar sem mudar o visual nao resolve nada: o botao continua com
+           cara de clicavel, e era esse o engano. */
+        runnerAssertContains("btn.classList.toggle('opacity-30', !ativa);", $src,
+            'A setinha desligada voltou a parecer ligada.');
+        runnerAssertContains("btn.classList.toggle('hover:text-blue-600', ativa);", $src,
+            'A setinha desligada ainda azula no hover, fingindo que funciona.');
+
+        /* O JS acha a setinha por data-mover; sem o atributo nos tres tipos de
+           bloco, o estado so e aplicado em alguns deles. */
+        $cima = substr_count($src, 'data-mover="up"') + substr_count($src, 'data-mover=\"up\"');
+        runnerAssertTrue($cima >= 4,
+            'Faltou data-mover="up" em algum bloco (achei ' . $cima . ' de 4: externo, responsavel, molde do extra e a busca do JS).');
+    }, $summary);
+
+    runnerRunCase('ordem', 'a tela diz que a ordem pode ser mudada', function () use ($assinatura): void {
+        /* No envio simples a tela nao mencionava as setinhas em lugar nenhum:
+           o recurso existia e ninguem achava. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains("'Selecione o signatário ou preencha manualmente. Use as setinhas para definir quem assina primeiro.'", $src,
+            'O envio simples voltou a nao avisar que da para mudar a ordem.');
+        runnerAssertContains("'Use as setinhas para definir quem assina primeiro.'", $src,
+            'A governanca parou de avisar que da para mudar a ordem.');
+
+        /* Dois chevrons cinzas sem contorno nem rotulo nao se leem como
+           controle de ordem. O rotulo precisa estar nos tres tipos de bloco. */
+        $rotulo = substr_count($src, '>ordem</span>');
+        runnerAssertTrue($rotulo >= 3,
+            'Faltou o rotulo "ordem" ao lado das setinhas (achei ' . $rotulo . ' de 3).');
+    }, $summary);
+
     runnerRunCase('ordem', 'o aviso nao cita um papel que pode nao ser o primeiro', function () use ($assinatura): void {
         /* Dizia "o responsavel so recebe apos o signatario externo assinar".
            Com as setinhas, isso mente metade das vezes. */

@@ -1402,8 +1402,9 @@ if($resEmpresas){
                                         <i class="fas fa-user-tie"></i> <span class="signatario-ordem-label text-blue-400 font-normal">1º</span> Signatário Externo
                                     </p>
                                     <div class="flex items-center gap-1">
-                                        <button type="button" onclick="moverSignatario(this, 'up')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para cima"><i class="fas fa-chevron-up"></i></button>
-                                        <button type="button" onclick="moverSignatario(this, 'down')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para baixo"><i class="fas fa-chevron-down"></i></button>
+                                        <span class="text-[10px] text-gray-400 uppercase tracking-wide mr-1">ordem</span>
+                                        <button type="button" data-mover="up" onclick="moverSignatario(this, 'up')" class="btn-mover w-7 h-7 flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-400 transition-colors" title="Assinar antes (subir na ordem)"><i class="fas fa-chevron-up text-xs"></i></button>
+                                        <button type="button" data-mover="down" onclick="moverSignatario(this, 'down')" class="btn-mover w-7 h-7 flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-400 transition-colors" title="Assinar depois (descer na ordem)"><i class="fas fa-chevron-down text-xs"></i></button>
                                     </div>
                                 </div>
 
@@ -1474,8 +1475,9 @@ if($resEmpresas){
                                         <i class="fas fa-user-shield"></i> <span class="signatario-ordem-label text-gray-400 font-normal">2º</span> Responsável Interno
                                     </p>
                                     <div class="flex items-center gap-1">
-                                        <button type="button" onclick="moverSignatario(this, 'up')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para cima"><i class="fas fa-chevron-up"></i></button>
-                                        <button type="button" onclick="moverSignatario(this, 'down')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para baixo"><i class="fas fa-chevron-down"></i></button>
+                                        <span class="text-[10px] text-gray-400 uppercase tracking-wide mr-1">ordem</span>
+                                        <button type="button" data-mover="up" onclick="moverSignatario(this, 'up')" class="btn-mover w-7 h-7 flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-400 transition-colors" title="Assinar antes (subir na ordem)"><i class="fas fa-chevron-up text-xs"></i></button>
+                                        <button type="button" data-mover="down" onclick="moverSignatario(this, 'down')" class="btn-mover w-7 h-7 flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-400 transition-colors" title="Assinar depois (descer na ordem)"><i class="fas fa-chevron-down text-xs"></i></button>
                                     </div>
                                 </div>
 
@@ -1663,7 +1665,7 @@ function setModoExterno(modo) {
     document.getElementById('ext_titulo').textContent    = isGov ? 'Envio com Governança' : 'Signatário Externo';
     document.getElementById('ext_subtitulo').textContent = isGov
         ? 'Use as setinhas para definir quem assina primeiro.'
-        : 'Selecione o signatário ou preencha manualmente.';
+        : 'Selecione o signatário ou preencha manualmente. Use as setinhas para definir quem assina primeiro.';
     document.getElementById('ext_btn_label').textContent = isGov
         ? 'Iniciar Processo de Assinatura'
         : 'Enviar para Assinatura';
@@ -1784,8 +1786,9 @@ function adicionarSignatario(tipo) {
         + '<i class="fas ' + icone + '"></i> <span class="signatario-ordem-label">' + ordem + 'º</span> Signatário <span class="text-xs font-normal text-gray-400">(' + labelTipo + ')</span>'
         + '</p>'
         + '<div class="flex items-center gap-1">'
-        + '<button type="button" onclick="moverSignatario(this, \'up\')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para cima"><i class="fas fa-chevron-up"></i></button>'
-        + '<button type="button" onclick="moverSignatario(this, \'down\')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para baixo"><i class="fas fa-chevron-down"></i></button>'
+        + '<span class="text-[10px] text-gray-400 uppercase tracking-wide mr-1">ordem</span>'
+        + '<button type="button" data-mover="up" onclick="moverSignatario(this, \'up\')" class="btn-mover w-7 h-7 flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-400 transition-colors" title="Assinar antes (subir na ordem)"><i class="fas fa-chevron-up text-xs"></i></button>'
+        + '<button type="button" data-mover="down" onclick="moverSignatario(this, \'down\')" class="btn-mover w-7 h-7 flex items-center justify-center rounded-md border border-gray-300 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-400 transition-colors" title="Assinar depois (descer na ordem)"><i class="fas fa-chevron-down text-xs"></i></button>'
         + '<button type="button" onclick="removerSignatario(' + idx + ')" class="p-1 text-red-400 hover:text-red-600 transition-colors" title="Remover"><i class="fas fa-trash-alt"></i></button>'
         + '</div>'
         + '</div>'
@@ -1882,6 +1885,18 @@ function moverSignatario(btn, direcao) {
 // A ordem sai da posição na tela: o 1º de cima é o 1º a assinar. O
 // processar_envio.php ordena pelo campo [ordem] e renumera, então não há nada
 // de back-end aqui.
+/* Uma setinha desligada precisa PARECER desligada: só o disabled do HTML não
+   muda nada no visual, e o hover continuaria azulando um botão que não faz
+   nada. Por isso o hover sai junto. */
+function estadoDaSeta(btn, ativa) {
+    if (!btn) { return; }
+    btn.disabled = !ativa;
+    btn.classList.toggle('opacity-30', !ativa);
+    btn.classList.toggle('cursor-not-allowed', !ativa);
+    btn.classList.toggle('hover:text-blue-600', ativa);
+    btn.classList.toggle('hover:border-blue-400', ativa);
+}
+
 function recalcularOrdens() {
     var blocos = blocosOrdenaveis();
 
@@ -1902,6 +1917,16 @@ function recalcularOrdens() {
         if (input) { input.value = nova; }
         if (label) { label.textContent = nova + 'º'; }
         if (antigas[i] > 0 && antigas[i] !== nova) { mapa[antigas[i]] = nova; }
+    });
+
+    /* Liga e desliga as setinhas conforme a posição na fila. Uma setinha sem
+       destino ficava idêntica a uma que funciona: o remetente clicava, nada
+       acontecia, e a leitura natural disso é que a ordenação está quebrada.
+       Apagada, ela mostra sozinha que ali é a ponta da fila — e com um único
+       signatário as duas ficam apagadas, que é a verdade. */
+    blocos.forEach(function (bloco, i) {
+        estadoDaSeta(bloco.querySelector('[data-mover="up"]'),   i > 0);
+        estadoDaSeta(bloco.querySelector('[data-mover="down"]'), i < blocos.length - 1);
     });
 
     /* As marcas já posicionadas guardam o NÚMERO do signatário, não a pessoa.
