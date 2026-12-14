@@ -3660,6 +3660,76 @@ function runnerOrdemSignatariosTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Cadastro de signatário externo: campos em branco e erro de SQL.
+ *
+ * Gravar o 2o signatário sem RG dava HTTP 500 em branco. Duas causas somadas.
+ */
+function runnerCadastroSignatarioTests(array &$summary): void
+{
+    global $appDir;
+
+    $arquivo = $appDir . '/assinatura/cadastro_signatario.php';
+
+    runnerRunCase('signatario', 'campo unico em branco grava NULL, nao string vazia', function () use ($arquivo): void {
+        /* sign_tx_rg e sign_tx_email tem indice UNIQUE. Gravando '' o primeiro
+           cadastro passa e o SEGUNDO sem RG bate em "Duplicate entry '' for key
+           uk_rg". Num indice unico, NULL repete a vontade; '' nao.
+
+           Conta as ocorrencias em vez de so procurar: sao DOIS caminhos de
+           gravacao, o INSERT e o UPDATE, e consertar um so deixa o outro
+           quebrado. */
+        $src = runnerReadFile($arquivo);
+
+        $rg = substr_count($src, '($rgEsc !== "" ? "\'$rgEsc\'" : "NULL")');
+        runnerAssertTrue($rg >= 2,
+            "O RG so vira NULL em {$rg} dos 2 caminhos de gravacao (INSERT e UPDATE); no outro, o 2o cadastro sem RG quebra.");
+
+        $email = substr_count($src, '($emailEsc !== "" ? "\'$emailEsc\'" : "NULL")');
+        runnerAssertTrue($email >= 2,
+            "O e-mail so vira NULL em {$email} dos 2 caminhos de gravacao; no outro, o 2o cadastro sem e-mail quebra.");
+
+        /* E as formas antigas, que gravavam a string vazia, nao podem voltar. */
+        runnerAssertTrue(strpos($src, 'sign_tx_rg         = \'$rgEsc\'') === false,
+            'O UPDATE voltou a gravar o RG como string vazia.');
+        runnerAssertTrue(strpos($src, 'sign_tx_email      = \'$emailEsc\'') === false,
+            'O UPDATE voltou a gravar o e-mail como string vazia.');
+        runnerAssertTrue(strpos($src, '(\'$nomeEsc\', \'$rgEsc\',') === false,
+            'O INSERT voltou a gravar o RG como string vazia.');
+    }, $summary);
+
+    runnerRunCase('signatario', 'erro de SQL vira mensagem na tela, nao HTTP 500', function () use ($arquivo): void {
+        /* O conecta.php religa o MYSQLI_REPORT_ERROR no fim: mysqli_query que
+           falha LANCA excecao em vez de devolver false. O "else" que lia o
+           mysqli_error era codigo morto, e a tela virava um 500 em branco. */
+        $src = runnerReadFile($arquivo);
+
+        runnerAssertTrue(
+            strpos($src, 'mysqli_error($conn)') === false,
+            'Voltou a ler mysqli_error() num else que nunca roda: a falha de SQL vira HTTP 500 em branco.'
+        );
+        runnerAssertContains('} catch (Throwable $e) {', $src,
+            'O gravar do signatario nao trata mais a excecao de SQL.');
+        runnerAssertContains('signatarioRecadoDeErro($e)', $src,
+            'A mensagem de erro do cadastro nao passa mais pelo tradutor.');
+    }, $summary);
+
+    runnerRunCase('signatario', 'duplicidade diz qual campo repetiu', function () use ($arquivo): void {
+        /* Mensagem de banco nao serve para quem esta cadastrando. As tres de
+           duplicidade sao as unicas que a pessoa resolve sozinha; o resto vai
+           para o log em vez de aparecer cru na tela. */
+        $src = runnerReadFile($arquivo);
+        foreach (['uk_cpf' => 'CPF já cadastrado.',
+                  'uk_rg' => 'RG já cadastrado.',
+                  'uk_email' => 'E-mail já cadastrado.'] as $indice => $recado) {
+            runnerAssertContains($indice, $src, "A duplicidade de {$indice} nao e mais reconhecida.");
+            runnerAssertContains($recado, $src, "Sumiu a mensagem \"{$recado}\".");
+        }
+        runnerAssertContains('error_log("[cadastro_signatario] " . $bruto)', $src,
+            'O erro desconhecido nao vai mais para o log: ninguem descobre o que houve.');
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
@@ -3697,6 +3767,9 @@ runnerCarimboFixoTests($summary);
 
 runnerPrintLine('Executando testes da ordem dos signatarios...');
 runnerOrdemSignatariosTests($summary);
+
+runnerPrintLine('Executando testes do cadastro de signatario externo...');
+runnerCadastroSignatarioTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');
