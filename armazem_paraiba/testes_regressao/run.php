@@ -3465,6 +3465,77 @@ function runnerCarimboFixoTests(array &$summary): void
             "Nome comprido deveria reduzir o corpo ({$normal} -> {$comprido}), nao achatar as letras.");
     }, $summary);
 
+    runnerRunCase('carimbo', 'CPF e RG saem em linhas separadas', function (): void {
+        /* Juntos passavam de 30 caracteres e eram a linha mais comprida do
+           carimbo. Como o corpo encolhe ate a linha mais comprida caber, era
+           essa linha que mandava na largura do carimbo inteiro. */
+        $c = assinaturaMarcas_montarConteudos(
+            'PABLO DANTAS DA SILVA', '123.456.789-00', '12.345.678',
+            '14/12/2026 09:41:22', '7F3A-91BC-2D40'
+        );
+        $linhas = explode("\n", $c['carimbo']);
+
+        runnerAssertTrue(in_array('CPF 123.456.789-00', $linhas, true),
+            'O CPF nao esta numa linha so dele.');
+        runnerAssertTrue(in_array('RG 12.345.678', $linhas, true),
+            'O RG nao esta numa linha so dele.');
+
+        $maior = 0;
+        foreach ($linhas as $l) { $maior = max($maior, mb_strlen($l)); }
+        runnerAssertTrue($maior <= 26,
+            "A linha mais comprida do carimbo tem {$maior} caracteres; acima de 26 o carimbo volta a precisar ser largo.");
+
+        /* A previa monta as linhas por conta propria, em JS. Divergindo no
+           numero de linhas, a tela mostra um carimbo e o PDF sai com outro. */
+        $editor = runnerReadFile(dirname(__DIR__) . '/assinatura/editor_marcas.js');
+        runnerAssertTrue(
+            strpos($editor, '"CPF " + (campo("cpf") || "—") + "  ·  RG "') === false,
+            'A previa voltou a juntar CPF e RG na mesma linha; o PDF os separa.'
+        );
+        runnerAssertContains('+ "RG " + (campo("rg") || "—") + "\\n"', $editor,
+            'A previa nao tem o RG em linha propria.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'a borda do carimbo encosta nos dados', function (): void {
+        /* O pedido era esse: nada de carimbo largo com vazio a direita. O
+           layout gasta quatro recuos (borda-logo, logo-filete, filete-texto,
+           texto-borda); fora esses, a linha mais comprida tem de ocupar a
+           largura toda. Sobrando bem mais que isso, alguem alargou o carimbo
+           sem alargar o conteudo, e o vazio voltou. */
+        $tipos = assinaturaMarcas_tipos();
+        $t = $tipos['carimbo'];
+        $c = assinaturaMarcas_montarConteudos(
+            'PABLO DANTAS DA SILVA', '123.456.789-00', '12.345.678',
+            '14/12/2026 09:41:22', '7F3A-91BC-2D40'
+        );
+
+        $falso = new class {
+            public $corpo = 0.0;
+            public $logo = 0.0;
+            public $maior = 0.0;
+            public function SetFont($f, $e = '', $c = 0) { $this->corpo = floatval($c); }
+            public function GetStringWidth($s) { return strlen((string) $s) * $this->corpo * 0.48 / 2.834; }
+            public function Cell($w, $h = 0, $t = '') { $this->maior = max($this->maior, $this->GetStringWidth($t)); }
+            public function Image($f, $x, $y, $w, $h) { $this->logo = $w; }
+            public function __call($n, $a) { return null; }
+        };
+        assinaturaMarcas_desenharUma($falso, [
+            'tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.02, 'pos_y' => 0.1,
+            'larg' => $t['larg'], 'alt' => $t['alt'], 'rotacao' => 0,
+            'conteudo' => $c['carimbo'], 'fonte_texto' => 'arial',
+        ], 210.0, 297.0, dirname(__DIR__) . '/assinatura');
+
+        runnerAssertTrue($falso->logo > 0, 'A logo do carimbo nao foi desenhada.');
+        runnerAssertTrue($falso->maior > 0, 'Nenhuma linha do carimbo foi escrita.');
+
+        $larguraMm = $t['larg'] * 210.0;
+        $sobra = $larguraMm - $falso->logo - $falso->maior;
+        runnerAssertTrue($sobra <= 7.5, sprintf(
+            'Sobram %.1f mm a direita dos dados; acima de 7.5 mm (os quatro recuos) o carimbo esta largo a toa.',
+            $sobra
+        ));
+    }, $summary);
+
     runnerRunCase('carimbo', 'CPF, RG e Data sairam da barra das duas telas', function () use ($assinatura): void {
         foreach ([['assinar_via_link.php', 'data-marca'], ['nova_assinatura.php', 'data-posmarca']] as $par) {
             $src = runnerReadFile($assinatura . '/' . $par[0]);

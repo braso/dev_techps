@@ -114,18 +114,21 @@ if (!function_exists("assinaturaMarcas_tipos")) {
 			],
 			/* Tamanho FIXO: o carimbo nao e mais redimensionavel. Antes dava
 			   para encolher ate os dados ficarem ilegiveis, que foi a queixa.
-			   Em 0.55 x 0.105 (uns 116 x 31 mm no A4) a fonte sai em 10.5 pt
-			   contra 7.4 pt do tamanho antigo, e a logo cresce de 32 para
-			   44 mm. Medido, nao chutado: acima de 0.55 o ganho de fonte
-			   achata, porque quem passa a mandar e a largura da linha do CPF,
-			   e o carimbo so fica comprido a toa.
+			   O tamanho sai de medicao, nao de chute. Em 0.38 x 0.116 (uns
+			   80 x 34 mm no A4) a borda encosta nos dados nos dois sentidos:
+			   e o ponto onde o limite pela altura e o limite pela largura se
+			   encontram, entao nao sobra vazio nem na direita nem embaixo.
+			   Comparado ao carimbo antigo, de 84 x 25 mm: 4 mm mais ESTREITO,
+			   fonte de 9.1 para 10.6 pt (+17%) e logo de 25 para 30 mm (+20%).
+			   Quem mexer aqui: largura e altura andam juntas. Aumentar so uma
+			   abre vazio, porque o outro limite passa a mandar sozinho.
 			   Quem mexer aqui: o assinaturaMarcas_normalizarLista() forca estes
 			   valores, e o TIPOS do editor_marcas.js repete os dois numeros. */
 			"carimbo" => [
 				"rotulo" => "Carimbo completo",
 				"fonte"  => "bloco",
-				"larg"   => 0.55,
-				"alt"    => 0.105,
+				"larg"   => 0.38,
+				"alt"    => 0.116,
 				"tamanhoFixo" => true,
 			],
 			/* LEGADO: nome continua na barra; cpf, rg e data sairam dela a
@@ -483,8 +486,14 @@ if (!function_exists("assinaturaMarcas_montarConteudos")) {
 		if ($rg !== "") {
 			$doc[] = "RG " . $rg;
 		}
-		if (!empty($doc)) {
-			$linhasCarimbo[] = implode("  ·  ", $doc);
+		/* Uma linha para cada documento, nao os dois juntos. "CPF x · RG y"
+		   passava de 30 caracteres e era a linha mais comprida do carimbo:
+		   como o corpo da fonte encolhe ate a linha mais comprida caber, era
+		   ela quem definia a largura do carimbo inteiro. Separando, a linha
+		   mais comprida cai para uns 24 caracteres, e o carimbo fica mais
+		   estreito COM a fonte maior. */
+		foreach ($doc as $umDoc) {
+			$linhasCarimbo[] = $umDoc;
 		}
 		$linhasCarimbo[] = $dataHora;
 		if ($protocolo !== "") {

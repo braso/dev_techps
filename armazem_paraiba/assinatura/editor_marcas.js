@@ -60,10 +60,12 @@
 		assinatura: { rotulo: "Assinatura", icone: "fa-signature",    larg: 0.28, alt: 0.075, imagem: true },
 		/* Tamanho FIXO, igual ao assinaturaMarcas_tipos() do PHP. Dava para
 		   encolher o carimbo ate os dados ficarem ilegiveis — era a queixa.
-		   Agora so existe um tamanho, escolhido medindo: nele a fonte sai em
-		   10.5 pt contra 7.4 pt do tamanho antigo, e a logo vai de 32 para
-		   44 mm no A4. */
-		carimbo:    { rotulo: "Carimbo",    icone: "fa-stamp",        larg: 0.55, alt: 0.105, bloco: true, fixo: true },
+		   Agora so existe um tamanho, escolhido medindo: a borda encosta nos
+		   dados nos dois sentidos, e comparado ao carimbo antigo ele e mais
+		   estreito com fonte e logo maiores. Tem de bater com o
+		   assinaturaMarcas_tipos() do PHP, senao a previa mostra um tamanho e
+		   o PDF sai de outro. */
+		carimbo:    { rotulo: "Carimbo",    icone: "fa-stamp",        larg: 0.38, alt: 0.116, bloco: true, fixo: true },
 		/* cpf, rg e data sairam da barra das duas telas a pedido do cliente
 		   (o carimbo ja traz os tres), mas continuam aqui: marca ja gravada
 		   nesses tipos precisa do tamanho e do rotulo para ser redesenhada.
@@ -309,8 +311,14 @@
 			case "data":    return new Date().toLocaleString("pt-BR");
 			case "texto":   return marca.conteudo || "Texto";
 			case "carimbo":
+				/* Uma linha por documento, igual ao montarConteudos() do PHP.
+				   Juntos, CPF e RG formavam a linha mais comprida do carimbo e
+				   era ela quem obrigava o carimbo a ser largo. Se os dois lados
+				   divergirem no número de linhas, a prévia mostra um carimbo e
+				   o PDF sai com outro. */
 				return "Assinado eletronicamente\n" + (nome || "—") + "\n"
-					+ "CPF " + (campo("cpf") || "—") + "  ·  RG " + (campo("rg") || "—") + "\n"
+					+ "CPF " + (campo("cpf") || "—") + "\n"
+					+ "RG " + (campo("rg") || "—") + "\n"
 					+ new Date().toLocaleString("pt-BR");
 			default: return marca.tipo;
 		}
