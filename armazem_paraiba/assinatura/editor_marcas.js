@@ -58,7 +58,16 @@
 	var TIPOS = {
 		rubrica:    { rotulo: "Rubrica",    icone: "fa-pen-nib",      larg: 0.16, alt: 0.045, imagem: true },
 		assinatura: { rotulo: "Assinatura", icone: "fa-signature",    larg: 0.28, alt: 0.075, imagem: true },
-		carimbo:    { rotulo: "Carimbo",    icone: "fa-stamp",        larg: 0.40, alt: 0.085, bloco: true },
+		/* Tamanho FIXO, igual ao assinaturaMarcas_tipos() do PHP. Dava para
+		   encolher o carimbo ate os dados ficarem ilegiveis — era a queixa.
+		   Agora so existe um tamanho, escolhido medindo: nele a fonte sai em
+		   10.5 pt contra 7.4 pt do tamanho antigo, e a logo vai de 32 para
+		   44 mm no A4. */
+		carimbo:    { rotulo: "Carimbo",    icone: "fa-stamp",        larg: 0.55, alt: 0.105, bloco: true, fixo: true },
+		/* cpf, rg e data sairam da barra das duas telas a pedido do cliente
+		   (o carimbo ja traz os tres), mas continuam aqui: marca ja gravada
+		   nesses tipos precisa do tamanho e do rotulo para ser redesenhada.
+		   Tirar daqui faria sumir da tela marca de documento antigo. */
 		nome:       { rotulo: "Nome",       icone: "fa-user",         larg: 0.30, alt: 0.022 },
 		cpf:        { rotulo: "CPF",        icone: "fa-id-card",      larg: 0.22, alt: 0.022 },
 		rg:         { rotulo: "RG",         icone: "fa-address-card", larg: 0.22, alt: 0.022 },
@@ -194,7 +203,8 @@
 		corpo.style.overflow = "hidden";
 
 		var colLogo = el("div");
-		colLogo.style.cssText = "flex:0 0 30%; display:flex; align-items:center;"
+		/* 38%, o mesmo teto do assinaturaMarcas_seloCaixaCarimbo no PHP. */
+		colLogo.style.cssText = "flex:0 0 38%; display:flex; align-items:center;"
 			+ " justify-content:center; padding:4% 3%; border-right:1px solid #aaa;"
 			+ " margin-right:3%; pointer-events:none;";
 
@@ -346,7 +356,7 @@
 			if (arrastando) {
 				marca.pos_x = prender(inicio.x + dx, 0, 1 - marca.larg);
 				marca.pos_y = prender(inicio.y + dy, 0, 1 - marca.alt);
-			} else if (redimensionando) {
+			} else if (redimensionando && !(TIPOS[marca.tipo] || {}).fixo) {
 				marca.larg = prender(inicio.w + dx, MIN_LARG, 1 - marca.pos_x);
 				marca.alt  = prender(inicio.h + dy, MIN_ALT,  1 - marca.pos_y);
 			}
@@ -418,9 +428,15 @@
 		node.setAttribute("data-tipo", tipo);
 		node.appendChild(el("div", "marca-corpo"));
 
-		var alca = el("div", "marca-alca", "<i class='fas fa-up-right-and-down-left-from-center'></i>");
-		alca.title = "Arraste para redimensionar";
-		node.appendChild(alca);
+		/* Tipo de tamanho fixo nao ganha alca: sem ela nao ha o que arrastar,
+		   e some tambem a dica visual de que daria para redimensionar. O
+		   servidor impoe a mesma regra no normalizarLista, entao nao adianta
+		   forjar o tamanho por fora. */
+		if (!t.fixo) {
+			var alca = el("div", "marca-alca", "<i class='fas fa-up-right-and-down-left-from-center'></i>");
+			alca.title = "Arraste para redimensionar";
+			node.appendChild(alca);
+		}
 
 		var fechar = el("button", "marca-excluir", "<i class='fas fa-times'></i>");
 		fechar.type = "button";

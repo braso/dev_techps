@@ -2343,7 +2343,7 @@ function runnerSeloRubricaTests(array &$summary): void
         runnerAssertTrue(abs($folgaTopo - $folgaBaixo) < 0.01, 'A logo deveria ficar centrada na altura.');
 
         runnerAssertTrue(abs(($c['w'] / $c['h']) - $prop) < 0.01, 'Logo saiu deformada.');
-        runnerAssertTrue($c['w'] <= $w * 0.31, 'Logo passou de 30% da largura do carimbo.');
+        runnerAssertTrue($c['w'] <= $w * 0.39, 'Logo passou de 38% da largura do carimbo.');
     }, $summary);
 
     runnerRunCase('selo', 'carimbo pequeno demais dispensa a logo', function (): void {
@@ -2392,7 +2392,7 @@ function runnerSeloRubricaTests(array &$summary): void
         /* Se a tela mostrar a logo num lugar e o PDF estampar noutro, o
            signatario assina uma coisa e recebe outra. */
         $editor = runnerReadFile($assinatura . '/editor_marcas.js');
-        runnerAssertContains('flex:0 0 30%', $editor, 'A coluna de 30% da logo sumiu do editor.');
+        runnerAssertContains('flex:0 0 38%', $editor, 'A coluna de 38% da logo sumiu do editor.');
         runnerAssertContains('border-right', $editor, 'O filete do carimbo sumiu do editor.');
         runnerAssertContains('function pintarCarimbo', $editor, 'O editor deveria desenhar o carimbo a parte.');
         runnerAssertTrue(
@@ -2401,7 +2401,7 @@ function runnerSeloRubricaTests(array &$summary): void
         );
 
         $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
-        runnerAssertContains('$w * 0.30', $fonte, 'A largura de 30% sumiu do PHP.');
+        runnerAssertContains('$w * 0.38', $fonte, 'A largura de 38% sumiu do PHP.');
     }, $summary);
 
     runnerRunCase('selo', 'no PDF a logo acompanha o carimbo, nao a rubrica', function () use ($assinatura): void {
@@ -3374,6 +3374,129 @@ function runnerEspelhoSubsetorTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Carimbo de tamanho fixo e barra sem CPF/RG/Data.
+ *
+ * Dava para encolher o carimbo ate os dados ficarem ilegiveis. E a barra tinha
+ * tres botoes (CPF, RG, Data) repetindo o que o proprio carimbo ja traz.
+ */
+function runnerCarimboFixoTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+
+    runnerRunCase('carimbo', 'o tamanho do carimbo nao muda, nem pela tela nem pelo POST', function (): void {
+        $tipos = assinaturaMarcas_tipos();
+        runnerAssertTrue(!empty($tipos['carimbo']['tamanhoFixo']),
+            'O carimbo voltou a ser redimensionavel.');
+
+        /* Esconder a alca resolve para quem usa a tela. A regra tem de valer
+           aqui tambem, que e por onde o dado entra de verdade. */
+        $forcado = assinaturaMarcas_normalizarLista(json_encode([[
+            'tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.1, 'pos_y' => 0.1,
+            'larg' => 0.15, 'alt' => 0.03,
+        ]]), 1);
+        runnerAssertSame(1, count($forcado), 'A marca de carimbo nao sobreviveu a normalizacao.');
+        runnerAssertSame($tipos['carimbo']['larg'], $forcado[0]['larg'],
+            'A largura mandada pela tela nao foi substituida pela do tipo.');
+        runnerAssertSame($tipos['carimbo']['alt'], $forcado[0]['alt'],
+            'A altura mandada pela tela nao foi substituida pela do tipo.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'a alca some e o gesto de redimensionar fica bloqueado', function () use ($assinatura): void {
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('if (!t.fixo) {', $editor,
+            'A alca voltou a ser criada para todo tipo, inclusive o carimbo.');
+        runnerAssertContains('redimensionando && !(TIPOS[marca.tipo] || {}).fixo', $editor,
+            'O gesto de redimensionar nao checa mais o tipo de tamanho fixo.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'tela e servidor concordam no tamanho do carimbo', function () use ($assinatura): void {
+        /* Dois numeros em dois arquivos: discordando, a previa mostra um
+           carimbo de um tamanho e o PDF sai de outro. */
+        $tipos = assinaturaMarcas_tipos();
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        $esperado = sprintf('larg: %s, alt: %s', $tipos['carimbo']['larg'], $tipos['carimbo']['alt']);
+        runnerAssertContains($esperado, $editor,
+            "O editor nao usa o tamanho do PHP ({$esperado}).");
+    }, $summary);
+
+    runnerRunCase('carimbo', 'a logo ocupa mais largura que antes', function () use ($assinatura): void {
+        $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
+        runnerAssertContains('$maxW = $w * 0.38;', $fonte, 'A logo do carimbo voltou a ser menor.');
+
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('flex:0 0 38%', $editor,
+            'A previa nao acompanha os 38% da logo: mostraria um carimbo diferente do PDF.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'o texto do carimbo encolhe em vez de ser achatado', function (): void {
+        /* O Cell recebe stretch = 1 e comprimiria as letras na horizontal
+           para caber. Com a logo maior sobra menos largura, entao isso passou
+           a importar mais. */
+        $conteudo = "Assinado eletronicamente\nPABLO DANTAS DA SILVA\n"
+            . "CPF 123.456.789-00 RG 12.345.678\n14/12/2026 09:41:22\nProtocolo 7F3A-91BC-2D40";
+
+        $medir = static function (string $conteudo): float {
+            $falso = new class {
+                public $corpo = 0.0;
+                public $desenhado = 0.0;
+                public function SetFont($f, $e = '', $c = 0) { $this->corpo = floatval($c); }
+                public function GetStringWidth($s) { return strlen((string) $s) * $this->corpo * 0.48 / 2.834; }
+                public function Cell($w, $h = 0, $t = '') { if ($this->desenhado == 0.0) { $this->desenhado = $this->corpo; } }
+                public function __call($n, $a) { return null; }
+            };
+            $t = assinaturaMarcas_tipos()['carimbo'];
+            assinaturaMarcas_desenharUma($falso, [
+                'tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.02, 'pos_y' => 0.1,
+                'larg' => $t['larg'], 'alt' => $t['alt'], 'rotacao' => 0,
+                'conteudo' => $conteudo, 'fonte_texto' => 'arial',
+            ], 210.0, 297.0, __DIR__);
+            return $falso->desenhado;
+        };
+
+        $normal = $medir($conteudo);
+        $comprido = $medir(str_replace('PABLO DANTAS DA SILVA',
+            'PABLO DANTAS DA SILVA SOBRENOME MUITO COMPRIDO DE VERDADE', $conteudo));
+
+        runnerAssertTrue($normal > 0, 'O carimbo nao chegou a ser escrito.');
+        runnerAssertTrue($comprido < $normal,
+            "Nome comprido deveria reduzir o corpo ({$normal} -> {$comprido}), nao achatar as letras.");
+    }, $summary);
+
+    runnerRunCase('carimbo', 'CPF, RG e Data sairam da barra das duas telas', function () use ($assinatura): void {
+        foreach ([['assinar_via_link.php', 'data-marca'], ['nova_assinatura.php', 'data-posmarca']] as $par) {
+            $src = runnerReadFile($assinatura . '/' . $par[0]);
+            foreach (['cpf', 'rg', 'data'] as $tipo) {
+                runnerAssertTrue(
+                    strpos($src, $par[1] . '="' . $tipo . '"') === false,
+                    "O botao {$tipo} voltou a barra de {$par[0]}."
+                );
+            }
+            /* Os que ficam: o carimbo e o nome continuam oferecidos. */
+            runnerAssertContains($par[1] . '="carimbo"', $src, "Sumiu o botao de carimbo de {$par[0]}.");
+            runnerAssertContains($par[1] . '="nome"', $src, "Sumiu o botao de nome de {$par[0]}.");
+        }
+    }, $summary);
+
+    runnerRunCase('carimbo', 'os tipos antigos continuam desenhando', function () use ($assinatura): void {
+        /* Sair da barra e uma coisa; sumir do renderizador e outra. Documento
+           ja criado tem marcas desses tipos gravadas, e sem a entrada o
+           desenharUma devolveria "tipo desconhecido". */
+        $tipos = assinaturaMarcas_tipos();
+        foreach (['cpf', 'rg', 'data'] as $tipo) {
+            runnerAssertTrue(isset($tipos[$tipo]),
+                "O tipo {$tipo} saiu do marcas_helper.php: marca de documento antigo sumiria do PDF.");
+        }
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        foreach (['cpf:', 'rg:', 'data:'] as $chave) {
+            runnerAssertContains($chave, $editor,
+                "O tipo {$chave} saiu do editor: marca antiga sumiria da tela.");
+        }
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
@@ -3405,6 +3528,9 @@ runnerTicketsDezembroTests($summary);
 
 runnerPrintLine('Executando testes do filtro de subsetor do espelho...');
 runnerEspelhoSubsetorTests($summary);
+
+runnerPrintLine('Executando testes do carimbo de tamanho fixo...');
+runnerCarimboFixoTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

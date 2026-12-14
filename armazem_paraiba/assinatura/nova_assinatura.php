@@ -2398,10 +2398,10 @@ include_once "componentes/layout_footer.php";
         <button type="button" data-posmarca="rubrica" class="btn-pos"><i class="fas fa-pen-nib mr-1"></i>Rubrica</button>
         <button type="button" data-posmarca="assinatura" class="btn-pos"><i class="fas fa-signature mr-1"></i>Assinatura</button>
         <button type="button" data-posmarca="carimbo" class="btn-pos"><i class="fas fa-stamp mr-1"></i>Carimbo</button>
-        <button type="button" data-posmarca="cpf" class="btn-pos"><i class="fas fa-id-card mr-1"></i>CPF</button>
-        <button type="button" data-posmarca="rg" class="btn-pos"><i class="fas fa-address-card mr-1"></i>RG</button>
+        <!-- CPF, RG e Data sairam da barra a pedido do cliente: o carimbo ja
+             traz os tres. Os tipos continuam no marcas_helper.php para nao
+             quebrar documento ja criado com essas marcas. -->
         <button type="button" data-posmarca="nome" class="btn-pos"><i class="fas fa-user mr-1"></i>Nome</button>
-        <button type="button" data-posmarca="data" class="btn-pos"><i class="fas fa-clock mr-1"></i>Data</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" id="posRubricarTodas" class="btn-pos text-blue-700 bg-blue-50 border-blue-200">

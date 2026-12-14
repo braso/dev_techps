@@ -925,10 +925,13 @@ $cadastro_ok = $exigeCpfRg ? $cadastro_cpf_rg_ok : true;
                                 <button type="button" data-marca="assinatura" class="btn-marca"><i class="fas fa-signature mr-1"></i>Assinatura</button>
                                 <?php endif; ?>
                                 <button type="button" data-marca="carimbo" class="btn-marca"><i class="fas fa-stamp mr-1"></i>Carimbo</button>
-                                <button type="button" data-marca="cpf" class="btn-marca"><i class="fas fa-id-card mr-1"></i>CPF</button>
-                                <button type="button" data-marca="rg" class="btn-marca"><i class="fas fa-address-card mr-1"></i>RG</button>
                                 <button type="button" data-marca="nome" class="btn-marca"><i class="fas fa-user mr-1"></i>Nome</button>
-                                <button type="button" data-marca="data" class="btn-marca"><i class="fas fa-clock mr-1"></i>Data</button>
+                                <!-- CPF, RG e Data sairam da barra a pedido do cliente: o
+                                     carimbo ja traz os tres, e tres botoes que repetem
+                                     o que o carimbo faz so davam margem a erro.
+                                     Os tipos continuam existindo no marcas_helper.php,
+                                     senao documento ja criado com essas marcas deixaria
+                                     de desenhar. -->
                                 <button type="button" data-marca="texto" class="btn-marca"><i class="fas fa-font mr-1"></i>Texto</button>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">

@@ -112,12 +112,27 @@ if (!function_exists("assinaturaMarcas_tipos")) {
 				"larg"   => 0.28,
 				"alt"    => 0.075,
 			],
+			/* Tamanho FIXO: o carimbo nao e mais redimensionavel. Antes dava
+			   para encolher ate os dados ficarem ilegiveis, que foi a queixa.
+			   Em 0.55 x 0.105 (uns 116 x 31 mm no A4) a fonte sai em 10.5 pt
+			   contra 7.4 pt do tamanho antigo, e a logo cresce de 32 para
+			   44 mm. Medido, nao chutado: acima de 0.55 o ganho de fonte
+			   achata, porque quem passa a mandar e a largura da linha do CPF,
+			   e o carimbo so fica comprido a toa.
+			   Quem mexer aqui: o assinaturaMarcas_normalizarLista() forca estes
+			   valores, e o TIPOS do editor_marcas.js repete os dois numeros. */
 			"carimbo" => [
 				"rotulo" => "Carimbo completo",
 				"fonte"  => "bloco",
-				"larg"   => 0.40,
-				"alt"    => 0.085,
+				"larg"   => 0.55,
+				"alt"    => 0.105,
+				"tamanhoFixo" => true,
 			],
+			/* LEGADO: nome continua na barra; cpf, rg e data sairam dela a
+			   pedido do cliente, porque o carimbo ja traz os tres. Os tipos
+			   ficam aqui de proposito — documento ja criado tem marcas desses
+			   tipos gravadas, e sem a entrada o desenharUma devolveria "tipo
+			   desconhecido" e a marca sumiria do PDF. Nao remover. */
 			"nome" => [
 				"rotulo" => "Nome",
 				"fonte"  => "texto",
@@ -208,6 +223,16 @@ if (!function_exists("assinaturaMarcas_normalizarLista")) {
 			if ($larg <= 0.005 || $alt <= 0.002) {
 				/* Marca sem tamanho não desenha nada; usa o padrão do tipo em
 				   vez de gravar uma linha inútil. */
+				$larg = $tipos[$tipo]["larg"];
+				$alt  = $tipos[$tipo]["alt"];
+			}
+
+			/* Tipo de tamanho fixo (o carimbo) ignora o que a tela mandou.
+			   Esconder a alça no editor resolve para quem usa a tela; a regra
+			   tem de valer aqui também, que é por onde o dado entra de
+			   verdade. Também endireita carimbo antigo, gravado quando dava
+			   para encolher até os dados ficarem ilegíveis. */
+			if (!empty($tipos[$tipo]["tamanhoFixo"])) {
 				$larg = $tipos[$tipo]["larg"];
 				$alt  = $tipos[$tipo]["alt"];
 			}
@@ -845,9 +870,10 @@ if (!function_exists("assinaturaMarcas_seloCaixaCarimbo")) {
 			return $vazio;
 		}
 
-		/* Até 30% da largura do carimbo. Acima disso a logo rouba a linha do
-		   nome, que é o dado que a pessoa procura quando olha um carimbo. */
-		$maxW = $w * 0.30;
+		/* Até 38% da largura do carimbo. Era 30%: com o carimbo agora maior e
+		   de tamanho fixo, sobra largura para a logo crescer sem roubar a linha
+		   do nome, que é o dado que a pessoa procura ao olhar um carimbo. */
+		$maxW = $w * 0.38;
 		$maxH = max(0.1, $h - $pad * 2);
 
 		$selW = min($maxW, $maxH * $proporcao);
@@ -1133,14 +1159,16 @@ if (!function_exists("assinaturaMarcas_desenharUma")) {
 				$teto = ($tipo === "texto") ? 96.0 : 13.0;
 				$corpo = max(4.0, min($teto, $corpo));
 
-				/* No texto livre a largura também manda. Crescer só pela altura
-				   faria a frase passar da borda — e o Cell abaixo recebe
-				   stretch = 1, que comprimiria as letras na horizontal para
-				   caber. Letra achatada é pior que letra pequena. Então mede a
-				   linha mais longa e, se não couber, reduz o corpo na mesma
-				   proporção: a letra fica tão grande quanto cabe nos dois
-				   sentidos, sem distorcer. */
-				if ($tipo === "texto" && $areaW > 0) {
+				/* A largura também manda, no texto livre e no carimbo. Crescer
+				   só pela altura faria a linha passar da borda — e o Cell
+				   abaixo recebe stretch = 1, que comprimiria as letras na
+				   horizontal para caber. Letra achatada é pior que letra
+				   pequena. Então mede a linha mais longa e, se não couber,
+				   reduz o corpo na mesma proporção: fica tão grande quanto cabe
+				   nos dois sentidos, sem distorcer.
+				   No carimbo isso passou a importar mais: a logo cresceu para
+				   38% e sobrou menos largura para o nome e o protocolo. */
+				if (($tipo === "texto" || $fonte === "bloco") && $areaW > 0) {
 					assinaturaMarcas_aplicarFonte($pdf, $chaveFonte, $corpo, false);
 					$maisLarga = 0.0;
 					foreach ($linhas as $linha) {
