@@ -3568,6 +3568,98 @@ function runnerCarimboFixoTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Trocar quem assina primeiro: o signatário externo ou o responsável interno.
+ *
+ * O externo era fixo como 1º e o responsável como 2º, cravados em hidden no
+ * formulário. O remetente não tinha como inverter.
+ */
+function runnerOrdemSignatariosTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+
+    runnerRunCase('ordem', 'existe o controle de trocar, e só no modo governança', function () use ($assinatura): void {
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains('id="troca_ordem_wrapper"', $src, 'Sumiu o controle de trocar a ordem.');
+        runnerAssertContains('onclick="trocarOrdemSignatarios()"', $src, 'O botao de trocar nao chama nada.');
+
+        /* Fora da governanca ha um signatario fixo so, e nao existe ordem
+           para trocar: o botao nao pode aparecer. */
+        runnerAssertContains("trocaWrapper.classList.toggle('hidden', !isGov)", $src,
+            'O botao de trocar a ordem nao acompanha mais o modo governanca.');
+        runnerAssertContains('id="troca_ordem_wrapper" class="hidden', $src,
+            'O botao de trocar nasce visivel; no modo simples ele nao deveria aparecer.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'a troca inverte os dois campos de ordem', function () use ($assinatura): void {
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        /* Os dois hidden continuam existindo, com o padrao externo = 1. */
+        runnerAssertContains('name="signatarios[0][ordem]" value="1"', $src,
+            'O campo de ordem do signatario externo sumiu.');
+        runnerAssertContains('name="signatarios[1][ordem]" value="2"', $src,
+            'O campo de ordem do responsavel interno sumiu.');
+
+        /* E a troca mexe nos dois, nao em um so: mexer em um deixaria os dois
+           com a mesma ordem, e o usort do processar_envio desempataria sozinho. */
+        runnerAssertContains("ordemExterno.value = externoPrimeiro ? '1' : '2'", $src,
+            'A troca nao inverte a ordem do externo.');
+        runnerAssertContains("ordemInterno.value = externoPrimeiro ? '2' : '1'", $src,
+            'A troca nao inverte a ordem do interno.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'as marcas acompanham a pessoa, nao o numero', function () use ($assinatura): void {
+        /* A marca guarda o NUMERO do signatario. Trocando a ordem sem trocar o
+           dono das marcas, um carimbo posicionado para o externo viraria do
+           interno, e a assinatura cairia no lugar errado. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+        runnerAssertContains('window.MarcasEditor.trocarDonos(1, 2)', $src,
+            'A troca de ordem nao reatribui o dono das marcas ja posicionadas.');
+
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('trocarDonos: function (a, b)', $editor,
+            'O editor nao expoe mais o trocarDonos.');
+        /* Tem de repintar: a cor da borda e a etiqueta saem do dono. */
+        runnerAssertContains('ST.marcas.forEach(function (m) { pintar(m); });', $editor,
+            'O trocarDonos nao repinta as marcas: elas ficariam com a cor do dono antigo.');
+
+        /* O seletor de dono vive dentro de uma IIFE; a troca e funcao global do
+           formulario. Sem a ponte, o seletor segue listando a ordem antiga. */
+        runnerAssertContains('window.marcasRemontarSeletorDonos = montarSeletorDonos;', $src,
+            'Sumiu a ponte que deixa a troca remontar o seletor de dono.');
+        runnerAssertContains('if (window.marcasRemontarSeletorDonos) { window.marcasRemontarSeletorDonos(); }', $src,
+            'A troca de ordem nao remonta o seletor de dono das marcas.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'o cabecalho da solicitacao segue quem assina primeiro', function () use ($assinatura): void {
+        /* $signatarios[0] e a POSICAO no formulario. Enquanto o externo era
+           fixo como 1o, posicao e ordem coincidiam; com a troca, nao mais.
+           Este nome e e-mail sao os que aparecem no acompanhamento. */
+        $src = runnerReadFile($assinatura . '/processar_envio.php');
+        runnerAssertContains('intval($sigCandidato["ordem"] ?? 0) < intval($primeiroSignatario["ordem"] ?? 0)', $src,
+            'O cabecalho da solicitacao voltou a usar a posicao no array em vez da ordem.');
+
+        /* O insert dos assinantes ja ordenava pela ordem; sem isso a troca nao
+           chegaria ao banco. */
+        runnerAssertContains("intval(\$a['ordem'] ?? 0) - intval(\$b['ordem'] ?? 0)", $src,
+            'Os assinantes nao sao mais ordenados pelo campo ordem.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'o rotulo e o aviso contam a ordem certa', function () use ($assinatura): void {
+        /* Sem isso a tela segue dizendo "1o a assinar" embaixo do nome de quem
+           agora assina em segundo. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+        runnerAssertContains('id="rotulo_ordem_externo"', $src, 'O rotulo de ordem do externo nao tem id.');
+        runnerAssertContains('id="rotulo_ordem_interno"', $src, 'O rotulo de ordem do interno nao tem id.');
+        runnerAssertContains('id="aviso_ordem_assinatura"', $src, 'O aviso de quem recebe depois nao tem id.');
+        runnerAssertContains('O signatário externo só receberá o documento após o responsável interno assinar.', $src,
+            'Falta o texto do aviso para a ordem invertida.');
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
@@ -3602,6 +3694,9 @@ runnerEspelhoSubsetorTests($summary);
 
 runnerPrintLine('Executando testes do carimbo de tamanho fixo...');
 runnerCarimboFixoTests($summary);
+
+runnerPrintLine('Executando testes da ordem dos signatarios...');
+runnerOrdemSignatariosTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

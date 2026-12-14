@@ -1342,7 +1342,18 @@ if(move_uploaded_file($fileTmpPath, $dest_path)) {
     
     // 1. Cria a Solicitação (Processo Pai)
     // Usamos os dados do primeiro signatário como referência principal
+    /* Quem assina primeiro é quem tem a MENOR ordem, não quem veio na posição 0
+       do formulário. As duas coisas coincidiam enquanto o signatário externo
+       era fixo como 1º; agora o remetente pode trocar a ordem entre o externo
+       e o responsável interno, e aí a posição no array deixa de dizer quem
+       começa. É este nome e este e-mail que ficam no cabeçalho da solicitação
+       e aparecem nas telas de acompanhamento. */
     $primeiroSignatario = $signatarios[0];
+    foreach ($signatarios as $sigCandidato) {
+        if (intval($sigCandidato["ordem"] ?? 0) < intval($primeiroSignatario["ordem"] ?? 0)) {
+            $primeiroSignatario = $sigCandidato;
+        }
+    }
 
     if($modo_envio === "avulso" && $salvarPastaFuncionario === "sim"){
         if(session_status() === PHP_SESSION_NONE){

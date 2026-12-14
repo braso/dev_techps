@@ -1202,6 +1202,31 @@
 			return ST.dono;
 		},
 
+		/** Troca o dono das marcas já postas: quem era `a` vira `b`, e o
+		 *  contrário também.
+		 *
+		 *  Serve para quando o remetente muda quem assina primeiro. A marca
+		 *  guarda o NÚMERO do signatário, não a pessoa: sem esta troca, uma
+		 *  marca feita para o 1º continuaria sendo do 1º, que depois da troca
+		 *  é outra pessoa — a assinatura cairia no lugar errado.
+		 *
+		 *  @return {number} quantas marcas mudaram de dono. */
+		trocarDonos: function (a, b) {
+			a = parseInt(a, 10) || 0;
+			b = parseInt(b, 10) || 0;
+			if (a <= 0 || b <= 0 || a === b) { return 0; }
+
+			var mexidas = 0;
+			ST.marcas.forEach(function (m) {
+				if (m.dono === a) { m.dono = b; mexidas++; }
+				else if (m.dono === b) { m.dono = a; mexidas++; }
+			});
+
+			/* Repintar: a cor da borda e a etiqueta saem do dono. */
+			ST.marcas.forEach(function (m) { pintar(m); });
+			return mexidas;
+		},
+
 		corDoDono: corDoDono,
 
 		/** Lugares que o remetente reservou, mostrados travados ao signatário. */
