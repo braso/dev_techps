@@ -1396,10 +1396,16 @@ if($resEmpresas){
                             </div>
 
                             <!-- ── BLOCO SIGNATÁRIO EXTERNO ── -->
-                            <div id="bloco_externo" class="border border-blue-100 rounded-xl p-4 bg-blue-50/40">
-                                <p class="text-xs font-semibold text-blue-700 uppercase mb-3 flex items-center gap-1">
-                                    <i class="fas fa-user-tie"></i> Signatário Externo <span id="rotulo_ordem_externo" class="text-blue-400 font-normal">(1º a assinar)</span>
-                                </p>
+                            <div id="bloco_externo" class="border border-blue-100 rounded-xl p-4 bg-blue-50/40 signatario-ordenavel">
+                                <div class="flex items-center justify-between mb-3">
+                                    <p class="text-xs font-semibold text-blue-700 uppercase flex items-center gap-1">
+                                        <i class="fas fa-user-tie"></i> <span class="signatario-ordem-label text-blue-400 font-normal">1º</span> Signatário Externo
+                                    </p>
+                                    <div class="flex items-center gap-1">
+                                        <button type="button" onclick="moverSignatario(this, 'up')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para cima"><i class="fas fa-chevron-up"></i></button>
+                                        <button type="button" onclick="moverSignatario(this, 'down')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para baixo"><i class="fas fa-chevron-down"></i></button>
+                                    </div>
+                                </div>
 
                                 <!-- Select signatário -->
                                 <div class="mb-3">
@@ -1461,21 +1467,17 @@ if($resEmpresas){
                                 <input type="hidden" name="signatarios[0][enti_nb_id]" value="">
                             </div>
 
-                            <!-- ── TROCAR QUEM ASSINA PRIMEIRO ──
-                                 Só aparece no modo governança: é lá que existem
-                                 dois signatários fixos para trocar de lugar. -->
-                            <div id="troca_ordem_wrapper" class="hidden flex justify-center">
-                                <button type="button" onclick="trocarOrdemSignatarios()"
-                                    class="flex items-center gap-2 py-1.5 px-3 rounded-lg border border-gray-300 bg-white text-xs font-medium text-gray-600 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
-                                    <i class="fas fa-arrow-down-up-across-line"></i> Trocar quem assina primeiro
-                                </button>
-                            </div>
-
                             <!-- ── BLOCO RESPONSÁVEL INTERNO (só no modo governança) ── -->
-                            <div id="bloco_responsavel" class="hidden border border-gray-200 rounded-xl p-4 bg-gray-50">
-                                <p class="text-xs font-semibold text-gray-600 uppercase mb-3 flex items-center gap-1">
-                                    <i class="fas fa-user-shield"></i> Responsável Interno <span id="rotulo_ordem_interno" class="text-gray-400 font-normal">(2º a assinar)</span>
-                                </p>
+                            <div id="bloco_responsavel" class="hidden border border-gray-200 rounded-xl p-4 bg-gray-50 signatario-ordenavel">
+                                <div class="flex items-center justify-between mb-3">
+                                    <p class="text-xs font-semibold text-gray-600 uppercase flex items-center gap-1">
+                                        <i class="fas fa-user-shield"></i> <span class="signatario-ordem-label text-gray-400 font-normal">2º</span> Responsável Interno
+                                    </p>
+                                    <div class="flex items-center gap-1">
+                                        <button type="button" onclick="moverSignatario(this, 'up')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para cima"><i class="fas fa-chevron-up"></i></button>
+                                        <button type="button" onclick="moverSignatario(this, 'down')" class="p-1 text-gray-400 hover:text-blue-600 transition-colors" title="Mover para baixo"><i class="fas fa-chevron-down"></i></button>
+                                    </div>
+                                </div>
 
                                 <div class="mb-3">
                                     <label class="block text-xs font-medium text-gray-600 mb-1">Selecionar funcionário</label>
@@ -1535,7 +1537,10 @@ if($resEmpresas){
                                 <div class="mt-3 bg-yellow-50 border border-yellow-100 rounded-lg p-3">
                                     <p id="aviso_ordem_assinatura" class="text-yellow-700 text-xs">
                                         <i class="fas fa-info-circle mr-1"></i>
-                                        O responsável só receberá o documento após o signatário externo assinar.
+                                        <!-- Redação que vale para qualquer ordem: as setinhas deixam o
+                                             remetente pôr qualquer signatário em primeiro, então citar
+                                             "externo" e "responsável" pelo nome mentiria metade das vezes. -->
+                                        Cada signatário só recebe o documento depois que o anterior assinar.
                                     </p>
                                 </div>
                             </div>
@@ -1625,10 +1630,6 @@ function setModoExterno(modo) {
     const blocoResp = document.getElementById('bloco_responsavel');
     blocoResp.classList.toggle('hidden', !isGov);
 
-    /* O botão de trocar a ordem acompanha o bloco: fora do modo governança há
-       só um signatário fixo, e não existe ordem para trocar. */
-    const trocaWrapper = document.getElementById('troca_ordem_wrapper');
-    if (trocaWrapper) { trocaWrapper.classList.toggle('hidden', !isGov); }
 
     // Campos required do responsável
     const respNome  = document.getElementById('resp_nome');
@@ -1651,20 +1652,28 @@ function setModoExterno(modo) {
     
     // Mostrar/ocultar signatários extras
     var extrasContainer = document.getElementById('signatarios_extras_container');
-    if (extrasContainer) {
-        extrasContainer.classList.remove('hidden');
-        // Habilitar inputs extras
-        extrasContainer.querySelectorAll('input, select').forEach(function(inp) { inp.disabled = false; });
-    }
+    if (extrasContainer) { extrasContainer.classList.remove('hidden'); }
+    /* Os extras são irmãos do bloco externo, não filhos do container: procurar
+       dentro dele não acharia nenhum e os campos ficariam desabilitados. */
+    document.querySelectorAll('.signatario-extra').forEach(function (bloco) {
+        bloco.querySelectorAll('input, select').forEach(function (inp) { inp.disabled = false; });
+    });
 
     // Textos
     document.getElementById('ext_titulo').textContent    = isGov ? 'Envio com Governança' : 'Signatário Externo';
     document.getElementById('ext_subtitulo').textContent = isGov
-        ? 'O externo assina primeiro, depois o responsável interno.'
+        ? 'Use as setinhas para definir quem assina primeiro.'
         : 'Selecione o signatário ou preencha manualmente.';
     document.getElementById('ext_btn_label').textContent = isGov
         ? 'Iniciar Processo de Assinatura'
         : 'Enviar para Assinatura';
+
+    /* Ligar ou desligar a governança entra e tira o responsável da fila, então
+       a numeração toda muda. Sem recalcular, o responsável entra como 2º com o
+       valor cravado no HTML e empata com o extra que já era 2º — dois
+       signatários com a mesma ordem, e o usort do processar_envio desempata
+       sozinho, na sorte. */
+    recalcularOrdens();
 }
 
 // ── Preenche signatário externo ao selecionar ──────────────────────────────
@@ -1809,7 +1818,15 @@ function adicionarSignatario(tipo) {
         + '<input type="hidden" name="signatarios[' + idx + '][enti_nb_id]" value="">'
         + '</div>';
 
-    container.insertAdjacentHTML('beforeend', html);
+    /* Entra como IRMÃO do bloco externo, não dentro do container de extras:
+       setinha só troca de lugar com vizinho, e um extra preso num container
+       próprio nunca alcançaria o externo para passar à frente dele. */
+    var ancora = document.getElementById('btn_add_signatario_wrapper');
+    if (ancora && ancora.parentNode) {
+        ancora.insertAdjacentHTML('beforebegin', html);
+    } else {
+        container.insertAdjacentHTML('beforeend', html);
+    }
     recalcularOrdens();
 }
 
@@ -1820,103 +1837,83 @@ function removerSignatario(idx) {
 }
 
 // ── Mover signatário para cima ou para baixo ───────────────────────────────
+/* Todos os blocos que entram na ordem de assinatura, na ordem em que estão na
+   tela: o signatário externo, o responsável interno (só na governança) e os
+   extras. São irmãos no mesmo pai de propósito — é isso que permite um único
+   mecanismo de ordenação, em vez de um para os extras e outro para os fixos. */
+function blocosOrdenaveis() {
+    var externo = document.getElementById('bloco_externo');
+    if (!externo || !externo.parentNode) { return []; }
+
+    var lista = [];
+    Array.prototype.forEach.call(externo.parentNode.children, function (el) {
+        if (!el.classList || !el.classList.contains('signatario-ordenavel')) { return; }
+        /* O responsável fica escondido fora da governança: escondido não assina,
+           e entraria na contagem empurrando os outros. */
+        if (el.classList.contains('hidden')) { return; }
+        lista.push(el);
+    });
+    return lista;
+}
+
+// ── Mover signatário para cima ou para baixo ───────────────────────────────
 function moverSignatario(btn, direcao) {
     var bloco = btn.closest('.signatario-ordenavel');
-    if (!bloco) return;
-    var container = document.getElementById('signatarios_extras_container');
-    if (!container) return;
+    if (!bloco) { return; }
 
-    if (direcao === 'up') {
-        var anterior = bloco.previousElementSibling;
-        if (anterior && anterior.classList.contains('signatario-ordenavel')) {
-            container.insertBefore(bloco, anterior);
-        }
-    } else {
-        var proximo = bloco.nextElementSibling;
-        if (proximo && proximo.classList.contains('signatario-ordenavel')) {
-            container.insertBefore(proximo, bloco);
-        }
-    }
+    var blocos = blocosOrdenaveis();
+    var i = blocos.indexOf(bloco);
+    if (i < 0) { return; }
+
+    /* Vizinho na LISTA, não no DOM: entre dois blocos ordenáveis pode haver
+       outros elementos, e previousElementSibling cairia num deles. */
+    var alvo = (direcao === 'up') ? blocos[i - 1] : blocos[i + 1];
+    if (!alvo) { return; }   /* já é o primeiro, ou já é o último */
+
+    var pai = bloco.parentNode;
+    if (direcao === 'up') { pai.insertBefore(bloco, alvo); }
+    else                  { pai.insertBefore(alvo, bloco); }
+
     recalcularOrdens();
 }
 
-// ── Trocar quem assina primeiro: o externo ou o interno ────────────────────
+// ── Recalcular ordens de todos os signatários ──────────────────────────────
 //
-// Não há nada de back-end nesta troca: o processar_envio.php ordena os
-// signatários pelo campo [ordem] e só depois renumera (1, 2, 3...), então
-// trocar os dois valores do formulário já basta.
-var externoPrimeiro = true;
+// A ordem sai da posição na tela: o 1º de cima é o 1º a assinar. O
+// processar_envio.php ordena pelo campo [ordem] e renumera, então não há nada
+// de back-end aqui.
+function recalcularOrdens() {
+    var blocos = blocosOrdenaveis();
 
-function trocarOrdemSignatarios() {
-    var blocoExterno = document.getElementById('bloco_externo');
-    var blocoResp    = document.getElementById('bloco_responsavel');
-    if (!blocoExterno || !blocoResp) { return; }
+    /* Dois passos de propósito: lê TODAS as ordens antigas antes de escrever
+       qualquer uma. Lendo e escrevendo no mesmo laço, o mapa sairia
+       contaminado pelos valores que o próprio laço acabou de trocar. */
+    var antigas = blocos.map(function (bloco) {
+        var input = bloco.querySelector('input[name$="[ordem]"]');
+        return input ? (parseInt(input.value, 10) || 0) : 0;
+    });
 
-    var ordemExterno = blocoExterno.querySelector('input[name="signatarios[0][ordem]"]');
-    var ordemInterno = blocoResp.querySelector('input[name="signatarios[1][ordem]"]');
-    if (!ordemExterno || !ordemInterno) { return; }
+    var mapa = {};
+    blocos.forEach(function (bloco, i) {
+        var nova  = i + 1;
+        var input = bloco.querySelector('input[name$="[ordem]"]');
+        var label = bloco.querySelector('.signatario-ordem-label');
 
-    externoPrimeiro = !externoPrimeiro;
-
-    ordemExterno.value = externoPrimeiro ? '1' : '2';
-    ordemInterno.value = externoPrimeiro ? '2' : '1';
-
-    var rotExt = document.getElementById('rotulo_ordem_externo');
-    var rotInt = document.getElementById('rotulo_ordem_interno');
-    if (rotExt) { rotExt.textContent = externoPrimeiro ? '(1º a assinar)' : '(2º a assinar)'; }
-    if (rotInt) { rotInt.textContent = externoPrimeiro ? '(2º a assinar)' : '(1º a assinar)'; }
-
-    var aviso = document.getElementById('aviso_ordem_assinatura');
-    if (aviso) {
-        aviso.innerHTML = '<i class="fas fa-info-circle mr-1"></i> ' + (externoPrimeiro
-            ? 'O responsável só receberá o documento após o signatário externo assinar.'
-            : 'O signatário externo só receberá o documento após o responsável interno assinar.');
-    }
-
-    /* A ordem na tela segue a ordem de assinatura: deixar o 2º desenhado em
-       cima do 1º faria a pessoa ler a sequência errada. O botão fica entre os
-       dois blocos nos dois casos. */
-    var pai = blocoExterno.parentNode;
-    var wrapper = document.getElementById('troca_ordem_wrapper');
-    if (pai && pai === blocoResp.parentNode) {
-        var primeiro = externoPrimeiro ? blocoExterno : blocoResp;
-        var segundo  = externoPrimeiro ? blocoResp : blocoExterno;
-        pai.insertBefore(primeiro, segundo);
-        if (wrapper && wrapper.parentNode === pai) { pai.insertBefore(wrapper, segundo); }
-    }
+        if (input) { input.value = nova; }
+        if (label) { label.textContent = nova + 'º'; }
+        if (antigas[i] > 0 && antigas[i] !== nova) { mapa[antigas[i]] = nova; }
+    });
 
     /* As marcas já posicionadas guardam o NÚMERO do signatário, não a pessoa.
-       Sem trocar o dono delas junto, uma marca feita para o externo passaria a
-       ser do interno só porque a ordem mudou, e a assinatura cairia no lugar
-       errado. */
-    if (window.MarcasEditor && window.MarcasEditor.trocarDonos) {
-        window.MarcasEditor.trocarDonos(1, 2);
+       Sem remapear, um carimbo posto para quem era o 1º continuaria do 1º, que
+       depois da troca é outra pessoa, e a assinatura cairia no lugar errado. */
+    if (window.MarcasEditor && window.MarcasEditor.remapearDonos) {
+        window.MarcasEditor.remapearDonos(mapa);
     }
 
-    /* O seletor de dono da janela de posicionar lista "1. Fulano, 2. Beltrano".
-       Sem remontar, ele segue mostrando a ordem antiga se a janela já tiver
-       sido aberta alguma vez. */
+    /* O seletor de dono da janela de posicionar lista "1. Fulano, 2. Beltrano";
+       sem remontar, segue mostrando a ordem antiga. */
     if (window.marcasRemontarSeletorDonos) { window.marcasRemontarSeletorDonos(); }
-}
-
-// ── Recalcular ordens de todos os signatários ──────────────────────────────
-function recalcularOrdens() {
-    var container = document.getElementById('signatarios_extras_container');
-    if (!container) return;
-    var blocos = container.querySelectorAll('.signatario-ordenavel');
-    // O 1º signatário (externo) é fixo com ordem 1, bloco_responsavel é ordem 2
-    // Os extras começam na ordem 2 (se modo simples) ou 3 (se governança)
-    var blocoResp = document.getElementById('bloco_responsavel');
-    var respVisivel = blocoResp && !blocoResp.classList.contains('hidden');
-    var ordemBase = respVisivel ? 3 : 2;
-
-    for (var i = 0; i < blocos.length; i++) {
-        var ordem = ordemBase + i;
-        var labelEl = blocos[i].querySelector('.signatario-ordem-label');
-        var inputOrdem = blocos[i].querySelector('.signatario-ordem-input');
-        if (labelEl) labelEl.textContent = ordem + 'º';
-        if (inputOrdem) inputOrdem.value = ordem;
-    }
 }
 
 function preencherSignatarioExtra(select, idx) {

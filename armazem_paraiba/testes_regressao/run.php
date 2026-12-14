@@ -3569,10 +3569,13 @@ function runnerCarimboFixoTests(array &$summary): void
 }
 
 /**
- * Trocar quem assina primeiro: o signatário externo ou o responsável interno.
+ * Ordem de assinatura: as setinhas valem para todos os signatários.
  *
- * O externo era fixo como 1º e o responsável como 2º, cravados em hidden no
- * formulário. O remetente não tinha como inverter.
+ * As setinhas só trocavam de lugar DENTRO do container de extras. O signatário
+ * externo ficava fora dele, então "para cima" no primeiro extra não achava
+ * vizinho e não fazia nada: não havia como pôr um interno para assinar antes do
+ * externo. O recalcularOrdens ainda cravava ordemBase = 2 ou 3, o que impedia
+ * um extra de ser 1º mesmo que subisse.
  */
 function runnerOrdemSignatariosTests(array &$summary): void
 {
@@ -3580,83 +3583,127 @@ function runnerOrdemSignatariosTests(array &$summary): void
 
     $assinatura = $appDir . '/assinatura';
 
-    runnerRunCase('ordem', 'existe o controle de trocar, e só no modo governança', function () use ($assinatura): void {
+    runnerRunCase('ordem', 'os tres tipos de bloco entram na mesma fila', function () use ($assinatura): void {
+        /* Um mecanismo so. Blocos em filas separadas nao conseguem passar um
+           na frente do outro, que era exatamente o problema. */
         $src = runnerReadFile($assinatura . '/nova_assinatura.php');
 
-        runnerAssertContains('id="troca_ordem_wrapper"', $src, 'Sumiu o controle de trocar a ordem.');
-        runnerAssertContains('onclick="trocarOrdemSignatarios()"', $src, 'O botao de trocar nao chama nada.');
+        runnerAssertContains('id="bloco_externo" class="border border-blue-100 rounded-xl p-4 bg-blue-50/40 signatario-ordenavel"', $src,
+            'O bloco do signatario externo saiu da fila de ordenacao.');
+        runnerAssertContains('id="bloco_responsavel" class="hidden border border-gray-200 rounded-xl p-4 bg-gray-50 signatario-ordenavel"', $src,
+            'O bloco do responsavel interno saiu da fila de ordenacao.');
+        runnerAssertContains('signatario-extra signatario-ordenavel', $src,
+            'O bloco de signatario extra saiu da fila de ordenacao.');
 
-        /* Fora da governanca ha um signatario fixo so, e nao existe ordem
-           para trocar: o botao nao pode aparecer. */
-        runnerAssertContains("trocaWrapper.classList.toggle('hidden', !isGov)", $src,
-            'O botao de trocar a ordem nao acompanha mais o modo governanca.');
-        runnerAssertContains('id="troca_ordem_wrapper" class="hidden', $src,
-            'O botao de trocar nasce visivel; no modo simples ele nao deveria aparecer.');
+        /* Tres pares de setinhas: externo, responsavel e o template do extra.
+           Duas grafias: solta no HTML dos blocos fixos, e escapada dentro do
+           template em string do extra. Contar so uma delas nao enxerga a
+           outra, e o teste passaria com um bloco sem setinha. */
+        $setas = substr_count($src, "moverSignatario(this, 'up')")
+               + substr_count($src, "moverSignatario(this, \\'up\\')");
+        runnerAssertTrue($setas >= 3,
+            "So {$setas} blocos tem setinha para cima; os tres tipos precisam ter, senao algum fica preso no lugar.");
     }, $summary);
 
-    runnerRunCase('ordem', 'a troca inverte os dois campos de ordem', function () use ($assinatura): void {
+    runnerRunCase('ordem', 'a setinha olha o vizinho da fila, nao o do DOM', function () use ($assinatura): void {
+        /* previousElementSibling caia no primeiro elemento anterior qualquer,
+           que entre dois blocos ordenaveis pode nem ser um signatario. */
         $src = runnerReadFile($assinatura . '/nova_assinatura.php');
 
-        /* Os dois hidden continuam existindo, com o padrao externo = 1. */
-        runnerAssertContains('name="signatarios[0][ordem]" value="1"', $src,
-            'O campo de ordem do signatario externo sumiu.');
-        runnerAssertContains('name="signatarios[1][ordem]" value="2"', $src,
-            'O campo de ordem do responsavel interno sumiu.');
+        runnerAssertContains('function blocosOrdenaveis()', $src,
+            'Sumiu a funcao que monta a fila de signatarios.');
+        runnerAssertContains("var alvo = (direcao === 'up') ? blocos[i - 1] : blocos[i + 1];", $src,
+            'O mover voltou a procurar o vizinho fora da fila.');
+        runnerAssertTrue(strpos($src, 'bloco.previousElementSibling') === false,
+            'O mover voltou ao previousElementSibling: o extra nao alcanca o bloco externo.');
 
-        /* E a troca mexe nos dois, nao em um so: mexer em um deixaria os dois
-           com a mesma ordem, e o usort do processar_envio desempataria sozinho. */
-        runnerAssertContains("ordemExterno.value = externoPrimeiro ? '1' : '2'", $src,
-            'A troca nao inverte a ordem do externo.');
-        runnerAssertContains("ordemInterno.value = externoPrimeiro ? '2' : '1'", $src,
-            'A troca nao inverte a ordem do interno.');
+        /* Bloco escondido nao assina e nao pode ocupar lugar na fila. */
+        runnerAssertContains("if (el.classList.contains('hidden')) { return; }", $src,
+            'A fila voltou a contar bloco escondido, empurrando a ordem dos outros.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'o extra nasce irmao dos blocos fixos', function () use ($assinatura): void {
+        /* Preso dentro do container de extras, ele nunca alcancaria o externo. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains("ancora.insertAdjacentHTML('beforebegin', html)", $src,
+            'O signatario extra voltou a nascer dentro do container proprio.');
+        runnerAssertTrue(
+            strpos($src, "container.insertAdjacentHTML('beforeend', html);\n    recalcularOrdens();") === false,
+            'O extra voltou a ser so anexado ao container, sem virar irmao dos blocos fixos.'
+        );
+
+        /* E os campos dele precisam ser reabilitados onde quer que estejam. */
+        runnerAssertContains("document.querySelectorAll('.signatario-extra').forEach", $src,
+            'Os campos dos extras sao procurados dentro do container de novo; fora dele, ficariam desabilitados.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'a ordem sai da posicao, sem base cravada', function () use ($assinatura): void {
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertTrue(strpos($src, 'ordemBase') === false,
+            'Voltou a existir uma base de ordem cravada: com ela, extra nenhum chega a 1o.');
+        runnerAssertContains('var nova  = i + 1;', $src,
+            'A ordem nao sai mais da posicao na fila.');
+
+        /* Ligar a governanca mete o responsavel na fila: sem recalcular, ele
+           entra como 2o pelo valor do HTML e empata com um extra que ja era 2o. */
+        runnerAssertContains("? 'Use as setinhas para definir quem assina primeiro.'", $src,
+            'O subtitulo do modo governanca nao fala das setinhas.');
+        $chamadas = substr_count($src, 'recalcularOrdens();');
+        runnerAssertTrue($chamadas >= 4,
+            "recalcularOrdens e chamado {$chamadas}x; faltando na troca de modo, dois signatarios ficam com a mesma ordem.");
     }, $summary);
 
     runnerRunCase('ordem', 'as marcas acompanham a pessoa, nao o numero', function () use ($assinatura): void {
-        /* A marca guarda o NUMERO do signatario. Trocando a ordem sem trocar o
-           dono das marcas, um carimbo posicionado para o externo viraria do
-           interno, e a assinatura cairia no lugar errado. */
+        /* A marca guarda o NUMERO do signatario. Mudada a ordem sem remapear, um
+           carimbo posto para quem era o 1o continuaria do 1o, que agora e outra
+           pessoa, e a assinatura cairia no lugar errado. */
         $src = runnerReadFile($assinatura . '/nova_assinatura.php');
-        runnerAssertContains('window.MarcasEditor.trocarDonos(1, 2)', $src,
-            'A troca de ordem nao reatribui o dono das marcas ja posicionadas.');
+        runnerAssertContains('window.MarcasEditor.remapearDonos(mapa)', $src,
+            'A mudanca de ordem nao reatribui o dono das marcas ja posicionadas.');
+
+        /* O mapa precisa ser montado lendo tudo ANTES de escrever. */
+        runnerAssertContains('var antigas = blocos.map(function (bloco) {', $src,
+            'O mapa de ordens voltou a ser montado no mesmo laco que escreve: sai contaminado.');
 
         $editor = runnerReadFile($assinatura . '/editor_marcas.js');
-        runnerAssertContains('trocarDonos: function (a, b)', $editor,
-            'O editor nao expoe mais o trocarDonos.');
-        /* Tem de repintar: a cor da borda e a etiqueta saem do dono. */
-        runnerAssertContains('ST.marcas.forEach(function (m) { pintar(m); });', $editor,
-            'O trocarDonos nao repinta as marcas: elas ficariam com a cor do dono antigo.');
+        runnerAssertContains('remapearDonos: function (mapa)', $editor,
+            'O editor nao expoe mais o remapearDonos.');
+        /* Mesma armadilha do outro lado: com o mapa {1:2, 2:3} a marca do 1
+           iria para 2 e, na vez do 2, para 3. */
+        runnerAssertContains('var destinos = ST.marcas.map(function (m) {', $editor,
+            'O remapearDonos voltou a escrever dentro do laco: marca remapeada seria remapeada de novo.');
+        runnerAssertContains('pintar(m);', $editor,
+            'O remapearDonos nao repinta: as marcas ficariam com a cor do dono antigo.');
 
-        /* O seletor de dono vive dentro de uma IIFE; a troca e funcao global do
-           formulario. Sem a ponte, o seletor segue listando a ordem antiga. */
+        /* O seletor de dono vive dentro de uma IIFE; o recalculo e global. */
         runnerAssertContains('window.marcasRemontarSeletorDonos = montarSeletorDonos;', $src,
-            'Sumiu a ponte que deixa a troca remontar o seletor de dono.');
+            'Sumiu a ponte que deixa o recalculo remontar o seletor de dono.');
         runnerAssertContains('if (window.marcasRemontarSeletorDonos) { window.marcasRemontarSeletorDonos(); }', $src,
-            'A troca de ordem nao remonta o seletor de dono das marcas.');
+            'O recalculo de ordem nao remonta o seletor de dono das marcas.');
     }, $summary);
 
-    runnerRunCase('ordem', 'o cabecalho da solicitacao segue quem assina primeiro', function () use ($assinatura): void {
-        /* $signatarios[0] e a POSICAO no formulario. Enquanto o externo era
-           fixo como 1o, posicao e ordem coincidiam; com a troca, nao mais.
-           Este nome e e-mail sao os que aparecem no acompanhamento. */
+    runnerRunCase('ordem', 'o servidor segue quem assina primeiro', function () use ($assinatura): void {
         $src = runnerReadFile($assinatura . '/processar_envio.php');
+
+        /* $signatarios[0] e a POSICAO no formulario, nao a ordem. */
         runnerAssertContains('intval($sigCandidato["ordem"] ?? 0) < intval($primeiroSignatario["ordem"] ?? 0)', $src,
             'O cabecalho da solicitacao voltou a usar a posicao no array em vez da ordem.');
-
-        /* O insert dos assinantes ja ordenava pela ordem; sem isso a troca nao
-           chegaria ao banco. */
         runnerAssertContains("intval(\$a['ordem'] ?? 0) - intval(\$b['ordem'] ?? 0)", $src,
             'Os assinantes nao sao mais ordenados pelo campo ordem.');
     }, $summary);
 
-    runnerRunCase('ordem', 'o rotulo e o aviso contam a ordem certa', function () use ($assinatura): void {
-        /* Sem isso a tela segue dizendo "1o a assinar" embaixo do nome de quem
-           agora assina em segundo. */
+    runnerRunCase('ordem', 'o aviso nao cita um papel que pode nao ser o primeiro', function () use ($assinatura): void {
+        /* Dizia "o responsavel so recebe apos o signatario externo assinar".
+           Com as setinhas, isso mente metade das vezes. */
         $src = runnerReadFile($assinatura . '/nova_assinatura.php');
-        runnerAssertContains('id="rotulo_ordem_externo"', $src, 'O rotulo de ordem do externo nao tem id.');
-        runnerAssertContains('id="rotulo_ordem_interno"', $src, 'O rotulo de ordem do interno nao tem id.');
-        runnerAssertContains('id="aviso_ordem_assinatura"', $src, 'O aviso de quem recebe depois nao tem id.');
-        runnerAssertContains('O signatário externo só receberá o documento após o responsável interno assinar.', $src,
-            'Falta o texto do aviso para a ordem invertida.');
+        runnerAssertTrue(
+            strpos($src, 'O responsável só receberá o documento após o signatário externo assinar.') === false,
+            'O aviso voltou a cravar quem assina primeiro.'
+        );
+        runnerAssertContains('Cada signatário só recebe o documento depois que o anterior assinar.', $src,
+            'Sumiu o aviso que vale para qualquer ordem.');
     }, $summary);
 }
 

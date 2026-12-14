@@ -1202,6 +1202,108 @@
 			return ST.dono;
 		},
 
+		/** Reatribui o dono das marcas já postas segundo um mapa
+		 *  {ordemAntiga: ordemNova}.
+		 *
+		 *  A marca guarda o NÚMERO do signatário, não a pessoa. Mudada a ordem
+		 *  de assinatura, sem este remapeamento uma marca feita para o 1º
+		 *  continuaria sendo do 1º, que agora é outra pessoa — a assinatura
+		 *  cairia no lugar errado.
+		 *
+		 *  @return {number} quantas marcas mudaram de dono. */
+		remapearDonos: function (mapa) {
+			if (!mapa) { return 0; }
+
+			/* Calcula o destino de TODAS antes de escrever qualquer uma.
+			   Escrevendo dentro do laço, uma marca já remapeada poderia ser
+			   remapeada de novo: com o mapa {1:2, 2:3}, a marca do 1 iria para
+			   2 e, ao chegar a vez do 2, para 3. */
+			var destinos = ST.marcas.map(function (m) {
+				var d = mapa[m.dono];
+				if (d === undefined || d === null) { return m.dono; }
+				return parseInt(d, 10) || m.dono;
+			});
+
+			var mexidas = 0;
+			ST.marcas.forEach(function (m, i) {
+				if (m.dono !== destinos[i]) { m.dono = destinos[i]; mexidas++; }
+				/* Repintar sempre: a cor da borda e a etiqueta saem do dono. */
+				pintar(m);
+			});
+			return mexidas;
+		},
+
+		rubricarTodas: function () { return ST.pronto ? rubricarTodas() : 0; },
+
+		limpar: function () {
+			desarmar();
+			ST.marcas.slice().forEach(removerMarca);
+		},
+
+		/** Zera tudo: usado quando o remetente troca o PDF depois de já ter
+		 *  posicionado. Sem isso, as marcas do documento antigo seriam
+		 *  enviadas junto com o documento novo. */
+		reiniciar: function () {
+			/* Desarmar aqui também: as páginas vão embora logo abaixo, e a
+			   legenda ficaria na tela pedindo clique num documento que não
+			   existe mais. */
+			desarmar();
+			ST.marcas.slice().forEach(removerMarca);
+			ST.paginas.forEach(function (pag) {
+				if (pag.tarefa && pag.tarefa.cancel) {
+					try { pag.tarefa.cancel(); } catch (e) {}
+				}
+				if (pag.wrap && pag.wrap.parentNode) {
+					pag.wrap.parentNode.removeChild(pag.wrap);
+				}
+			});
+			if (ST.pdf && ST.pdf.destroy) {
+				try { ST.pdf.destroy(); } catch (e) {}
+			}
+			ST.pdf = null;
+			ST.paginas = [];
+			ST.paginasOriginais = 0;
+			ST.obrigatorias = 0;
+			ST.selecionada = null;
+			ST.zoom = 1;
+			ST.pronto = false;
+			atualizarContador();
+		},
+
+		mostrarAnteriores: mostrarMarcasAnteriores,
+
+		total: function () { return ST.marcas.length; },
+
+		pronto: function () { return ST.pronto; },
+
+		/** Lista para o formulário. Só posição e tipo: o conteúdo de cada
+		 *  carimbo é montado no servidor, a partir do que foi declarado. */
+		coletar: function () {
+			return ST.marcas.map(function (m) {
+				var saida = {
+					tipo: m.tipo,
+					pagina: m.pagina,
+					pos_x: Number(m.pos_x.toFixed(6)),
+					pos_y: Number(m.pos_y.toFixed(6)),
+					larg: Number(m.larg.toFixed(6)),
+					alt: Number(m.alt.toFixed(6)),
+					rotacao: m.rotacao || 0,
+					conteudo: m.tipo === "texto" ? m.conteudo : "",
+					fonte_texto: m.tipo === "texto" ? (m.fonte_texto || FONTE_PADRAO) : FONTE_PADRAO
+				};
+				if (ST.modo === "remetente") {
+					saida.ordem = m.dono || 1;
+				}
+				return saida;
+			});
+		},
+
+		/** Qual signatário recebe as próximas marcas (modo remetente). */
+		definirDono: function (ordem) {
+			ST.dono = Math.max(1, parseInt(ordem, 10) || 1);
+			return ST.dono;
+		},
+
 		/** Troca o dono das marcas já postas: quem era `a` vira `b`, e o
 		 *  contrário também.
 		 *
