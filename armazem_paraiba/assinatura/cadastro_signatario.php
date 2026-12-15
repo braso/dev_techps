@@ -45,6 +45,27 @@ if ($resEmp) {
     }
 }
 
+/**
+ * Traduz uma falha de SQL para algo que o usuário consiga resolver.
+ *
+ * O conecta.php religa o MYSQLI_REPORT_ERROR no fim, então um mysqli_query que
+ * falha LANÇA mysqli_sql_exception em vez de devolver false. Sem tratar, a tela
+ * inteira vira um HTTP 500 em branco: o usuário não descobre nem que foi
+ * duplicidade. Só as de duplicidade dizem algo útil para quem está cadastrando;
+ * o resto vai para o log.
+ */
+function signatarioRecadoDeErro(Throwable $e): string
+{
+    $bruto = $e->getMessage();
+
+    if (stripos($bruto, "uk_cpf") !== false)   { return "CPF já cadastrado."; }
+    if (stripos($bruto, "uk_rg") !== false)    { return "RG já cadastrado."; }
+    if (stripos($bruto, "uk_email") !== false) { return "E-mail já cadastrado."; }
+
+    error_log("[cadastro_signatario] " . $bruto);
+    return "não foi possível salvar. O suporte tem o detalhe no log.";
+}
+
 // ── AÇÕES POST ────────────────────────────────────────────────────────────────
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $acao = trim($_POST["sign_acao"] ?? "");
@@ -116,19 +137,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $sqlDoc = $documentoNome !== "" ? ", sign_tx_documento = '" . mysqli_real_escape_string($conn, $documentoNome) . "'" : "";
                     $sql = "UPDATE signatarios_externos SET
                                 sign_tx_nome       = '$nomeEsc',
-                                sign_tx_rg         = '$rgEsc',
+                                sign_tx_rg         = " . ($rgEsc !== "" ? "'$rgEsc'" : "NULL") . ",
                                 sign_tx_cpf        = " . ($cpfEsc !== "" ? "'$cpfEsc'" : "NULL") . ",
-                                sign_tx_email      = '$emailEsc',
+                                sign_tx_email      = " . ($emailEsc !== "" ? "'$emailEsc'" : "NULL") . ",
                                 sign_tx_telefone   = '$telefoneEsc',
                                 sign_tx_nascimento = " . ($nascimentoEsc !== "" ? "'$nascimentoEsc'" : "NULL") . ",
                                 sign_nb_empresa    = $empresaSql,
                                 sign_tx_status     = '$status'
                                 $sqlDoc
                             WHERE sign_nb_id = $id";
-                    if (mysqli_query($conn, $sql)) {
+                    try {
+                        mysqli_query($conn, $sql);
                         $_msg = "Signatário atualizado com sucesso.";
-                    } else {
-                        $_msg = "Erro ao atualizar: " . mysqli_error($conn);
+                    } catch (Throwable $e) {
+                        $_msg = "Erro ao atualizar: " . signatarioRecadoDeErro($e);
                         $_msgType = "error";
                     }
                 } else {
@@ -136,16 +158,19 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $sql = "INSERT INTO signatarios_externos
                                 (sign_tx_nome, sign_tx_rg, sign_tx_cpf, sign_tx_email, sign_tx_telefone, sign_tx_nascimento, sign_tx_documento, sign_nb_empresa, sign_tx_status)
                             VALUES
-                                ('$nomeEsc', '$rgEsc',
+                                ('$nomeEsc',
+                                 " . ($rgEsc !== "" ? "'$rgEsc'" : "NULL") . ",
                                  " . ($cpfEsc !== "" ? "'$cpfEsc'" : "NULL") . ",
-                                 '$emailEsc', '$telefoneEsc',
+                                 " . ($emailEsc !== "" ? "'$emailEsc'" : "NULL") . ",
+                                 '$telefoneEsc',
                                  " . ($nascimentoEsc !== "" ? "'$nascimentoEsc'" : "NULL") . ",
                                  " . ($docEsc !== "" ? "'$docEsc'" : "NULL") . ",
                                  $empresaSql, '$status')";
-                    if (mysqli_query($conn, $sql)) {
+                    try {
+                        mysqli_query($conn, $sql);
                         $_msg = "Signatário cadastrado com sucesso.";
-                    } else {
-                        $_msg = "Erro ao cadastrar: " . mysqli_error($conn);
+                    } catch (Throwable $e) {
+                        $_msg = "Erro ao cadastrar: " . signatarioRecadoDeErro($e);
                         $_msgType = "error";
                     }
                 }

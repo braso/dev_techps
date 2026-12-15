@@ -2343,7 +2343,7 @@ function runnerSeloRubricaTests(array &$summary): void
         runnerAssertTrue(abs($folgaTopo - $folgaBaixo) < 0.01, 'A logo deveria ficar centrada na altura.');
 
         runnerAssertTrue(abs(($c['w'] / $c['h']) - $prop) < 0.01, 'Logo saiu deformada.');
-        runnerAssertTrue($c['w'] <= $w * 0.31, 'Logo passou de 30% da largura do carimbo.');
+        runnerAssertTrue($c['w'] <= $w * 0.39, 'Logo passou de 38% da largura do carimbo.');
     }, $summary);
 
     runnerRunCase('selo', 'carimbo pequeno demais dispensa a logo', function (): void {
@@ -2392,7 +2392,7 @@ function runnerSeloRubricaTests(array &$summary): void
         /* Se a tela mostrar a logo num lugar e o PDF estampar noutro, o
            signatario assina uma coisa e recebe outra. */
         $editor = runnerReadFile($assinatura . '/editor_marcas.js');
-        runnerAssertContains('flex:0 0 30%', $editor, 'A coluna de 30% da logo sumiu do editor.');
+        runnerAssertContains('flex:0 0 38%', $editor, 'A coluna de 38% da logo sumiu do editor.');
         runnerAssertContains('border-right', $editor, 'O filete do carimbo sumiu do editor.');
         runnerAssertContains('function pintarCarimbo', $editor, 'O editor deveria desenhar o carimbo a parte.');
         runnerAssertTrue(
@@ -2401,7 +2401,7 @@ function runnerSeloRubricaTests(array &$summary): void
         );
 
         $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
-        runnerAssertContains('$w * 0.30', $fonte, 'A largura de 30% sumiu do PHP.');
+        runnerAssertContains('$w * 0.38', $fonte, 'A largura de 38% sumiu do PHP.');
     }, $summary);
 
     runnerRunCase('selo', 'no PDF a logo acompanha o carimbo, nao a rubrica', function () use ($assinatura): void {
@@ -3374,6 +3374,453 @@ function runnerEspelhoSubsetorTests(array &$summary): void
     }, $summary);
 }
 
+/**
+ * Carimbo de tamanho fixo e barra sem CPF/RG/Data.
+ *
+ * Dava para encolher o carimbo ate os dados ficarem ilegiveis. E a barra tinha
+ * tres botoes (CPF, RG, Data) repetindo o que o proprio carimbo ja traz.
+ */
+function runnerCarimboFixoTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+
+    runnerRunCase('carimbo', 'o tamanho do carimbo nao muda, nem pela tela nem pelo POST', function (): void {
+        $tipos = assinaturaMarcas_tipos();
+        runnerAssertTrue(!empty($tipos['carimbo']['tamanhoFixo']),
+            'O carimbo voltou a ser redimensionavel.');
+
+        /* Esconder a alca resolve para quem usa a tela. A regra tem de valer
+           aqui tambem, que e por onde o dado entra de verdade. */
+        $forcado = assinaturaMarcas_normalizarLista(json_encode([[
+            'tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.1, 'pos_y' => 0.1,
+            'larg' => 0.15, 'alt' => 0.03,
+        ]]), 1);
+        runnerAssertSame(1, count($forcado), 'A marca de carimbo nao sobreviveu a normalizacao.');
+        runnerAssertSame($tipos['carimbo']['larg'], $forcado[0]['larg'],
+            'A largura mandada pela tela nao foi substituida pela do tipo.');
+        runnerAssertSame($tipos['carimbo']['alt'], $forcado[0]['alt'],
+            'A altura mandada pela tela nao foi substituida pela do tipo.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'a alca some e o gesto de redimensionar fica bloqueado', function () use ($assinatura): void {
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('if (!t.fixo) {', $editor,
+            'A alca voltou a ser criada para todo tipo, inclusive o carimbo.');
+        runnerAssertContains('redimensionando && !(TIPOS[marca.tipo] || {}).fixo', $editor,
+            'O gesto de redimensionar nao checa mais o tipo de tamanho fixo.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'tela e servidor concordam no tamanho do carimbo', function () use ($assinatura): void {
+        /* Dois numeros em dois arquivos: discordando, a previa mostra um
+           carimbo de um tamanho e o PDF sai de outro. */
+        $tipos = assinaturaMarcas_tipos();
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        $esperado = sprintf('larg: %s, alt: %s', $tipos['carimbo']['larg'], $tipos['carimbo']['alt']);
+        runnerAssertContains($esperado, $editor,
+            "O editor nao usa o tamanho do PHP ({$esperado}).");
+    }, $summary);
+
+    runnerRunCase('carimbo', 'a logo ocupa mais largura que antes', function () use ($assinatura): void {
+        $fonte = runnerReadFile($assinatura . '/marcas_helper.php');
+        runnerAssertContains('$maxW = $w * 0.38;', $fonte, 'A logo do carimbo voltou a ser menor.');
+
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('flex:0 0 38%', $editor,
+            'A previa nao acompanha os 38% da logo: mostraria um carimbo diferente do PDF.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'o texto do carimbo encolhe em vez de ser achatado', function (): void {
+        /* O Cell recebe stretch = 1 e comprimiria as letras na horizontal
+           para caber. Com a logo maior sobra menos largura, entao isso passou
+           a importar mais. */
+        $conteudo = "Assinado eletronicamente\nPABLO DANTAS DA SILVA\n"
+            . "CPF 123.456.789-00 RG 12.345.678\n14/12/2026 09:41:22\nProtocolo 7F3A-91BC-2D40";
+
+        $medir = static function (string $conteudo): float {
+            $falso = new class {
+                public $corpo = 0.0;
+                public $desenhado = 0.0;
+                public function SetFont($f, $e = '', $c = 0) { $this->corpo = floatval($c); }
+                public function GetStringWidth($s) { return strlen((string) $s) * $this->corpo * 0.48 / 2.834; }
+                public function Cell($w, $h = 0, $t = '') { if ($this->desenhado == 0.0) { $this->desenhado = $this->corpo; } }
+                public function __call($n, $a) { return null; }
+            };
+            $t = assinaturaMarcas_tipos()['carimbo'];
+            assinaturaMarcas_desenharUma($falso, [
+                'tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.02, 'pos_y' => 0.1,
+                'larg' => $t['larg'], 'alt' => $t['alt'], 'rotacao' => 0,
+                'conteudo' => $conteudo, 'fonte_texto' => 'arial',
+            ], 210.0, 297.0, __DIR__);
+            return $falso->desenhado;
+        };
+
+        $normal = $medir($conteudo);
+        $comprido = $medir(str_replace('PABLO DANTAS DA SILVA',
+            'PABLO DANTAS DA SILVA SOBRENOME MUITO COMPRIDO DE VERDADE', $conteudo));
+
+        runnerAssertTrue($normal > 0, 'O carimbo nao chegou a ser escrito.');
+        runnerAssertTrue($comprido < $normal,
+            "Nome comprido deveria reduzir o corpo ({$normal} -> {$comprido}), nao achatar as letras.");
+    }, $summary);
+
+    runnerRunCase('carimbo', 'CPF e RG saem em linhas separadas', function (): void {
+        /* Juntos passavam de 30 caracteres e eram a linha mais comprida do
+           carimbo. Como o corpo encolhe ate a linha mais comprida caber, era
+           essa linha que mandava na largura do carimbo inteiro. */
+        $c = assinaturaMarcas_montarConteudos(
+            'PABLO DANTAS DA SILVA', '123.456.789-00', '12.345.678',
+            '14/12/2026 09:41:22', '7F3A-91BC-2D40'
+        );
+        $linhas = explode("\n", $c['carimbo']);
+
+        runnerAssertTrue(in_array('CPF 123.456.789-00', $linhas, true),
+            'O CPF nao esta numa linha so dele.');
+        runnerAssertTrue(in_array('RG 12.345.678', $linhas, true),
+            'O RG nao esta numa linha so dele.');
+
+        $maior = 0;
+        foreach ($linhas as $l) { $maior = max($maior, mb_strlen($l)); }
+        runnerAssertTrue($maior <= 26,
+            "A linha mais comprida do carimbo tem {$maior} caracteres; acima de 26 o carimbo volta a precisar ser largo.");
+
+        /* A previa monta as linhas por conta propria, em JS. Divergindo no
+           numero de linhas, a tela mostra um carimbo e o PDF sai com outro. */
+        $editor = runnerReadFile(dirname(__DIR__) . '/assinatura/editor_marcas.js');
+        runnerAssertTrue(
+            strpos($editor, '"CPF " + (campo("cpf") || "—") + "  ·  RG "') === false,
+            'A previa voltou a juntar CPF e RG na mesma linha; o PDF os separa.'
+        );
+        runnerAssertContains('+ "RG " + (campo("rg") || "—") + "\\n"', $editor,
+            'A previa nao tem o RG em linha propria.');
+    }, $summary);
+
+    runnerRunCase('carimbo', 'a borda do carimbo encosta nos dados', function (): void {
+        /* O pedido era esse: nada de carimbo largo com vazio a direita. O
+           layout gasta quatro recuos (borda-logo, logo-filete, filete-texto,
+           texto-borda); fora esses, a linha mais comprida tem de ocupar a
+           largura toda. Sobrando bem mais que isso, alguem alargou o carimbo
+           sem alargar o conteudo, e o vazio voltou. */
+        $tipos = assinaturaMarcas_tipos();
+        $t = $tipos['carimbo'];
+        $c = assinaturaMarcas_montarConteudos(
+            'PABLO DANTAS DA SILVA', '123.456.789-00', '12.345.678',
+            '14/12/2026 09:41:22', '7F3A-91BC-2D40'
+        );
+
+        $falso = new class {
+            public $corpo = 0.0;
+            public $logo = 0.0;
+            public $maior = 0.0;
+            public function SetFont($f, $e = '', $c = 0) { $this->corpo = floatval($c); }
+            public function GetStringWidth($s) { return strlen((string) $s) * $this->corpo * 0.48 / 2.834; }
+            public function Cell($w, $h = 0, $t = '') { $this->maior = max($this->maior, $this->GetStringWidth($t)); }
+            public function Image($f, $x, $y, $w, $h) { $this->logo = $w; }
+            public function __call($n, $a) { return null; }
+        };
+        assinaturaMarcas_desenharUma($falso, [
+            'tipo' => 'carimbo', 'pagina' => 1, 'pos_x' => 0.02, 'pos_y' => 0.1,
+            'larg' => $t['larg'], 'alt' => $t['alt'], 'rotacao' => 0,
+            'conteudo' => $c['carimbo'], 'fonte_texto' => 'arial',
+        ], 210.0, 297.0, dirname(__DIR__) . '/assinatura');
+
+        runnerAssertTrue($falso->logo > 0, 'A logo do carimbo nao foi desenhada.');
+        runnerAssertTrue($falso->maior > 0, 'Nenhuma linha do carimbo foi escrita.');
+
+        $larguraMm = $t['larg'] * 210.0;
+        $sobra = $larguraMm - $falso->logo - $falso->maior;
+        runnerAssertTrue($sobra <= 7.5, sprintf(
+            'Sobram %.1f mm a direita dos dados; acima de 7.5 mm (os quatro recuos) o carimbo esta largo a toa.',
+            $sobra
+        ));
+    }, $summary);
+
+    runnerRunCase('carimbo', 'CPF, RG e Data sairam da barra das duas telas', function () use ($assinatura): void {
+        foreach ([['assinar_via_link.php', 'data-marca'], ['nova_assinatura.php', 'data-posmarca']] as $par) {
+            $src = runnerReadFile($assinatura . '/' . $par[0]);
+            foreach (['cpf', 'rg', 'data'] as $tipo) {
+                runnerAssertTrue(
+                    strpos($src, $par[1] . '="' . $tipo . '"') === false,
+                    "O botao {$tipo} voltou a barra de {$par[0]}."
+                );
+            }
+            /* Os que ficam: o carimbo e o nome continuam oferecidos. */
+            runnerAssertContains($par[1] . '="carimbo"', $src, "Sumiu o botao de carimbo de {$par[0]}.");
+            runnerAssertContains($par[1] . '="nome"', $src, "Sumiu o botao de nome de {$par[0]}.");
+        }
+    }, $summary);
+
+    runnerRunCase('carimbo', 'os tipos antigos continuam desenhando', function () use ($assinatura): void {
+        /* Sair da barra e uma coisa; sumir do renderizador e outra. Documento
+           ja criado tem marcas desses tipos gravadas, e sem a entrada o
+           desenharUma devolveria "tipo desconhecido". */
+        $tipos = assinaturaMarcas_tipos();
+        foreach (['cpf', 'rg', 'data'] as $tipo) {
+            runnerAssertTrue(isset($tipos[$tipo]),
+                "O tipo {$tipo} saiu do marcas_helper.php: marca de documento antigo sumiria do PDF.");
+        }
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        foreach (['cpf:', 'rg:', 'data:'] as $chave) {
+            runnerAssertContains($chave, $editor,
+                "O tipo {$chave} saiu do editor: marca antiga sumiria da tela.");
+        }
+    }, $summary);
+}
+
+/**
+ * Ordem de assinatura: as setinhas valem para todos os signatários.
+ *
+ * As setinhas só trocavam de lugar DENTRO do container de extras. O signatário
+ * externo ficava fora dele, então "para cima" no primeiro extra não achava
+ * vizinho e não fazia nada: não havia como pôr um interno para assinar antes do
+ * externo. O recalcularOrdens ainda cravava ordemBase = 2 ou 3, o que impedia
+ * um extra de ser 1º mesmo que subisse.
+ */
+function runnerOrdemSignatariosTests(array &$summary): void
+{
+    global $appDir;
+
+    $assinatura = $appDir . '/assinatura';
+
+    runnerRunCase('ordem', 'os tres tipos de bloco entram na mesma fila', function () use ($assinatura): void {
+        /* Um mecanismo so. Blocos em filas separadas nao conseguem passar um
+           na frente do outro, que era exatamente o problema. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains('id="bloco_externo" class="border border-blue-100 rounded-xl p-4 bg-blue-50/40 signatario-ordenavel"', $src,
+            'O bloco do signatario externo saiu da fila de ordenacao.');
+        runnerAssertContains('id="bloco_responsavel" class="hidden border border-gray-200 rounded-xl p-4 bg-gray-50 signatario-ordenavel"', $src,
+            'O bloco do responsavel interno saiu da fila de ordenacao.');
+        runnerAssertContains('signatario-extra signatario-ordenavel', $src,
+            'O bloco de signatario extra saiu da fila de ordenacao.');
+
+        /* Tres pares de setinhas: externo, responsavel e o template do extra.
+           Duas grafias: solta no HTML dos blocos fixos, e escapada dentro do
+           template em string do extra. Contar so uma delas nao enxerga a
+           outra, e o teste passaria com um bloco sem setinha. */
+        $setas = substr_count($src, "moverSignatario(this, 'up')")
+               + substr_count($src, "moverSignatario(this, \\'up\\')");
+        runnerAssertTrue($setas >= 3,
+            "So {$setas} blocos tem setinha para cima; os tres tipos precisam ter, senao algum fica preso no lugar.");
+    }, $summary);
+
+    runnerRunCase('ordem', 'a setinha olha o vizinho da fila, nao o do DOM', function () use ($assinatura): void {
+        /* previousElementSibling caia no primeiro elemento anterior qualquer,
+           que entre dois blocos ordenaveis pode nem ser um signatario. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains('function blocosOrdenaveis()', $src,
+            'Sumiu a funcao que monta a fila de signatarios.');
+        runnerAssertContains("var alvo = (direcao === 'up') ? blocos[i - 1] : blocos[i + 1];", $src,
+            'O mover voltou a procurar o vizinho fora da fila.');
+        runnerAssertTrue(strpos($src, 'bloco.previousElementSibling') === false,
+            'O mover voltou ao previousElementSibling: o extra nao alcanca o bloco externo.');
+
+        /* Bloco escondido nao assina e nao pode ocupar lugar na fila. */
+        runnerAssertContains("if (el.classList.contains('hidden')) { return; }", $src,
+            'A fila voltou a contar bloco escondido, empurrando a ordem dos outros.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'o extra nasce irmao dos blocos fixos', function () use ($assinatura): void {
+        /* Preso dentro do container de extras, ele nunca alcancaria o externo. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains("ancora.insertAdjacentHTML('beforebegin', html)", $src,
+            'O signatario extra voltou a nascer dentro do container proprio.');
+        runnerAssertTrue(
+            strpos($src, "container.insertAdjacentHTML('beforeend', html);\n    recalcularOrdens();") === false,
+            'O extra voltou a ser so anexado ao container, sem virar irmao dos blocos fixos.'
+        );
+
+        /* E os campos dele precisam ser reabilitados onde quer que estejam. */
+        runnerAssertContains("document.querySelectorAll('.signatario-extra').forEach", $src,
+            'Os campos dos extras sao procurados dentro do container de novo; fora dele, ficariam desabilitados.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'a ordem sai da posicao, sem base cravada', function () use ($assinatura): void {
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertTrue(strpos($src, 'ordemBase') === false,
+            'Voltou a existir uma base de ordem cravada: com ela, extra nenhum chega a 1o.');
+        runnerAssertContains('var nova  = i + 1;', $src,
+            'A ordem nao sai mais da posicao na fila.');
+
+        /* Ligar a governanca mete o responsavel na fila: sem recalcular, ele
+           entra como 2o pelo valor do HTML e empata com um extra que ja era 2o. */
+        runnerAssertContains("? 'Use as setinhas para definir quem assina primeiro.'", $src,
+            'O subtitulo do modo governanca nao fala das setinhas.');
+        $chamadas = substr_count($src, 'recalcularOrdens();');
+        runnerAssertTrue($chamadas >= 4,
+            "recalcularOrdens e chamado {$chamadas}x; faltando na troca de modo, dois signatarios ficam com a mesma ordem.");
+    }, $summary);
+
+    runnerRunCase('ordem', 'as marcas acompanham a pessoa, nao o numero', function () use ($assinatura): void {
+        /* A marca guarda o NUMERO do signatario. Mudada a ordem sem remapear, um
+           carimbo posto para quem era o 1o continuaria do 1o, que agora e outra
+           pessoa, e a assinatura cairia no lugar errado. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+        runnerAssertContains('window.MarcasEditor.remapearDonos(mapa)', $src,
+            'A mudanca de ordem nao reatribui o dono das marcas ja posicionadas.');
+
+        /* O mapa precisa ser montado lendo tudo ANTES de escrever. */
+        runnerAssertContains('var antigas = blocos.map(function (bloco) {', $src,
+            'O mapa de ordens voltou a ser montado no mesmo laco que escreve: sai contaminado.');
+
+        $editor = runnerReadFile($assinatura . '/editor_marcas.js');
+        runnerAssertContains('remapearDonos: function (mapa)', $editor,
+            'O editor nao expoe mais o remapearDonos.');
+        /* Mesma armadilha do outro lado: com o mapa {1:2, 2:3} a marca do 1
+           iria para 2 e, na vez do 2, para 3. */
+        runnerAssertContains('var destinos = ST.marcas.map(function (m) {', $editor,
+            'O remapearDonos voltou a escrever dentro do laco: marca remapeada seria remapeada de novo.');
+        runnerAssertContains('pintar(m);', $editor,
+            'O remapearDonos nao repinta: as marcas ficariam com a cor do dono antigo.');
+
+        /* O seletor de dono vive dentro de uma IIFE; o recalculo e global. */
+        runnerAssertContains('window.marcasRemontarSeletorDonos = montarSeletorDonos;', $src,
+            'Sumiu a ponte que deixa o recalculo remontar o seletor de dono.');
+        runnerAssertContains('if (window.marcasRemontarSeletorDonos) { window.marcasRemontarSeletorDonos(); }', $src,
+            'O recalculo de ordem nao remonta o seletor de dono das marcas.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'o servidor segue quem assina primeiro', function () use ($assinatura): void {
+        $src = runnerReadFile($assinatura . '/processar_envio.php');
+
+        /* $signatarios[0] e a POSICAO no formulario, nao a ordem. */
+        runnerAssertContains('intval($sigCandidato["ordem"] ?? 0) < intval($primeiroSignatario["ordem"] ?? 0)', $src,
+            'O cabecalho da solicitacao voltou a usar a posicao no array em vez da ordem.');
+        runnerAssertContains("intval(\$a['ordem'] ?? 0) - intval(\$b['ordem'] ?? 0)", $src,
+            'Os assinantes nao sao mais ordenados pelo campo ordem.');
+    }, $summary);
+
+    runnerRunCase('ordem', 'a setinha sem destino fica apagada', function () use ($assinatura): void {
+        /* Uma setinha que nao tem para onde ir ficava identica a uma que
+           funciona. O remetente clicava, nada acontecia, e concluia que a
+           ordenacao estava quebrada -- foi exatamente a queixa recebida. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains('function estadoDaSeta(btn, ativa) {', $src,
+            'Sumiu o helper que liga e desliga a setinha.');
+        runnerAssertContains("estadoDaSeta(bloco.querySelector('[data-mover=\"up\"]'),   i > 0);", $src,
+            'A setinha de subir nao e mais apagada no primeiro da fila.');
+        runnerAssertContains("estadoDaSeta(bloco.querySelector('[data-mover=\"down\"]'), i < blocos.length - 1);", $src,
+            'A setinha de descer nao e mais apagada no ultimo da fila.');
+
+        /* Desligar sem mudar o visual nao resolve nada: o botao continua com
+           cara de clicavel, e era esse o engano. */
+        runnerAssertContains("btn.classList.toggle('opacity-30', !ativa);", $src,
+            'A setinha desligada voltou a parecer ligada.');
+        runnerAssertContains("btn.classList.toggle('hover:text-blue-600', ativa);", $src,
+            'A setinha desligada ainda azula no hover, fingindo que funciona.');
+
+        /* O JS acha a setinha por data-mover; sem o atributo nos tres tipos de
+           bloco, o estado so e aplicado em alguns deles. */
+        $cima = substr_count($src, 'data-mover="up"') + substr_count($src, 'data-mover=\"up\"');
+        runnerAssertTrue($cima >= 4,
+            'Faltou data-mover="up" em algum bloco (achei ' . $cima . ' de 4: externo, responsavel, molde do extra e a busca do JS).');
+    }, $summary);
+
+    runnerRunCase('ordem', 'a tela diz que a ordem pode ser mudada', function () use ($assinatura): void {
+        /* No envio simples a tela nao mencionava as setinhas em lugar nenhum:
+           o recurso existia e ninguem achava. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+
+        runnerAssertContains("'Selecione o signatário ou preencha manualmente. Use as setinhas para definir quem assina primeiro.'", $src,
+            'O envio simples voltou a nao avisar que da para mudar a ordem.');
+        runnerAssertContains("'Use as setinhas para definir quem assina primeiro.'", $src,
+            'A governanca parou de avisar que da para mudar a ordem.');
+
+        /* Dois chevrons cinzas sem contorno nem rotulo nao se leem como
+           controle de ordem. O rotulo precisa estar nos tres tipos de bloco. */
+        $rotulo = substr_count($src, '>ordem</span>');
+        runnerAssertTrue($rotulo >= 3,
+            'Faltou o rotulo "ordem" ao lado das setinhas (achei ' . $rotulo . ' de 3).');
+    }, $summary);
+
+    runnerRunCase('ordem', 'o aviso nao cita um papel que pode nao ser o primeiro', function () use ($assinatura): void {
+        /* Dizia "o responsavel so recebe apos o signatario externo assinar".
+           Com as setinhas, isso mente metade das vezes. */
+        $src = runnerReadFile($assinatura . '/nova_assinatura.php');
+        runnerAssertTrue(
+            strpos($src, 'O responsável só receberá o documento após o signatário externo assinar.') === false,
+            'O aviso voltou a cravar quem assina primeiro.'
+        );
+        runnerAssertContains('Cada signatário só recebe o documento depois que o anterior assinar.', $src,
+            'Sumiu o aviso que vale para qualquer ordem.');
+    }, $summary);
+}
+
+/**
+ * Cadastro de signatário externo: campos em branco e erro de SQL.
+ *
+ * Gravar o 2o signatário sem RG dava HTTP 500 em branco. Duas causas somadas.
+ */
+function runnerCadastroSignatarioTests(array &$summary): void
+{
+    global $appDir;
+
+    $arquivo = $appDir . '/assinatura/cadastro_signatario.php';
+
+    runnerRunCase('signatario', 'campo unico em branco grava NULL, nao string vazia', function () use ($arquivo): void {
+        /* sign_tx_rg e sign_tx_email tem indice UNIQUE. Gravando '' o primeiro
+           cadastro passa e o SEGUNDO sem RG bate em "Duplicate entry '' for key
+           uk_rg". Num indice unico, NULL repete a vontade; '' nao.
+
+           Conta as ocorrencias em vez de so procurar: sao DOIS caminhos de
+           gravacao, o INSERT e o UPDATE, e consertar um so deixa o outro
+           quebrado. */
+        $src = runnerReadFile($arquivo);
+
+        $rg = substr_count($src, '($rgEsc !== "" ? "\'$rgEsc\'" : "NULL")');
+        runnerAssertTrue($rg >= 2,
+            "O RG so vira NULL em {$rg} dos 2 caminhos de gravacao (INSERT e UPDATE); no outro, o 2o cadastro sem RG quebra.");
+
+        $email = substr_count($src, '($emailEsc !== "" ? "\'$emailEsc\'" : "NULL")');
+        runnerAssertTrue($email >= 2,
+            "O e-mail so vira NULL em {$email} dos 2 caminhos de gravacao; no outro, o 2o cadastro sem e-mail quebra.");
+
+        /* E as formas antigas, que gravavam a string vazia, nao podem voltar. */
+        runnerAssertTrue(strpos($src, 'sign_tx_rg         = \'$rgEsc\'') === false,
+            'O UPDATE voltou a gravar o RG como string vazia.');
+        runnerAssertTrue(strpos($src, 'sign_tx_email      = \'$emailEsc\'') === false,
+            'O UPDATE voltou a gravar o e-mail como string vazia.');
+        runnerAssertTrue(strpos($src, '(\'$nomeEsc\', \'$rgEsc\',') === false,
+            'O INSERT voltou a gravar o RG como string vazia.');
+    }, $summary);
+
+    runnerRunCase('signatario', 'erro de SQL vira mensagem na tela, nao HTTP 500', function () use ($arquivo): void {
+        /* O conecta.php religa o MYSQLI_REPORT_ERROR no fim: mysqli_query que
+           falha LANCA excecao em vez de devolver false. O "else" que lia o
+           mysqli_error era codigo morto, e a tela virava um 500 em branco. */
+        $src = runnerReadFile($arquivo);
+
+        runnerAssertTrue(
+            strpos($src, 'mysqli_error($conn)') === false,
+            'Voltou a ler mysqli_error() num else que nunca roda: a falha de SQL vira HTTP 500 em branco.'
+        );
+        runnerAssertContains('} catch (Throwable $e) {', $src,
+            'O gravar do signatario nao trata mais a excecao de SQL.');
+        runnerAssertContains('signatarioRecadoDeErro($e)', $src,
+            'A mensagem de erro do cadastro nao passa mais pelo tradutor.');
+    }, $summary);
+
+    runnerRunCase('signatario', 'duplicidade diz qual campo repetiu', function () use ($arquivo): void {
+        /* Mensagem de banco nao serve para quem esta cadastrando. As tres de
+           duplicidade sao as unicas que a pessoa resolve sozinha; o resto vai
+           para o log em vez de aparecer cru na tela. */
+        $src = runnerReadFile($arquivo);
+        foreach (['uk_cpf' => 'CPF já cadastrado.',
+                  'uk_rg' => 'RG já cadastrado.',
+                  'uk_email' => 'E-mail já cadastrado.'] as $indice => $recado) {
+            runnerAssertContains($indice, $src, "A duplicidade de {$indice} nao e mais reconhecida.");
+            runnerAssertContains($recado, $src, "Sumiu a mensagem \"{$recado}\".");
+        }
+        runnerAssertContains('error_log("[cadastro_signatario] " . $bruto)', $src,
+            'O erro desconhecido nao vai mais para o log: ninguem descobre o que houve.');
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
 runnerOrdemPagamentoTests($summary);
@@ -3405,6 +3852,15 @@ runnerTicketsDezembroTests($summary);
 
 runnerPrintLine('Executando testes do filtro de subsetor do espelho...');
 runnerEspelhoSubsetorTests($summary);
+
+runnerPrintLine('Executando testes do carimbo de tamanho fixo...');
+runnerCarimboFixoTests($summary);
+
+runnerPrintLine('Executando testes da ordem dos signatarios...');
+runnerOrdemSignatariosTests($summary);
+
+runnerPrintLine('Executando testes do cadastro de signatario externo...');
+runnerCadastroSignatarioTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

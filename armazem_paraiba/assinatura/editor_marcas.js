@@ -58,7 +58,18 @@
 	var TIPOS = {
 		rubrica:    { rotulo: "Rubrica",    icone: "fa-pen-nib",      larg: 0.16, alt: 0.045, imagem: true },
 		assinatura: { rotulo: "Assinatura", icone: "fa-signature",    larg: 0.28, alt: 0.075, imagem: true },
-		carimbo:    { rotulo: "Carimbo",    icone: "fa-stamp",        larg: 0.40, alt: 0.085, bloco: true },
+		/* Tamanho FIXO, igual ao assinaturaMarcas_tipos() do PHP. Dava para
+		   encolher o carimbo ate os dados ficarem ilegiveis — era a queixa.
+		   Agora so existe um tamanho, escolhido medindo: a borda encosta nos
+		   dados nos dois sentidos, e comparado ao carimbo antigo ele e mais
+		   estreito com fonte e logo maiores. Tem de bater com o
+		   assinaturaMarcas_tipos() do PHP, senao a previa mostra um tamanho e
+		   o PDF sai de outro. */
+		carimbo:    { rotulo: "Carimbo",    icone: "fa-stamp",        larg: 0.38, alt: 0.116, bloco: true, fixo: true },
+		/* cpf, rg e data sairam da barra das duas telas a pedido do cliente
+		   (o carimbo ja traz os tres), mas continuam aqui: marca ja gravada
+		   nesses tipos precisa do tamanho e do rotulo para ser redesenhada.
+		   Tirar daqui faria sumir da tela marca de documento antigo. */
 		nome:       { rotulo: "Nome",       icone: "fa-user",         larg: 0.30, alt: 0.022 },
 		cpf:        { rotulo: "CPF",        icone: "fa-id-card",      larg: 0.22, alt: 0.022 },
 		rg:         { rotulo: "RG",         icone: "fa-address-card", larg: 0.22, alt: 0.022 },
@@ -194,7 +205,8 @@
 		corpo.style.overflow = "hidden";
 
 		var colLogo = el("div");
-		colLogo.style.cssText = "flex:0 0 30%; display:flex; align-items:center;"
+		/* 38%, o mesmo teto do assinaturaMarcas_seloCaixaCarimbo no PHP. */
+		colLogo.style.cssText = "flex:0 0 38%; display:flex; align-items:center;"
 			+ " justify-content:center; padding:4% 3%; border-right:1px solid #aaa;"
 			+ " margin-right:3%; pointer-events:none;";
 
@@ -299,8 +311,14 @@
 			case "data":    return new Date().toLocaleString("pt-BR");
 			case "texto":   return marca.conteudo || "Texto";
 			case "carimbo":
+				/* Uma linha por documento, igual ao montarConteudos() do PHP.
+				   Juntos, CPF e RG formavam a linha mais comprida do carimbo e
+				   era ela quem obrigava o carimbo a ser largo. Se os dois lados
+				   divergirem no número de linhas, a prévia mostra um carimbo e
+				   o PDF sai com outro. */
 				return "Assinado eletronicamente\n" + (nome || "—") + "\n"
-					+ "CPF " + (campo("cpf") || "—") + "  ·  RG " + (campo("rg") || "—") + "\n"
+					+ "CPF " + (campo("cpf") || "—") + "\n"
+					+ "RG " + (campo("rg") || "—") + "\n"
 					+ new Date().toLocaleString("pt-BR");
 			default: return marca.tipo;
 		}
@@ -346,7 +364,7 @@
 			if (arrastando) {
 				marca.pos_x = prender(inicio.x + dx, 0, 1 - marca.larg);
 				marca.pos_y = prender(inicio.y + dy, 0, 1 - marca.alt);
-			} else if (redimensionando) {
+			} else if (redimensionando && !(TIPOS[marca.tipo] || {}).fixo) {
 				marca.larg = prender(inicio.w + dx, MIN_LARG, 1 - marca.pos_x);
 				marca.alt  = prender(inicio.h + dy, MIN_ALT,  1 - marca.pos_y);
 			}
@@ -418,9 +436,15 @@
 		node.setAttribute("data-tipo", tipo);
 		node.appendChild(el("div", "marca-corpo"));
 
-		var alca = el("div", "marca-alca", "<i class='fas fa-up-right-and-down-left-from-center'></i>");
-		alca.title = "Arraste para redimensionar";
-		node.appendChild(alca);
+		/* Tipo de tamanho fixo nao ganha alca: sem ela nao ha o que arrastar,
+		   e some tambem a dica visual de que daria para redimensionar. O
+		   servidor impoe a mesma regra no normalizarLista, entao nao adianta
+		   forjar o tamanho por fora. */
+		if (!t.fixo) {
+			var alca = el("div", "marca-alca", "<i class='fas fa-up-right-and-down-left-from-center'></i>");
+			alca.title = "Arraste para redimensionar";
+			node.appendChild(alca);
+		}
 
 		var fechar = el("button", "marca-excluir", "<i class='fas fa-times'></i>");
 		fechar.type = "button";
@@ -1176,6 +1200,133 @@
 		definirDono: function (ordem) {
 			ST.dono = Math.max(1, parseInt(ordem, 10) || 1);
 			return ST.dono;
+		},
+
+		/** Reatribui o dono das marcas já postas segundo um mapa
+		 *  {ordemAntiga: ordemNova}.
+		 *
+		 *  A marca guarda o NÚMERO do signatário, não a pessoa. Mudada a ordem
+		 *  de assinatura, sem este remapeamento uma marca feita para o 1º
+		 *  continuaria sendo do 1º, que agora é outra pessoa — a assinatura
+		 *  cairia no lugar errado.
+		 *
+		 *  @return {number} quantas marcas mudaram de dono. */
+		remapearDonos: function (mapa) {
+			if (!mapa) { return 0; }
+
+			/* Calcula o destino de TODAS antes de escrever qualquer uma.
+			   Escrevendo dentro do laço, uma marca já remapeada poderia ser
+			   remapeada de novo: com o mapa {1:2, 2:3}, a marca do 1 iria para
+			   2 e, ao chegar a vez do 2, para 3. */
+			var destinos = ST.marcas.map(function (m) {
+				var d = mapa[m.dono];
+				if (d === undefined || d === null) { return m.dono; }
+				return parseInt(d, 10) || m.dono;
+			});
+
+			var mexidas = 0;
+			ST.marcas.forEach(function (m, i) {
+				if (m.dono !== destinos[i]) { m.dono = destinos[i]; mexidas++; }
+				/* Repintar sempre: a cor da borda e a etiqueta saem do dono. */
+				pintar(m);
+			});
+			return mexidas;
+		},
+
+		rubricarTodas: function () { return ST.pronto ? rubricarTodas() : 0; },
+
+		limpar: function () {
+			desarmar();
+			ST.marcas.slice().forEach(removerMarca);
+		},
+
+		/** Zera tudo: usado quando o remetente troca o PDF depois de já ter
+		 *  posicionado. Sem isso, as marcas do documento antigo seriam
+		 *  enviadas junto com o documento novo. */
+		reiniciar: function () {
+			/* Desarmar aqui também: as páginas vão embora logo abaixo, e a
+			   legenda ficaria na tela pedindo clique num documento que não
+			   existe mais. */
+			desarmar();
+			ST.marcas.slice().forEach(removerMarca);
+			ST.paginas.forEach(function (pag) {
+				if (pag.tarefa && pag.tarefa.cancel) {
+					try { pag.tarefa.cancel(); } catch (e) {}
+				}
+				if (pag.wrap && pag.wrap.parentNode) {
+					pag.wrap.parentNode.removeChild(pag.wrap);
+				}
+			});
+			if (ST.pdf && ST.pdf.destroy) {
+				try { ST.pdf.destroy(); } catch (e) {}
+			}
+			ST.pdf = null;
+			ST.paginas = [];
+			ST.paginasOriginais = 0;
+			ST.obrigatorias = 0;
+			ST.selecionada = null;
+			ST.zoom = 1;
+			ST.pronto = false;
+			atualizarContador();
+		},
+
+		mostrarAnteriores: mostrarMarcasAnteriores,
+
+		total: function () { return ST.marcas.length; },
+
+		pronto: function () { return ST.pronto; },
+
+		/** Lista para o formulário. Só posição e tipo: o conteúdo de cada
+		 *  carimbo é montado no servidor, a partir do que foi declarado. */
+		coletar: function () {
+			return ST.marcas.map(function (m) {
+				var saida = {
+					tipo: m.tipo,
+					pagina: m.pagina,
+					pos_x: Number(m.pos_x.toFixed(6)),
+					pos_y: Number(m.pos_y.toFixed(6)),
+					larg: Number(m.larg.toFixed(6)),
+					alt: Number(m.alt.toFixed(6)),
+					rotacao: m.rotacao || 0,
+					conteudo: m.tipo === "texto" ? m.conteudo : "",
+					fonte_texto: m.tipo === "texto" ? (m.fonte_texto || FONTE_PADRAO) : FONTE_PADRAO
+				};
+				if (ST.modo === "remetente") {
+					saida.ordem = m.dono || 1;
+				}
+				return saida;
+			});
+		},
+
+		/** Qual signatário recebe as próximas marcas (modo remetente). */
+		definirDono: function (ordem) {
+			ST.dono = Math.max(1, parseInt(ordem, 10) || 1);
+			return ST.dono;
+		},
+
+		/** Troca o dono das marcas já postas: quem era `a` vira `b`, e o
+		 *  contrário também.
+		 *
+		 *  Serve para quando o remetente muda quem assina primeiro. A marca
+		 *  guarda o NÚMERO do signatário, não a pessoa: sem esta troca, uma
+		 *  marca feita para o 1º continuaria sendo do 1º, que depois da troca
+		 *  é outra pessoa — a assinatura cairia no lugar errado.
+		 *
+		 *  @return {number} quantas marcas mudaram de dono. */
+		trocarDonos: function (a, b) {
+			a = parseInt(a, 10) || 0;
+			b = parseInt(b, 10) || 0;
+			if (a <= 0 || b <= 0 || a === b) { return 0; }
+
+			var mexidas = 0;
+			ST.marcas.forEach(function (m) {
+				if (m.dono === a) { m.dono = b; mexidas++; }
+				else if (m.dono === b) { m.dono = a; mexidas++; }
+			});
+
+			/* Repintar: a cor da borda e a etiqueta saem do dono. */
+			ST.marcas.forEach(function (m) { pintar(m); });
+			return mexidas;
 		},
 
 		corDoDono: corDoDono,
