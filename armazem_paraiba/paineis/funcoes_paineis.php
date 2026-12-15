@@ -1,5 +1,25 @@
 <?php
 
+if (!function_exists('tabelaExiste')) {
+    /**
+     * Verifica se uma tabela existe no banco atual, com cache por request.
+     */
+    function tabelaExiste(string $tabela): bool
+    {
+        static $cache = [];
+        $tabela = trim($tabela);
+        if ($tabela === '') {
+            return false;
+        }
+        if (array_key_exists($tabela, $cache)) {
+            return $cache[$tabela];
+        }
+        $rs = query("SHOW TABLES LIKE ?", "s", [$tabela]);
+        $cache[$tabela] = $rs && mysqli_num_rows($rs) > 0;
+        return $cache[$tabela];
+    }
+}
+
 /* Modo debug{
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
@@ -1011,18 +1031,40 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 		$filtroOcupacao = "AND enti_tx_ocupacao IN ('{$_POST["busca_ocupacao"]}')";
 	}
 
-	$resMotoristas = query(
-		"SELECT * FROM entidade
-			LEFT JOIN empresa ON entidade.enti_nb_empresa = empresa.empr_nb_id
-			LEFT JOIN cidade ON empresa.empr_nb_cidade = cidade.cida_nb_id
-			LEFT JOIN parametro ON enti_nb_parametro = para_nb_id
-			LEFT JOIN operacao ON  oper_nb_id = enti_tx_tipoOperacao
-			LEFT JOIN grupos_documentos ON  grup_nb_id = enti_setor_id
-			LEFT JOIN sbgrupos_documentos ON  sbgr_nb_id = enti_subSetor_id
-			JOIN user ON user.user_nb_entidade = entidade.enti_nb_id
-			WHERE enti_nb_empresa = {$idEmpresa}
-				AND user.user_tx_status = 'ativo'
-				AND (
+	$temTabelaUser = tabelaExiste('user');
+	$temTabelaPerfil = tabelaExiste('usuario_perfil');
+	$selectsMotoristas = ["entidade.*"];
+	$joinsMotoristas = "";
+	if (tabelaExiste('operacao')) {
+		$joinsMotoristas .= " LEFT JOIN operacao ON oper_nb_id = entidade.enti_tx_tipoOperacao";
+		$selectsMotoristas[] = "operacao.oper_tx_nome";
+	} else {
+		$selectsMotoristas[] = "NULL AS oper_tx_nome";
+	}
+	if (tabelaExiste('grupos_documentos')) {
+		$joinsMotoristas .= " LEFT JOIN grupos_documentos ON grup_nb_id = entidade.enti_setor_id";
+		$selectsMotoristas[] = "grupos_documentos.grup_tx_nome";
+	} else {
+		$selectsMotoristas[] = "NULL AS grup_tx_nome";
+	}
+	if (tabelaExiste('sbgrupos_documentos')) {
+		$joinsMotoristas .= " LEFT JOIN sbgrupos_documentos ON sbgr_nb_id = entidade.enti_subSetor_id";
+		$selectsMotoristas[] = "sbgrupos_documentos.sbgr_tx_nome";
+	} else {
+		$selectsMotoristas[] = "NULL AS sbgr_tx_nome";
+	}
+	$sqlMotoristas = "SELECT " . implode(", ", $selectsMotoristas) . " FROM entidade" . $joinsMotoristas;
+	if ($temTabelaUser) {
+		$sqlMotoristas .= " JOIN user ON user.user_nb_entidade = entidade.enti_nb_id";
+	}
+	$sqlMotoristas .= " WHERE enti_nb_empresa = {$idEmpresa}";
+	if ($temTabelaUser) {
+		$sqlMotoristas .= " AND user.user_tx_status = 'ativo'";
+	} else {
+		// Fallback para tenants sem a tabela user: considera os cargos operacionais.
+		$sqlMotoristas .= " AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')";
+	}
+	$sqlMotoristas .= " AND (
 					enti_tx_admissao <= '{$periodoInicio->format("Y-m-t")}'
 					OR (enti_tx_admissao = '' AND enti_tx_dataCadastro <= '{$periodoInicio->format("Y-m-t")}')
 					OR (enti_tx_admissao IS NULL AND enti_tx_dataCadastro <= '{$periodoInicio->format("Y-m-t")}')
@@ -1030,8 +1072,9 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 				AND (
 					enti_tx_status = 'ativo'
 					OR enti_tx_desligamento > '{$periodoInicio->format("Y-m-t")}'
-				)
-				AND (
+				)";
+	if ($temTabelaUser && $temTabelaPerfil) {
+		$sqlMotoristas .= " AND (
 					user.user_tx_nivel IN ('Funcionário', 'Motorista', 'Ajudante')
 					AND EXISTS (
 						SELECT 1 FROM usuario_perfil up
@@ -1045,9 +1088,10 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 						AND mi.menu_tx_ativo = 1
 						AND mi.menu_tx_path = '/batida_ponto.php'
 					)
-				)
-			ORDER BY enti_tx_nome ASC;"
-	);
+				)";
+	}
+	$sqlMotoristas .= " ORDER BY enti_tx_nome ASC;";
+	$resMotoristas = query($sqlMotoristas);
 	if ($resMotoristas === false) {
 		error_log("relatorio_nao_conformidade_juridica: falha na query de motoristas - ".($GLOBALS["last_sql_error"] ?? ""));
 		$motoristas = [];

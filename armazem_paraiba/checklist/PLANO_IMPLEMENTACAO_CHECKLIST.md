@@ -2,9 +2,11 @@
 
 > **Repositório-alvo:** `C:\Users\Ornilio Neto\Documents\Techps\dev_techps`
 > **Módulo novo:** `armazem_paraiba/checklist/`
-> **Referência analisada:** projeto DSS (`https://github.com/transp-admir/dss/tree/main/app`)
-> **Data:** 12/11/2026
-> **Versão do plano:** 1.0
+> **Referência analisada:** projeto DSS (`https://github.com/transp-admir/dss/tree/main/app`), commit `01ccad7` (23/11/2025)
+> **Data:** 12/11/2026 (v1.0) · 07/12/2026 (v1.1)
+> **Versão do plano:** 1.1
+> **Board:** Task64 · projeto "TechPS — Módulo Checklist" (id 12) · 24 cards (CHK-202612-001 a 024)
+> **Status:** planejamento concluído; implementação não iniciada
 
 ---
 
@@ -15,6 +17,29 @@
 3. Não altere módulos fora de `armazem_paraiba/checklist/`, exceto os pontos de integração listados na seção 8.
 4. Ao final de cada fase, execute os testes da seção 11 e valide os critérios de aceite.
 5. Se faltar uma decisão de negócio, pare e pergunte; não invente regra.
+
+### 0.1 Rastreabilidade no board
+
+O plano é executado no projeto **TechPS — Módulo Checklist** (id 12) no Task64:
+<https://tasks.64solucoes.bid/projects/12/views/56>
+
+| Grupo | Cards | Entrega |
+|---|---|---|
+| C0 | CHK-202612-001 | Decisões e mapeamento DSS → TechPS |
+| F0 | CHK-202612-002 | Fundação, banco, menu e permissões |
+| F1 | CHK-202612-003 a 005 | Modelos, itens/subitens e extintores |
+| F2 | CHK-202612-006 a 010 | Motorista, preenchimento, assinaturas e duplicidade |
+| F3 | CHK-202612-011 a 013 | Acompanhamento, indisponibilidade e isenção |
+| F4 | CHK-202612-014 a 016 | Pendências, tela e API/webhook |
+| F5 | CHK-202612-017 a 019 | Relatórios consolidado/diário e PDF |
+| F6 | CHK-202612-020 a 024 | Configurações, segurança, testes, piloto e importação |
+
+Cada card é uma funcionalidade/entrega e percorre as 8 listas do board:
+Entrada/Triagem → Refinamento/Ready → Em Desenvolvimento → Review/CI →
+QA/UAT → Pronto para Produção → Entregue/Monitoramento → Concluído.
+Não se cria um card por etapa; a etapa é a lista.
+
+A implementação começa pelo **C0** (CHK-202612-001); a fundação é a **F0** (CHK-202612-002).
 
 ---
 
@@ -837,6 +862,7 @@ O deploy do `.cpanelPROD.yml` copia `armazem_paraiba/*`, incluindo a nova pasta.
 ## 16. Referências do DSS
 
 - Repositório: `https://github.com/transp-admir/dss/tree/main/app`
+- Commit analisado: `01ccad7` (23/11/2025).
 - Modelos: `app/models.py` (bloco “MODELOS DE CHECKLIST”).
 - Rotas: `app/routes.py` (`/checklist/preencher`, `/checklists`, `/checklists/add`, `/checklists/<id>`, `/checklists/add_item`, `/checklists/preenchidos`, `/acompanhamento_diario`, `/pendencias`, `/relatorios_consolidados`, `/relatorio/status_diario`, `/gerar_relatorio_pdf`).
 - Templates: `checklists.html`, `checklist_detalhe.html`, `motorista_lista_checklists.html`, `motorista_preencher_checklist.html`, `admin_pendencias.html`, `admin_acompanhamento_diario.html`, `admin_relatorios_consolidados.html`, `admin_relatorio_status_diario.html`.

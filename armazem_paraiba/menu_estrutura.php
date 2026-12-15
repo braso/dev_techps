@@ -167,6 +167,18 @@
 				if(!isset($paginas["relatórios"])) $paginas["relatórios"] = [];
 				$paginas["relatórios"]["/logs_sistema.php"] = "Logs do Sistema";
 			}
+
+			// Gamificação & Bonificação: visível se habilitada no .env do tenant; Super Administrador sempre vê.
+			$gamHabilitado = trim(strval($_ENV["GAMIFICACAO_ENABLED"] ?? "")) === "1";
+			if ($gamHabilitado || $ehSuperAdmin) {
+				$paginas["painel"]["/gamificacao/index.php"] = "Gamificação";
+				if (is_file(__DIR__ . "/gamificacao/extrato_equipe.php")) {
+					$paginas["painel"]["/gamificacao/extrato_equipe.php"] = "Extratos da equipe";
+				}
+				if (is_file(__DIR__ . "/gamificacao/meu_extrato.php")) {
+					$paginas["ponto"]["/gamificacao/meu_extrato.php"] = "Meu Extrato";
+				}
+			}
 			$path = strtolower($_SERVER['REQUEST_URI']);
 			$showComunicado = (strpos($path, "/techps") !== false);
 
