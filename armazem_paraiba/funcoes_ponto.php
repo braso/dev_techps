@@ -1,4 +1,24 @@
 <?php
+
+if (!function_exists('tabelaExiste')) {
+    /**
+     * Verifica se uma tabela existe no banco atual, com cache por request.
+     */
+    function tabelaExiste(string $tabela): bool
+    {
+        static $cache = [];
+        $tabela = trim($tabela);
+        if ($tabela === '') {
+            return false;
+        }
+        if (array_key_exists($tabela, $cache)) {
+            return $cache[$tabela];
+        }
+        $rs = query("SHOW TABLES LIKE ?", "s", [$tabela]);
+        $cache[$tabela] = $rs && mysqli_num_rows($rs) > 0;
+        return $cache[$tabela];
+    }
+}
 	/* Modo debug
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
@@ -916,16 +936,27 @@
 				$ehDomingoFeriadoFacultativo = (!empty($motorista["para_tx_jornadaDomingoFacultativo"]) && (date("w", strtotime($data)) == "0" || !empty($stringFeriado)));
 			//}
 
-			$abonos = mysqli_fetch_assoc(query(
-				"SELECT * FROM abono, motivo, user
-					WHERE abon_tx_status = 'ativo'
-						AND abon_nb_userCadastro = user_nb_id
-						AND abon_tx_matricula = '{$motorista["enti_tx_matricula"]}'
+			$temTabelaUserAbono = tabelaExiste('user');
+			$sqlAbonos = "SELECT abono.*, motivo.*";
+			if ($temTabelaUserAbono) {
+				$sqlAbonos .= ", user.user_tx_login";
+			} else {
+				$sqlAbonos .= ", '—' AS user_tx_login";
+			}
+			$sqlAbonos .= " FROM abono, motivo";
+			if ($temTabelaUserAbono) {
+				$sqlAbonos .= ", user";
+			}
+			$sqlAbonos .= " WHERE abon_tx_status = 'ativo'";
+			if ($temTabelaUserAbono) {
+				$sqlAbonos .= " AND abon_nb_userCadastro = user_nb_id";
+			}
+			$sqlAbonos .= " AND abon_tx_matricula = '{$motorista["enti_tx_matricula"]}'
 						AND abon_tx_data = '{$data}'
 						AND abon_nb_motivo = moti_nb_id
 					ORDER BY abon_nb_id DESC
-					LIMIT 1;"
-			));
+					LIMIT 1;";
+			$abonos = mysqli_fetch_assoc(query($sqlAbonos));
 
 			$ferias = mysqli_fetch_assoc(query(
 				"SELECT feri_tx_dataInicio, feri_tx_dataFim FROM ferias
@@ -2196,18 +2227,19 @@
 			$sqlDataFim = $primJornadaAmanha["pont_tx_data"];
 		}
 
+		$temTabelaUser = tabelaExiste('user');
 		$condicoesPontoBasicas = 
 			"ponto.pont_tx_status = '{$_POST["status"]}'"
 			." AND ponto.pont_tx_matricula = '{$matricula}'"
 			." AND entidade.enti_tx_status = 'ativo'"
-			." AND user.user_tx_status = 'ativo'"
+			.($temTabelaUser ? " AND user.user_tx_status = 'ativo'" : "")
 			." AND macroponto.macr_tx_status = 'ativo'"
 		;
 		$sql = 
 			"SELECT DISTINCT pont_nb_id, ".implode(",", $cols)." FROM ponto"
 				." JOIN macroponto ON ponto.pont_tx_tipo = macroponto.macr_tx_codigoInterno"
 				." JOIN entidade ON ponto.pont_tx_matricula = entidade.enti_tx_matricula"
-				." JOIN user ON entidade.enti_nb_id = user.user_nb_entidade"
+				.($temTabelaUser ? " JOIN user ON entidade.enti_nb_id = user.user_nb_entidade" : "")
 				." LEFT JOIN motivo ON ponto.pont_nb_motivo = motivo.moti_nb_id"
 				." LEFT JOIN endosso ON entidade.enti_nb_id = endosso.endo_nb_entidade AND endo_tx_status = 'ativo' AND '{$data->format("Y-m-d")}' BETWEEN endo_tx_de AND endo_tx_ate"
 				." WHERE {$condicoesPontoBasicas}"
