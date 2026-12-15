@@ -150,6 +150,12 @@ function formPerfil(){
         // manualmente pra também poderem ser liberados/restringidos por perfil.
         if(strpos($txt, '/suporte/gestao.php') !== false){ $menuPairs[] = ["suporte","Gestão de Suporte","/suporte/gestao.php"]; }
         if(strpos($txt, '/suporte/dashboard.php') !== false){ $menuPairs[] = ["suporte","Dashboard de Suporte","/suporte/dashboard.php"]; }
+        // Gamificação: itens adicionados em menu_estrutura.php fora do array literal.
+        // Sem esta lista, a trava de menu desativaria os itens e eles não apareceriam
+        // na matriz de permissões do perfil.
+        if(strpos($txt, '/gamificacao/index.php') !== false){ $menuPairs[] = ["painel","Gamificação","/gamificacao/index.php"]; }
+        if(strpos($txt, '/gamificacao/meu_extrato.php') !== false){ $menuPairs[] = ["ponto","Meu Extrato","/gamificacao/meu_extrato.php"]; }
+        if(strpos($txt, '/gamificacao/extrato_equipe.php') !== false){ $menuPairs[] = ["painel","Extratos da equipe","/gamificacao/extrato_equipe.php"]; }
     }
     $filtered = [];
     foreach($menuPairs as $pair){
