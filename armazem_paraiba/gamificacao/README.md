@@ -233,7 +233,7 @@ revisão; o histórico anterior é preservado.
 | Métrica | Fonte |
 |---|---|
 | Ajustes puníveis | Tabela `ponto` + `motivo.moti_tx_advertencia='sim'`, excluindo ajuste feito pelo próprio colaborador |
-| Documentos não assinados | `solicitacoes_assinatura` + `assinantes` do módulo de assinatura; considera o backlog pendente até o fim da competência |
+| Documentos não assinados | `solicitacoes_assinatura` + `assinantes` + `documento_funcionario` / `tipos_documentos`; avalia a assinatura de cada signatário individualmente e o backlog pendente até o fim da competência |
 | Faltas injustificadas | JSON da NC jurídica (`falta - faltaJustificada`), priorizando `endossado` e usando `nao_endossado` como prévia |
 | Advertências formais | `gam_penalidade` ativa, tipos `advertencia_escrita` e `suspensao` |
 
@@ -259,8 +259,9 @@ calculado e pago exatamente como antes.
   prévia, pendente). Os filtros e a ordenação escolhidos são preservados na
   navegação e na impressão/CSV. A posição no ranking é sempre calculada sobre a
   lista completa; o filtro não renumera o ranking.
-- **Critérios:** ordena por pontos totais; desempate por valor líquido, depois
-  por quantidade de pilares em 100% e, por fim, pelo nome. Empates de pontos
+- **Critérios:** ordena por pontos totais; desempate por **menor quantidade de
+  ajustes**, depois valor líquido, quantidade de pilares em 100% e, por fim,
+  pelo nome. Documentos com mesma pontuação, ajustes, valor e pilares em 100%
   compartilham a mesma posição (ranking de competição). Itens de apurações
   antigas, sem pontos no snapshot, aparecem com “—” e vão para o fim; recalcule
   a apuração para gerá-los.
@@ -462,14 +463,45 @@ Exemplos:
 - `ajustes_puniveis` = quantidade de INS/EXC com `moti_tx_advertencia='sim'` menos exceções.
 - `faltas_injustificadas` = `falta - faltaJustificada` da NC jurídica.
 - `advertencias_formais` = registros ativos de `gam_penalidade` na competência, somente advertência escrita e suspensão.
-- `documentos_nao_assinados` = quantidade de documentos enviados pelo módulo de assinatura sem assinatura ou com assinatura fora do prazo.
+- `documentos_nao_assinados` = quantidade de documentos vinculados ao colaborador no módulo de assinatura que não estavam com assinatura concluída até o fim da competência (inclui pendências de multiassinatura e documentos pendentes de tipos que exigem assinatura).
 
 #### Documentos do Pilar 2
 
-O Pilar 2 **não tem cadastro de documentos**. Ele lê **todos os documentos enviados
-pelo módulo de assinatura** para o colaborador, independentemente do tipo
-(termo, regulamento, comunicado, notificação etc.). Conta como não assinado o
-documento sem assinatura ou com assinatura fora do prazo.
+O Pilar 2 **não tem cadastro de documentos**. Ele lê os documentos vinculados ao
+colaborador no módulo de assinatura, independentemente do tipo (termo,
+regulamento, comunicado, notificação etc.). Conta como não assinado o documento
+que não esteja com a assinatura concluída até o fim da competência.
+
+Regras de vínculo e conclusão:
+
+- **Vínculo com o funcionário:** é signatário da solicitação
+  (`assinantes.enti_nb_id`, com fallback de CPF e de e-mail único quando o
+  signatário não tem entidade vinculada), dono da solicitação
+  (`solicitacoes_assinatura.enti_nb_id`) ou documento salvo na pasta do
+  funcionário (`documento_funcionario`) correspondente ao arquivo solicitado.
+- **Multiassinatura:** cada signatário é avaliado pela **própria assinatura**.
+  Se o documento tem 3 pessoas para assinar e 2 já assinaram, os 2 que
+  assinaram ficam OK; somente quem ainda está pendente conta como documento não
+  assinado. A data da assinatura é comparada com o fim da competência:
+  assinatura posterior ao corte conta como pendente para aquele signatário.
+  Quando o colaborador está vinculado apenas como dono/documento (sem ser
+  signatário), o documento só fica OK quando todos os signatários concluíram.
+- **Documentos do funcionário pendentes:** registros de `documento_funcionario`
+  ainda não assinados (`docu_tx_assinado='nao'`) de tipos que exigem assinatura
+  (`tipos_documentos.tipo_tx_assinatura='sim'`) também contam, mesmo quando não
+  há uma solicitação registrada. Documentos sem exigência de assinatura (CNH,
+  atestado médico, holerite etc.) não entram.
+- **Deduplicação:** o mesmo documento presente tanto na solicitação quanto na
+  pasta do funcionário é contado uma única vez.
+- **Cancelados:** solicitações canceladas não contam como pendentes.
+- **Backlog:** documento antigo ainda pendente continua contando. Se o
+  documento for assinado depois, ele conta como pendente na competência do
+  corte e deixa de contar nas competências seguintes.
+
+> **Atenção à configuração da versão:** a contagem de documentos pendentes só
+> reduz o valor/percentual do Pilar 2 se a versão tiver as faixas configuradas
+> em **Faixas de pontuação** (ex.: 0 = 100%, 1–10 = 70%, 11–20 = 50%, 21+ = 0%).
+> Versões publicadas são imutáveis; para alterar faixas, crie uma nova versão.
 
 #### Advertências e suspensões do Pilar 3
 

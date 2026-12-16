@@ -102,6 +102,49 @@ if (!function_exists('gam_apuracao_pilar_resumo')) {
     }
 }
 
+if (!function_exists('gam_apuracao_qtd_ajustes')) {
+    /**
+     * Quantidade de ajustes puníveis da competência (métrica com fonte
+     * "ajustes"). É usada como critério de desempate do ranking: quanto menor,
+     * melhor a colocação.
+     */
+    function gam_apuracao_qtd_ajustes(array $item): int
+    {
+        $detalhe = $item["detalhe"] ?? [];
+        $fallback = null;
+        foreach (($detalhe["pilares"] ?? []) as $pilar) {
+            foreach (($pilar["metricas"] ?? []) as $metrica) {
+                $codigo = strtolower(trim(strval($metrica["codigo"] ?? "")));
+                $valor = intval($metrica["valor"] ?? 0);
+                if ($codigo === "ajustes_puniveis") {
+                    return $valor;
+                }
+                if ($codigo === "ajustes_outros") {
+                    return $valor;
+                }
+                $fonte = strtolower(trim(strval($metrica["fonte"] ?? "")));
+                if ($fallback === null && ($fonte === "ajustes" || strpos($codigo, "ajustes") === 0)) {
+                    $fallback = $valor;
+                }
+            }
+        }
+        return $fallback ?? 0;
+    }
+}
+
+if (!function_exists('gam_apuracao_pilares_cem')) {
+    function gam_apuracao_pilares_cem(array $item): int
+    {
+        $cem = 0;
+        foreach (($item["detalhe"]["pilares"] ?? []) as $pilar) {
+            if (intval($pilar["percentualBp"] ?? 0) >= 10000) {
+                $cem++;
+            }
+        }
+        return $cem;
+    }
+}
+
 $id = intval(gam_get("id", 0));
 $printMode = strval(gam_get("print", ""));
 $printMode = in_array($printMode, ["completo", "resumo", "lista"], true) ? $printMode : "";
@@ -369,23 +412,19 @@ if ($id > 0) {
         if ($pa !== $pb) {
             return $pb <=> $pa;
         }
+        // Desempate: menor quantidade de ajustes fica melhor colocado.
+        $qa = gam_apuracao_qtd_ajustes($a);
+        $qb = gam_apuracao_qtd_ajustes($b);
+        if ($qa !== $qb) {
+            return $qa <=> $qb;
+        }
         $va = intval($a["gai_nb_valorLiquidoCentavos"] ?? 0);
         $vb = intval($b["gai_nb_valorLiquidoCentavos"] ?? 0);
         if ($va !== $vb) {
             return $vb <=> $va;
         }
-        $cemA = 0;
-        $cemB = 0;
-        foreach (($a["detalhe"]["pilares"] ?? []) as $pilarA) {
-            if (intval($pilarA["percentualBp"] ?? 0) >= 10000) {
-                $cemA++;
-            }
-        }
-        foreach (($b["detalhe"]["pilares"] ?? []) as $pilarB) {
-            if (intval($pilarB["percentualBp"] ?? 0) >= 10000) {
-                $cemB++;
-            }
-        }
+        $cemA = gam_apuracao_pilares_cem($a);
+        $cemB = gam_apuracao_pilares_cem($b);
         if ($cemA !== $cemB) {
             return $cemB <=> $cemA;
         }
@@ -396,16 +435,20 @@ if ($id > 0) {
     $ordemRankingPorItem = [];
     $posicaoRanking = 0;
     $indiceRanking = 0;
-    $ultimoPontos = null;
+    $ultimaChaveRanking = null;
     foreach ($itensRanking as $itemRank) {
         $idItem = intval($itemRank["gai_nb_id"] ?? 0);
         $pontosItem = intval($itemRank["gai_nb_pontosTotal"] ?? 0);
         $temPontos = array_key_exists("pontosTotal", $itemRank["detalhe"] ?? []) || $pontosItem > 0;
         if ($temPontos) {
             $indiceRanking++;
-            if ($ultimoPontos === null || $pontosItem !== $ultimoPontos) {
+            $chaveRankingItem = $pontosItem
+                . "|" . gam_apuracao_qtd_ajustes($itemRank)
+                . "|" . intval($itemRank["gai_nb_valorLiquidoCentavos"] ?? 0)
+                . "|" . gam_apuracao_pilares_cem($itemRank);
+            if ($ultimaChaveRanking === null || $chaveRankingItem !== $ultimaChaveRanking) {
                 $posicaoRanking = $indiceRanking;
-                $ultimoPontos = $pontosItem;
+                $ultimaChaveRanking = $chaveRankingItem;
             }
             $rankingPorItem[$idItem] = $posicaoRanking;
             $ordemRankingPorItem[$idItem] = $indiceRanking;
@@ -1154,6 +1197,8 @@ cabecalho("Gamificação & Bonificação");
                 </div>
                 <p class="help-block gam-help">
                     Cada pilar é pago uma vez. O total é a soma dos pilares, limitado ao teto do programa.
+                    Desempate do ranking: pontos, menor quantidade de ajustes, maior valor líquido,
+                    mais pilares em 100% e nome.
                 </p>
             <?php endif; ?>
         </div>
