@@ -44,7 +44,7 @@
 
 	// Verificação e criação da coluna Abonar Feriado Escala
 	if(mysqli_num_rows(query("SHOW COLUMNS FROM parametro LIKE 'para_tx_abonarFeriadoEscala'")) == 0){
-		query("ALTER TABLE parametro ADD COLUMN para_tx_abonarFeriadoEscala ENUM('sim','nao') NOT NULL DEFAULT 'nao' COMMENT 'Abonar automaticamente feriados na escala'");
+		query("ALTER TABLE parametro ADD COLUMN para_tx_abonarFeriadoEscala ENUM('sim','nao') NOT NULL DEFAULT 'nao' COMMENT 'Feriado trabalhado na escala paga a faixa extraordinaria'");
 	}
 
 	// Criação da tabela feriado_parametro se não existir
@@ -1153,9 +1153,9 @@
 					."<div class='col-sm-3 margin-bottom-5 campo-fit-content' id='div_abonar_feriado_escala' style='display:none;'>
 						<label style='font-weight:normal; margin-top:22px; display:flex; align-items:center; gap:6px; cursor:pointer;'>
 							<input type='checkbox' name='abonarFeriadoEscala' value='sim' ".( (!empty($a_mod["para_tx_abonarFeriadoEscala"]) && $a_mod["para_tx_abonarFeriadoEscala"] == 'sim') ? 'checked' : '' ).">
-							Abonar feriados automaticamente na escala
+							Feriado trabalhado na escala paga a faixa extraordinária
 						</label>
-						<small class='text-muted' style='display:block; margin-top:4px;'>Quando marcado, dias de feriado terão jornada prevista zerada automaticamente.</small>
+						<small class='text-muted' style='display:block; margin-top:4px;'>Marcado: no feriado a jornada prevista fica 00:00 e as horas trabalhadas vão para a faixa extraordinária (a coluna de 100%), igual a quem não é de escala. Desmarcado: o feriado escalado conta como dia comum e as horas vão para a faixa comum (a coluna de 50%), menos o que passar do limite diário de H.E.</small>
 					</div>"
 				."</div>",
 				"<div name='divJornada' style='margin-left: 15px; margin-right: 15px; width: fit-content; overflow: hidden;'>"

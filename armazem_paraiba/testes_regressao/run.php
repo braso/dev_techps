@@ -3203,6 +3203,48 @@ function runnerDsrViradaTests(array &$summary): void
         );
     }, $summary);
 
+    runnerRunCase('dsr-virada', 'feriado escalado so cai para a faixa comum sem a checkbox', function () use ($appDir): void {
+        /* O rebaixamento do feriado escalado entrou em 04/02/2026 e continua
+           valendo. A unica saida sem mexer em codigo e a checkbox de 28/04/2026:
+           se o "!\$abonarFeriadoEscala" sair da conta, nao ha mais como pagar a
+           faixa extraordinaria num feriado escalado. */
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        runnerAssertContains('&& !$abonarFeriadoEscala);', $fonte,
+            'A checkbox parou de desligar o rebaixamento do feriado escalado.');
+        runnerAssertContains('$ehDomingoFeriadoFacultativo = false;', $fonte,
+            'Sumiu o rebaixamento do feriado escalado -- se foi de proposito, este teste e que esta velho.');
+
+        /* A faixa sai da jornada prevista LIMPA. Comparar o campo de tela, que
+           leva icone de abono grudado na frente, dava falso justamente no dia
+           de feriado trabalhado, e as horas iam para 50%. Foi bug de verdade. */
+        runnerAssertContains('$jornadaPrevistaNum = $jornadaPrevista;', $fonte,
+            'O valor limpo da jornada prevista sumiu: a faixa volta a depender do campo com HTML.');
+        runnerAssertContains('if(($jornadaPrevistaNum == "00:00" || $ehDomingoFeriadoFacultativo)){', $fonte,
+            'A condicao da faixa extraordinaria mudou de forma.');
+    }, $summary);
+
+    runnerRunCase('dsr-virada', 'a checkbox do parametro diz em que faixa o feriado cai', function () use ($appDir): void {
+        /* O rotulo falava em "abonar" e em "jornada prevista zerada" e nunca em
+           faixa de pagamento. O efeito que interessa a quem configura e o
+           percentual, e era justamente o que a tela nao dizia. */
+        $fonte = runnerReadFile($appDir . '/cadastro_parametro.php');
+
+        runnerAssertContains('Feriado trabalhado na escala paga a faixa extraordinária', $fonte,
+            'O rotulo da checkbox voltou a nao dizer em que faixa o feriado cai.');
+        runnerAssertTrue(
+            strpos($fonte, 'Abonar feriados automaticamente na escala') === false,
+            'O rotulo antigo voltou: ele nao menciona faixa nenhuma.'
+        );
+
+        /* Os dois lados do interruptor precisam estar escritos: so "marcado"
+           deixa o leitor adivinhando o que acontece ao desmarcar. */
+        $ajuda = 'Marcado: no feriado a jornada prevista fica 00:00';
+        runnerAssertContains($ajuda, $fonte, 'Sumiu a explicacao do estado marcado.');
+        runnerAssertContains('Desmarcado: o feriado escalado conta como dia comum', $fonte,
+            'Sumiu a explicacao do estado desmarcado.');
+    }, $summary);
+
     runnerRunCase('dsr-virada', 'a jornada depois da meia-noite nao muda de faixa sozinha', function () use ($appDir): void {
         $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
 
