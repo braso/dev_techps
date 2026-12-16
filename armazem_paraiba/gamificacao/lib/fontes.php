@@ -115,50 +115,420 @@ if (!function_exists('gam_fonte_ajustes_puniveis')) {
     }
 }
 
+if (!function_exists('gam_fonte_doc_normalizar_arquivo')) {
+    /**
+     * Normaliza o nome de um arquivo/documento para comparar vínculos entre
+     * `documento_funcionario` e `solicitacoes_assinatura` sem depender de
+     * caixa, acentos, espaços ou pontuação do nome.
+     */
+    function gam_fonte_doc_normalizar_arquivo(string $nome): string
+    {
+        $nome = trim($nome);
+        if ($nome === "") {
+            return "";
+        }
+        $nome = str_replace("\\", "/", $nome);
+        $partes = explode("/", $nome);
+        $base = trim(strval(end($partes)));
+        if ($base === "") {
+            return "";
+        }
+        $base = preg_replace('/\.[A-Za-z0-9]{1,6}$/', '', $base) ?? $base;
+        $base = function_exists("mb_strtolower") ? mb_strtolower($base, "UTF-8") : strtolower($base);
+        $base = preg_replace('/[^\p{L}\p{N}]+/u', '_', $base) ?? $base;
+        return trim($base, "_");
+    }
+}
+
+if (!function_exists('gam_fonte_doc_normalizar_cpf')) {
+    function gam_fonte_doc_normalizar_cpf(string $cpf): string
+    {
+        return preg_replace('/\D+/', '', $cpf) ?? "";
+    }
+}
+
+if (!function_exists('gam_fonte_doc_df_caminho_exato')) {
+    function gam_fonte_doc_df_caminho_exato(array $df, array $sol): bool
+    {
+        $caminhoDf = str_replace("\\", "/", trim(strval($df["docu_tx_caminho"] ?? "")));
+        $caminhoSol = str_replace("\\", "/", trim(strval($sol["caminho_arquivo"] ?? "")));
+        return $caminhoDf !== "" && $caminhoSol !== "" && $caminhoDf === $caminhoSol;
+    }
+}
+
+if (!function_exists('gam_fonte_doc_df_corresponde')) {
+    /**
+     * Verifica se um registro de `documento_funcionario` corresponde à
+     * solicitação de assinatura pelo arquivo (caminho exato ou nome normalizado
+     * + tipo compatível).
+     */
+    function gam_fonte_doc_df_corresponde(array $df, array $sol): bool
+    {
+        $tipoDf = intval($df["docu_tx_tipo"] ?? 0);
+        $tipoSol = intval($sol["tipo_documento_id"] ?? 0);
+        if ($tipoDf > 0 && $tipoSol > 0 && $tipoDf !== $tipoSol) {
+            return false;
+        }
+
+        if (gam_fonte_doc_df_caminho_exato($df, $sol)) {
+            return true;
+        }
+
+        $caminhoDf = str_replace("\\", "/", trim(strval($df["docu_tx_caminho"] ?? "")));
+        $caminhoSol = str_replace("\\", "/", trim(strval($sol["caminho_arquivo"] ?? "")));
+
+        $nomesDf = [];
+        foreach ([$caminhoDf, strval($df["docu_tx_nome"] ?? "")] as $origemDf) {
+            $norm = gam_fonte_doc_normalizar_arquivo($origemDf);
+            if ($norm !== "") {
+                $nomesDf[$norm] = true;
+            }
+        }
+        $nomesSol = [];
+        foreach ([strval($sol["nome_arquivo_original"] ?? ""), $caminhoSol] as $origemSol) {
+            $norm = gam_fonte_doc_normalizar_arquivo($origemSol);
+            if ($norm !== "") {
+                $nomesSol[$norm] = true;
+            }
+        }
+        foreach ($nomesDf as $norm => $_) {
+            if (isset($nomesSol[$norm])) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('gam_fonte_doc_assinante_concluido')) {
+    /**
+     * Assinatura concluída para um signatário específico até o fim da
+     * competência: assinou (com data até o corte) ou foi dispensado.
+     */
+    function gam_fonte_doc_assinante_concluido(array $assinante, string $fim): bool
+    {
+        $status = strtolower(trim(strval($assinante["status"] ?? "")));
+        if ($status === "dispensado") {
+            return true;
+        }
+        if ($status !== "assinado") {
+            return false;
+        }
+        $dataAssinatura = trim(strval($assinante["data_assinatura"] ?? ""));
+        return $dataAssinatura !== "" && $dataAssinatura <= $fim;
+    }
+}
+
+if (!function_exists('gam_fonte_doc_solicitacao_concluida')) {
+    /**
+     * Documento concluído quando TODOS os signatários já assinaram (ou foram
+     * dispensados) até o fim da competência. Usado apenas quando o funcionário
+     * está vinculado como dono/documento, sem ser signatário: para quem é
+     * signatário, a avaliação é feita pela própria assinatura.
+     */
+    function gam_fonte_doc_solicitacao_concluida(array $sol, string $fim): bool
+    {
+        $assinantes = $sol["assinantes"] ?? [];
+        if (!empty($assinantes)) {
+            foreach ($assinantes as $assinante) {
+                if (!gam_fonte_doc_assinante_concluido($assinante, $fim)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Fallback para solicitações antigas sem linha em `assinantes`.
+        $statusSol = strtolower(trim(strval($sol["status"] ?? "")));
+        $statusFinal = strtolower(trim(strval($sol["status_final"] ?? "")));
+        $concluidos = ["assinado", "finalizado", "concluido", "concluído", "dispensado"];
+        if (!in_array($statusSol, $concluidos, true) && !in_array($statusFinal, $concluidos, true)) {
+            return false;
+        }
+        $dataSol = trim(strval($sol["data_assinatura"] ?? ""));
+        if ($dataSol !== "" && $dataSol > $fim) {
+            return false;
+        }
+        return true;
+    }
+}
+
+if (!function_exists('gam_fonte_doc_carregar_solicitacoes')) {
+    /**
+     * Carrega as solicitações de assinatura até o fim da competência com todos
+     * os seus signatários e o status de conclusão de cada documento.
+     * O cache evita repetir a consulta para cada colaborador da apuração.
+     */
+    function gam_fonte_doc_carregar_solicitacoes(string $fim): array
+    {
+        static $cache = [];
+        if (isset($cache[$fim])) {
+            return $cache[$fim];
+        }
+
+        $solicitacoes = [];
+        $rs = query(
+            "SELECT s.id AS solic_id, s.enti_nb_id AS solic_enti,
+                    s.status AS solic_status, s.status_final,
+                    s.caminho_arquivo, s.nome_arquivo_original, s.tipo_documento_id,
+                    s.data_assinatura AS solic_data_assinatura, s.email AS solic_email,
+                    a.id AS ass_id, a.enti_nb_id AS ass_enti, a.nome AS ass_nome,
+                    a.email AS ass_email, a.cpf AS ass_cpf, a.funcao AS ass_funcao,
+                    a.ordem AS ass_ordem, a.status AS ass_status,
+                    a.data_assinatura AS ass_data_assinatura
+               FROM solicitacoes_assinatura s
+               LEFT JOIN assinantes a ON a.id_solicitacao = s.id
+              WHERE s.data_solicitacao IS NOT NULL
+                AND s.data_solicitacao <= ?
+              ORDER BY s.id, a.ordem, a.id",
+            "s",
+            [$fim]
+        );
+
+        if ($rs) {
+            while ($row = mysqli_fetch_assoc($rs)) {
+                $sid = intval($row["solic_id"] ?? 0);
+                if ($sid <= 0) {
+                    continue;
+                }
+                if (!isset($solicitacoes[$sid])) {
+                    $solicitacoes[$sid] = [
+                        "id" => $sid,
+                        "enti_nb_id" => intval($row["solic_enti"] ?? 0),
+                        "status" => strval($row["solic_status"] ?? ""),
+                        "status_final" => strval($row["status_final"] ?? ""),
+                        "data_assinatura" => strval($row["solic_data_assinatura"] ?? ""),
+                        "caminho_arquivo" => strval($row["caminho_arquivo"] ?? ""),
+                        "nome_arquivo_original" => strval($row["nome_arquivo_original"] ?? ""),
+                        "tipo_documento_id" => intval($row["tipo_documento_id"] ?? 0),
+                        "email" => strval($row["solic_email"] ?? ""),
+                        "assinantes" => [],
+                    ];
+                }
+                $aid = intval($row["ass_id"] ?? 0);
+                if ($aid > 0) {
+                    $solicitacoes[$sid]["assinantes"][] = [
+                        "id" => $aid,
+                        "enti_nb_id" => intval($row["ass_enti"] ?? 0),
+                        "cpf" => strval($row["ass_cpf"] ?? ""),
+                        "email" => strval($row["ass_email"] ?? ""),
+                        "status" => strval($row["ass_status"] ?? ""),
+                        "data_assinatura" => strval($row["ass_data_assinatura"] ?? ""),
+                    ];
+                }
+            }
+        }
+
+        foreach ($solicitacoes as $sid => $sol) {
+            $cancelada = strtolower(trim(strval($sol["status"] ?? ""))) === "cancelada";
+            $solicitacoes[$sid]["cancelada"] = $cancelada;
+            $solicitacoes[$sid]["concluida"] = gam_fonte_doc_solicitacao_concluida($sol, $fim);
+        }
+        $cache[$fim] = $solicitacoes;
+        return $solicitacoes;
+    }
+}
+
+if (!function_exists('gam_fonte_doc_email_unico')) {
+    /**
+     * Alguns cadastros compartilham o mesmo e-mail (ex.: e-mail da empresa).
+     * O e-mail só é usado como vínculo alternativo quando identifica uma única
+     * entidade; caso contrário, prevalecem `enti_nb_id` e CPF.
+     */
+    function gam_fonte_doc_email_unico(string $email): bool
+    {
+        static $cache = null;
+        $email = strtolower(trim($email));
+        if ($email === "") {
+            return false;
+        }
+        if ($cache === null) {
+            $cache = [];
+            $rs = query(
+                "SELECT LOWER(TRIM(COALESCE(enti_tx_email, ''))) AS email, COUNT(*) AS total
+                   FROM entidade
+                  WHERE TRIM(COALESCE(enti_tx_email, '')) <> ''
+                  GROUP BY LOWER(TRIM(COALESCE(enti_tx_email, '')))"
+            );
+            while ($rs && ($row = mysqli_fetch_assoc($rs))) {
+                $cache[strval($row["email"] ?? "")] = intval($row["total"] ?? 0);
+            }
+        }
+        return intval($cache[$email] ?? 0) === 1;
+    }
+}
+
 if (!function_exists('gam_fonte_documentos_nao_assinados')) {
     /**
-     * Conta documentos enviados pelo módulo de assinatura que estavam sem
-     * assinatura até o fechamento da competência.
+     * Conta documentos vinculados ao colaborador no módulo de assinatura que
+     * não estavam com assinatura concluída até o fechamento da competência.
+     *
+     * Vínculos considerados:
+     * - signatário da solicitação (`assinantes.enti_nb_id`, com fallback de CPF
+     *   e e-mail único quando o signatário não tem entidade vinculada);
+     * - dono da solicitação (`solicitacoes_assinatura.enti_nb_id`);
+     * - documento salvo na pasta do funcionário (`documento_funcionario`) que
+     *   corresponda ao arquivo da solicitação.
+     *
+     * Regras:
+     * - para quem é signatário, vale a própria assinatura: se o colaborador já
+     *   assinou (ou foi dispensado) até o corte, o documento está OK para ele,
+     *   mesmo que outro signatário ainda esteja pendente;
+     * - quando o colaborador está vinculado apenas como dono/documento (sem ser
+     *   signatário), o documento só fica OK quando todos os signatários
+     *   concluíram até o corte;
+     * - documento do funcionário com tipo que exige assinatura
+     *   (`tipos_documentos.tipo_tx_assinatura='sim'`) e ainda pendente também
+     *   conta, mesmo quando não há solicitação registrada;
+     * - documentos sem exigência de assinatura (CNH, atestado etc.) e
+     *   solicitações canceladas não entram.
      */
     function gam_fonte_documentos_nao_assinados(int $entidadeId, string $competencia, int $empresaId = 0, array $filtro = []): array
     {
         $intervalo = gam_fonte_intervalo($competencia);
         $fim = $intervalo["fim"];
+        $fimData = substr($fim, 0, 10);
 
-        $sql = "SELECT COUNT(DISTINCT s.id) AS total
-                  FROM assinantes a
-                  JOIN solicitacoes_assinatura s ON s.id = a.id_solicitacao
-                 WHERE a.enti_nb_id = ?
-                   AND s.data_solicitacao IS NOT NULL
-                   AND s.data_solicitacao <= ?
-                   AND (
-                        a.status NOT IN ('assinado', 'dispensado')
-                        OR (a.status = 'assinado' AND (a.data_assinatura IS NULL OR a.data_assinatura > ?))
-                   )";
-        $rs = query($sql, "iss", [$entidadeId, $fim, $fim]);
-        $totalAssinantes = $rs ? intval(mysqli_fetch_assoc($rs)["total"] ?? 0) : 0;
+        $entidade = null;
+        $rsEntidade = query(
+            "SELECT enti_nb_id, enti_tx_cpf, enti_tx_email FROM entidade WHERE enti_nb_id = ? LIMIT 1",
+            "i",
+            [$entidadeId]
+        );
+        if ($rsEntidade) {
+            $entidade = mysqli_fetch_assoc($rsEntidade);
+        }
+        $cpfEntidade = gam_fonte_doc_normalizar_cpf(strval($entidade["enti_tx_cpf"] ?? ""));
+        $emailEntidade = strtolower(trim(strval($entidade["enti_tx_email"] ?? "")));
+        $emailEntidadeUnico = $emailEntidade !== "" && gam_fonte_doc_email_unico($emailEntidade);
 
-        // Fallback para solicitações antigas sem linha em `assinantes`.
-        $sqlFallback = "SELECT COUNT(*) AS total
-                          FROM solicitacoes_assinatura s
-                         WHERE s.enti_nb_id = ?
-                           AND s.data_solicitacao IS NOT NULL
-                           AND s.data_solicitacao <= ?
-                           AND (
-                                COALESCE(s.status_final, s.status, 'pendente') NOT IN ('assinado', 'finalizado', 'concluido', 'dispensado')
-                                OR (s.data_assinatura IS NOT NULL AND s.data_assinatura > ?)
-                           )";
-        $rsFallback = query($sqlFallback, "iss", [$entidadeId, $fim, $fim]);
-        $totalFallback = $rsFallback ? intval(mysqli_fetch_assoc($rsFallback)["total"] ?? 0) : 0;
+        $dfRows = [];
+        $rsDf = query(
+            "SELECT df.docu_nb_id, df.docu_tx_tipo, df.docu_tx_caminho, df.docu_tx_nome,
+                    df.docu_tx_dataCadastro, df.docu_tx_assinado,
+                    LOWER(TRIM(COALESCE(t.tipo_tx_assinatura, 'nao'))) AS exige_assinatura
+               FROM documento_funcionario df
+               LEFT JOIN tipos_documentos t ON t.tipo_nb_id = df.docu_tx_tipo
+              WHERE df.docu_nb_entidade = ?
+              ORDER BY df.docu_nb_id",
+            "i",
+            [$entidadeId]
+        );
+        if ($rsDf) {
+            while ($row = mysqli_fetch_assoc($rsDf)) {
+                $dfRows[] = $row;
+            }
+        }
 
-        $total = max($totalAssinantes, $totalFallback);
+        $solicitacoes = gam_fonte_doc_carregar_solicitacoes($fim);
+        $solicitacoesVinculadas = [];
+        $solicitacoesPendentes = [];
+        $dfVinculados = [];
+
+        foreach ($solicitacoes as $sol) {
+            $donoOuSolicitante = intval($sol["enti_nb_id"] ?? 0) === $entidadeId;
+            $assinanteVinculado = false;
+            $assinaturaColaboradorOk = true;
+
+            foreach (($sol["assinantes"] ?? []) as $assinante) {
+                $assEnti = intval($assinante["enti_nb_id"] ?? 0);
+                $correspondeColaborador = ($assEnti === $entidadeId);
+                if (!$correspondeColaborador && $assEnti <= 0) {
+                    $assCpf = gam_fonte_doc_normalizar_cpf(strval($assinante["cpf"] ?? ""));
+                    if ($cpfEntidade !== "" && $assCpf !== "" && $assCpf === $cpfEntidade) {
+                        $correspondeColaborador = true;
+                    }
+                    $assEmail = strtolower(trim(strval($assinante["email"] ?? "")));
+                    $cpfConflita = $cpfEntidade !== "" && $assCpf !== "" && $cpfEntidade !== $assCpf;
+                    if (!$correspondeColaborador && !$cpfConflita && $emailEntidadeUnico && $assEmail === $emailEntidade) {
+                        $correspondeColaborador = true;
+                    }
+                }
+                if ($correspondeColaborador) {
+                    $assinanteVinculado = true;
+                    // Vale a assinatura do próprio colaborador; pendências de
+                    // outros signatários não o penalizam.
+                    if (!gam_fonte_doc_assinante_concluido($assinante, $fim)) {
+                        $assinaturaColaboradorOk = false;
+                    }
+                }
+            }
+
+            $vinculada = $donoOuSolicitante || $assinanteVinculado;
+
+            foreach ($dfRows as $df) {
+                if (gam_fonte_doc_df_caminho_exato($df, $sol)) {
+                    $vinculada = true;
+                    $dfVinculados[intval($df["docu_nb_id"] ?? 0)] = true;
+                }
+            }
+            if ($vinculada) {
+                foreach ($dfRows as $df) {
+                    if (gam_fonte_doc_df_corresponde($df, $sol)) {
+                        $dfVinculados[intval($df["docu_nb_id"] ?? 0)] = true;
+                    }
+                }
+            }
+
+            if ($vinculada) {
+                $sid = intval($sol["id"] ?? 0);
+                $solicitacoesVinculadas[$sid] = true;
+                $pendenteParaColaborador = $assinanteVinculado
+                    ? !$assinaturaColaboradorOk
+                    : empty($sol["concluida"]);
+                if (empty($sol["cancelada"]) && $pendenteParaColaborador) {
+                    $solicitacoesPendentes[$sid] = true;
+                }
+            }
+        }
+
+        $dfPendentes = [];
+        foreach ($dfRows as $df) {
+            $dfId = intval($df["docu_nb_id"] ?? 0);
+            if ($dfId <= 0) {
+                continue;
+            }
+            $assinado = strtolower(trim(strval($df["docu_tx_assinado"] ?? "nao"))) === "sim";
+            if ($assinado) {
+                continue;
+            }
+            $exigeAssinatura = strtolower(trim(strval($df["exige_assinatura"] ?? "nao"))) === "sim";
+            if (!$exigeAssinatura) {
+                continue;
+            }
+            $dataCadastro = trim(strval($df["docu_tx_dataCadastro"] ?? ""));
+            if ($dataCadastro !== "" && substr($dataCadastro, 0, 10) > $fimData) {
+                continue;
+            }
+            if (isset($dfVinculados[$dfId])) {
+                continue;
+            }
+            $nomeNorm = gam_fonte_doc_normalizar_arquivo(strval($df["docu_tx_caminho"] ?? ""));
+            if ($nomeNorm === "") {
+                $nomeNorm = gam_fonte_doc_normalizar_arquivo(strval($df["docu_tx_nome"] ?? ""));
+            }
+            if ($nomeNorm === "") {
+                $nomeNorm = "doc_" . $dfId;
+            }
+            $chaveDf = $nomeNorm . "|" . intval($df["docu_tx_tipo"] ?? 0);
+            if (!isset($dfPendentes[$chaveDf])) {
+                $dfPendentes[$chaveDf] = $dfId;
+            }
+        }
+
+        $total = count($solicitacoesPendentes) + count($dfPendentes);
         return [
             "valor" => $total,
             "status" => "ok",
-            "detalhe" => "Documentos do módulo de assinatura sem assinatura até o fim da competência.",
+            "detalhe" => "Documentos vinculados ao colaborador no módulo de assinatura com assinatura pendente até o fim da competência.",
             "evidencia" => [
-                "via_assinantes" => $totalAssinantes,
-                "via_solicitacao" => $totalFallback,
+                "solicitacoes_vinculadas" => array_keys($solicitacoesVinculadas),
+                "solicitacoes_pendentes" => array_keys($solicitacoesPendentes),
+                "documentos_pendentes" => array_values($dfPendentes),
+                "via_assinantes" => count($solicitacoesPendentes),
+                "via_documento" => count($dfPendentes),
+                "total" => $total,
+                "corte" => $fim,
             ],
         ];
     }
