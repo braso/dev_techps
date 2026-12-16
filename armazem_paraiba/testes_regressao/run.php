@@ -3230,7 +3230,7 @@ function runnerDsrViradaTests(array &$summary): void
            percentual, e era justamente o que a tela nao dizia. */
         $fonte = runnerReadFile($appDir . '/cadastro_parametro.php');
 
-        runnerAssertContains('Feriado trabalhado na escala paga a faixa extraordinária', $fonte,
+        runnerAssertContains('Feriado trabalhado paga a faixa extraordinária', $fonte,
             'O rotulo da checkbox voltou a nao dizer em que faixa o feriado cai.');
         runnerAssertTrue(
             strpos($fonte, 'Abonar feriados automaticamente na escala') === false,
@@ -3239,10 +3239,14 @@ function runnerDsrViradaTests(array &$summary): void
 
         /* Os dois lados do interruptor precisam estar escritos: so "marcado"
            deixa o leitor adivinhando o que acontece ao desmarcar. */
-        $ajuda = 'Marcado: no feriado a jornada prevista fica 00:00';
-        runnerAssertContains($ajuda, $fonte, 'Sumiu a explicacao do estado marcado.');
-        runnerAssertContains('Desmarcado: o feriado escalado conta como dia comum', $fonte,
+        runnerAssertContains('a jornada prevista do feriado fica 00:00 e as horas vão para a faixa extraordinária', $fonte,
+            'Sumiu a explicacao do estado marcado.');
+        runnerAssertContains('o feriado escalado conta como dia comum, faixa comum', $fonte,
             'Sumiu a explicacao do estado desmarcado.');
+
+        /* Os dois rotulos de estado, sem depender de como estao formatados. */
+        runnerAssertContains('Marcado:', $fonte, 'Sumiu o rotulo do estado marcado.');
+        runnerAssertContains('Desmarcado:', $fonte, 'Sumiu o rotulo do estado desmarcado.');
     }, $summary);
 
     runnerRunCase('dsr-virada', 'a jornada depois da meia-noite nao muda de faixa sozinha', function () use ($appDir): void {

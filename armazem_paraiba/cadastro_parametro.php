@@ -1150,12 +1150,12 @@
 				"<div style='overflow: hidden;width: 100%;'>"
 					.campo("Nome*", "nome", ($a_mod["para_tx_nome"]?? ""), 5)
 					.campo("Tolerância de atraso (Minutos)*", "tolerancia", ($a_mod["para_tx_tolerancia"]?? ""), 2,"MASCARA_NUMERO", "maxlength='3'")
-					."<div class='col-sm-3 margin-bottom-5 campo-fit-content' id='div_abonar_feriado_escala' style='display:none;'>
+					."<div class='col-sm-5 margin-bottom-5 campo-fit-content' id='div_abonar_feriado_escala' style='display:none;'>
 						<label style='font-weight:normal; margin-top:22px; display:flex; align-items:center; gap:6px; cursor:pointer;'>
 							<input type='checkbox' name='abonarFeriadoEscala' value='sim' ".( (!empty($a_mod["para_tx_abonarFeriadoEscala"]) && $a_mod["para_tx_abonarFeriadoEscala"] == 'sim') ? 'checked' : '' ).">
-							Feriado trabalhado na escala paga a faixa extraordinária
+							Feriado trabalhado paga a faixa extraordinária
 						</label>
-						<small class='text-muted' style='display:block; margin-top:4px;'>Marcado: no feriado a jornada prevista fica 00:00 e as horas trabalhadas vão para a faixa extraordinária (a coluna de 100%), igual a quem não é de escala. Desmarcado: o feriado escalado conta como dia comum e as horas vão para a faixa comum (a coluna de 50%), menos o que passar do limite diário de H.E.</small>
+						<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4;'><b>Marcado:</b> a jornada prevista do feriado fica 00:00 e as horas vão para a faixa extraordinária (coluna de 100%).<br><b>Desmarcado:</b> o feriado escalado conta como dia comum, faixa comum (coluna de 50%), menos o que passar do limite diário de H.E.</small>
 					</div>"
 				."</div>",
 				"<div name='divJornada' style='margin-left: 15px; margin-right: 15px; width: fit-content; overflow: hidden;'>"
