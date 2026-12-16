@@ -3239,14 +3239,25 @@ function runnerDsrViradaTests(array &$summary): void
 
         /* Os dois lados do interruptor precisam estar escritos: so "marcado"
            deixa o leitor adivinhando o que acontece ao desmarcar. */
-        runnerAssertContains('a jornada prevista do feriado fica 00:00 e as horas vão para a faixa extraordinária', $fonte,
+        runnerAssertContains('feriado trabalhado paga a faixa extraordinária (100%)', $fonte,
             'Sumiu a explicacao do estado marcado.');
-        runnerAssertContains('o feriado escalado conta como dia comum, faixa comum', $fonte,
+        runnerAssertContains('conta como dia normal de trabalho e paga a faixa comum (50%)', $fonte,
             'Sumiu a explicacao do estado desmarcado.');
 
+        /* O desmarcado so faz sentido com o motivo: e a CCT que trata a escala
+           como regime proprio. Sem isso a tela parece oferecer um desconto. */
+        runnerAssertContains('CCT', $fonte,
+            'A explicacao do desmarcado parou de dizer que o caso e de CCT.');
+
+        /* O terceiro caso nao e obvio nem pela regra nem pelo rotulo: feriado
+           que cai na folga do ciclo paga a extraordinaria dos dois lados do
+           interruptor, e quem muda isso e o percentual do dia da escala. */
+        runnerAssertContains('folga do ciclo paga a extraordinária', $fonte,
+            'Sumiu o caso do feriado que cai em dia de folga.');
+
         /* Os dois rotulos de estado, sem depender de como estao formatados. */
-        runnerAssertContains('Marcado:', $fonte, 'Sumiu o rotulo do estado marcado.');
-        runnerAssertContains('Desmarcado:', $fonte, 'Sumiu o rotulo do estado desmarcado.');
+        runnerAssertContains('<b>Marcado', $fonte, 'Sumiu o rotulo do estado marcado.');
+        runnerAssertContains('<b>Desmarcado', $fonte, 'Sumiu o rotulo do estado desmarcado.');
     }, $summary);
 
     runnerRunCase('dsr-virada', 'a jornada depois da meia-noite nao muda de faixa sozinha', function () use ($appDir): void {

@@ -1155,7 +1155,7 @@
 							<input type='checkbox' name='abonarFeriadoEscala' value='sim' ".( (!empty($a_mod["para_tx_abonarFeriadoEscala"]) && $a_mod["para_tx_abonarFeriadoEscala"] == 'sim') ? 'checked' : '' ).">
 							Feriado trabalhado paga a faixa extraordinária
 						</label>
-						<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4;'><b>Marcado:</b> a jornada prevista do feriado fica 00:00 e as horas vão para a faixa extraordinária (coluna de 100%).<br><b>Desmarcado:</b> o feriado escalado conta como dia comum, faixa comum (coluna de 50%), menos o que passar do limite diário de H.E.</small>
+						<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4;'><b>Marcado — regra geral:</b> feriado trabalhado paga a faixa extraordinária (100%). A jornada prevista do dia fica 00:00.<br><b>Desmarcado — quando a CCT trata a escala como regime próprio:</b> o feriado que cai em dia escalado conta como dia normal de trabalho e paga a faixa comum (50%); só o que passar do limite diário de H.E. vai para a extraordinária.<br><b>Nos dois casos:</b> feriado que cair em dia de folga do ciclo paga a extraordinária — quem muda isso é o <b>% se trab.</b> daquele dia da escala.</small>
 					</div>"
 				."</div>",
 				"<div name='divJornada' style='margin-left: 15px; margin-right: 15px; width: fit-content; overflow: hidden;'>"
