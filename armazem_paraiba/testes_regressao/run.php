@@ -3813,6 +3813,70 @@ function runnerOrdemSignatariosTests(array &$summary): void
  *
  * Gravar o 2o signatário sem RG dava HTTP 500 em branco. Duas causas somadas.
  */
+/**
+ * Permissao das telas de Diarias.
+ *
+ * As tres telas do modulo nasceram fora do sistema de permissao: duas nao
+ * conferiam nada (bastava estar logado) e a de parametros tinha uma trava fixa
+ * de super administrador que ignorava o perfil - era ela que mandava o usuario
+ * para a ../index.php, ou seja, para a Torre de Comando, mesmo com
+ * "Parametros de Diarias" marcado em Permissoes de Usuario.
+ */
+function runnerPermissaoDiariasTests(array &$summary): void
+{
+    global $appDir;
+
+    $telas = [
+        'gestao_diarias.php'     => '/diarias/gestao_diarias.php',
+        'bases_diarias.php'      => '/diarias/bases_diarias.php',
+        'parametros_diarias.php' => '/diarias/parametros_diarias.php',
+    ];
+
+    runnerRunCase('permissao-diarias', 'as tres telas de diarias conferem o perfil de acesso', function () use ($appDir, $telas): void {
+        foreach ($telas as $arquivo => $path) {
+            $src = runnerReadFile($appDir . '/diarias/' . $arquivo);
+
+            /* O caminho tem de ser o MESMO que esta no menu_estrutura.php e na
+               tabela menu_item: verificaPermissao compara menu_tx_path por
+               igualdade exata, entao '/gestao_diarias.php' sem a pasta nao
+               casa com nada e barraria todo mundo. */
+            runnerAssertContains("verificaPermissao('" . $path . "')", $src,
+                "A tela {$arquivo} parou de conferir a permissao do perfil.");
+        }
+    }, $summary);
+
+    runnerRunCase('permissao-diarias', 'o caminho conferido e o mesmo que o menu cadastra', function () use ($appDir, $telas): void {
+        $menu = runnerReadFile($appDir . '/menu_estrutura.php');
+        foreach ($telas as $arquivo => $path) {
+            runnerAssertContains('"' . $path . '"', $menu,
+                "O menu nao oferece mais {$path}: a permissao gravada nunca casaria com a tela.");
+        }
+    }, $summary);
+
+    runnerRunCase('permissao-diarias', 'parametros de diarias nao volta a travar em super admin', function () use ($appDir): void {
+        $src = runnerReadFile($appDir . '/diarias/parametros_diarias.php');
+
+        /* A trava antiga: conferia super admin e mandava para ../index.php.
+           Se ela voltar, o perfil deixa de valer e o usuario cai na Torre. */
+        runnerAssertTrue(
+            strpos($src, 'Acesso restrito a super administradores') === false,
+            'Voltou a trava fixa de super administrador na entrada da tela.'
+        );
+        runnerAssertTrue(
+            strpos($src, 'header("Location: ../index.php")') === false,
+            'Voltou o desvio para a ../index.php, que e o que leva a Torre de Comando.'
+        );
+
+        /* Mas a zeragem dos lancamentos NAO pode afrouxar junto: aquela apaga
+           dados, e continua exigindo super admin, senha e a palavra ZERAR. */
+        runnerAssertContains('function zerarLancamentosDiarias', $src, 'Sumiu a funcao de zerar lancamentos.');
+        runnerAssertContains('Apenas super administrador pode zerar os lancamentos', $src,
+            'A zeragem dos lancamentos deixou de exigir super administrador.');
+        runnerAssertContains("'ZERAR'", $src, 'A zeragem perdeu a confirmacao digitada.');
+        runnerAssertContains('diar_verificarSenhaUsuario', $src, 'A zeragem perdeu a confirmacao por senha.');
+    }, $summary);
+}
+
 function runnerCadastroSignatarioTests(array &$summary): void
 {
     global $appDir;
@@ -3918,6 +3982,9 @@ runnerOrdemSignatariosTests($summary);
 
 runnerPrintLine('Executando testes do cadastro de signatario externo...');
 runnerCadastroSignatarioTests($summary);
+
+runnerPrintLine('Executando testes de permissao das telas de diarias...');
+runnerPermissaoDiariasTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

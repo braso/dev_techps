@@ -175,6 +175,10 @@ function marcarPoiBase() {
 
 include_once "../conecta.php";
 
+/* Mesma correcao da gestao: a tela abria para qualquer usuario logado, com ou
+   sem "Bases de Diarias" no perfil. */
+verificaPermissao('/diarias/bases_diarias.php');
+
 diar_ensureSchema();
 
 $idUser = intval(db($_SESSION, 'user_nb_id', 0));

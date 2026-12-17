@@ -43,8 +43,11 @@ function dp_unidadeCampo($chave) {
 
 // Persiste os valores informados na tela de parametros.
 function dp_salvarParametros() {
-    if (!diar_isSuperAdmin()) {
-        return array('Apenas super administrador pode alterar os parametros.', true);
+    /* Quem o perfil deixa abrir a tela tambem pode salvar. Exigir super admin
+       so aqui fazia a tela abrir e recusar todo salvamento, o que e pior do
+       que nao abrir: parece que o sistema engoliu o que foi digitado. */
+    if (!usuarioPodeAcessar('/diarias/parametros_diarias.php')) {
+        return array('Sem permissao para alterar os parametros de diarias.', true);
     }
 
     $chavesPermitidas = array_keys(diar_parametrosPadrao());
@@ -143,11 +146,17 @@ include_once "../conecta.php";
 
 diar_ensureSchema();
 
-if (!diar_isSuperAdmin()) {
-    set_status("ERRO: Acesso restrito a super administradores.");
-    header("Location: ../index.php");
-    exit;
-}
+/* ── Quem pode abrir esta tela ────────────────────────────────────────
+   Aqui havia uma trava fixa de super administrador. O perfil de acesso podia
+   ter "Parametros de Diarias" marcado e a pessoa caia na ../index.php assim
+   mesmo - e era exatamente isso que mandava o usuario para a Torre de
+   Comando, sem mensagem nenhuma explicando por que.
+
+   Agora quem decide e o perfil, pela mesma tabela (perfil_menu_item) que a
+   tela de Permissoes de Usuario grava e que o menu ja usa para mostrar ou
+   esconder o item. A zeragem dos lancamentos, mais acima, continua exigindo
+   super administrador: aquela apaga dados e nao e so uma tela. */
+verificaPermissao('/diarias/parametros_diarias.php');
 
 list($mensagem, $erro) = dp_getFlash();
 $parametros = diar_buscarParametros();
