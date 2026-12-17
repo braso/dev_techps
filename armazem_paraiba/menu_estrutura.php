@@ -197,6 +197,19 @@
 				unset($paginas["whatsapp"]);
 			}
 
+			// Assistente Virtual (beta): mesma regra do WhatsApp, porque o portão da
+			// tela é o mesmo — ia_pode_ver_assistente() exige ASSISTENTE_ENABLED=1 no
+			// ambiente do tenant ALÉM do item marcado no perfil de acesso.
+			//
+			// Sem isto o menu oferecia o item para quem tinha a permissão marcada e a
+			// tela devolvia a pessoa para a bem_vindo.php, sem dizer por quê: o menu
+			// prometia uma coisa e o assistente cobrava outra. Quem decide continua
+			// sendo o .env do cliente; o que muda é o menu parar de oferecer o que
+			// aquele cliente ainda não tem.
+			if (!$ehSuperAdmin && trim(strval($_ENV["ASSISTENTE_ENABLED"] ?? "")) !== "1") {
+				unset($paginas["assistente"]);
+			}
+
 			// Criação automática de empresas: só no domínio mestre (PROVISIONAMENTO_HABILITADO=1 no .env)
 			if (trim(strval($_ENV["PROVISIONAMENTO_HABILITADO"] ?? "")) === "1") {
 				$paginas["cadastros"]["/provisionamento_empresa.php"] = "Nova Empresa (automático)";

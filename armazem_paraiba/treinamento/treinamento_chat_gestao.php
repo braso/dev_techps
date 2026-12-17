@@ -2,7 +2,12 @@
 	include_once __DIR__."/../load_env.php";
 	include_once __DIR__."/../conecta.php";
 	include_once __DIR__."/../check_permission.php";
-	verificaPermissao('/treinamento/cadastro_treinamento.php');
+	/* Confere o PRÓPRIO caminho. Antes pedia a permissão de
+	   "/treinamento/cadastro_treinamento.php" — o item "Gerenciar Treinamentos".
+	   Como o menu oferece "Conversas de Treinamentos" como item separado e a tela
+	   de Permissões de Usuário deixa marcar só ele, quem marcava só este item
+	   clicava e era devolvido, porque a tela cobrava o item do vizinho. */
+	verificaPermissao('/treinamento/treinamento_chat_gestao.php');
 
 	// =====================================================
 	// MÓDULO DE TREINAMENTO - Gestão de Conversas (Chat)

@@ -3822,6 +3822,66 @@ function runnerOrdemSignatariosTests(array &$summary): void
  * para a ../index.php, ou seja, para a Torre de Comando, mesmo com
  * "Parametros de Diarias" marcado em Permissoes de Usuario.
  */
+/**
+ * O menu promete o que a tela cumpre?
+ *
+ * O menu mostra um item quando perfil_menu_item tem perm_ver = 1 para aquele
+ * menu_tx_path. Se a tela de destino conferir OUTRA coisa, marcar a permissao
+ * nao garante acesso: a pessoa clica e e devolvida para a bem_vindo.php sem
+ * nenhuma explicacao. Foi assim no assistente e nas conversas de treinamento.
+ */
+function runnerPermissaoMenuCoerenteTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('permissao-menu', 'a tela confere o proprio caminho, nao o do vizinho', function () use ($appDir): void {
+        /* Cada par: a tela, e o caminho que ela TEM de conferir - o mesmo que o
+           menu oferece e que a tela de permissoes deixa marcar. */
+        $pares = [
+            '/treinamento/treinamento_chat_gestao.php' => '/treinamento/treinamento_chat_gestao.php',
+            '/diarias/gestao_diarias.php'              => '/diarias/gestao_diarias.php',
+            '/diarias/bases_diarias.php'               => '/diarias/bases_diarias.php',
+            '/diarias/parametros_diarias.php'          => '/diarias/parametros_diarias.php',
+        ];
+
+        foreach ($pares as $tela => $path) {
+            $src = runnerReadFile($appDir . $tela);
+            runnerAssertContains("verificaPermissao('" . $path . "')", $src,
+                "A tela {$tela} nao confere a permissao do proprio item do menu.");
+        }
+
+        /* O caso que deu o bug: as conversas de treinamento cobravam o item
+           "Gerenciar Treinamentos". Se voltar, quem marcou so as conversas e
+           barrado de novo. */
+        $chat = runnerReadFile($appDir . '/treinamento/treinamento_chat_gestao.php');
+        runnerAssertTrue(
+            strpos($chat, "verificaPermissao('/treinamento/cadastro_treinamento.php')") === false,
+            'As conversas de treinamento voltaram a cobrar a permissao de Gerenciar Treinamentos.'
+        );
+    }, $summary);
+
+    runnerRunCase('permissao-menu', 'o menu respeita os flags de beta dos modulos', function () use ($appDir): void {
+        $menu = runnerReadFile($appDir . '/menu_estrutura.php');
+
+        /* O portao da tela do assistente (ia_pode_ver_assistente) exige
+           ASSISTENTE_ENABLED=1 no ambiente do tenant ALEM do item no perfil.
+           O menu precisa esconder a secao quando o flag esta desligado, senao
+           oferece uma tela que ele mesmo nao consegue abrir. */
+        runnerAssertContains('ASSISTENTE_ENABLED', $menu,
+            'O menu parou de olhar o flag do assistente e volta a oferecer uma tela que nega a entrada.');
+        runnerAssertContains('unset($paginas["assistente"])', $menu,
+            'O menu nao esconde mais a secao do assistente com o beta desligado.');
+
+        /* O mesmo ja valia para o WhatsApp: e a regra da casa, nao um remendo. */
+        runnerAssertContains('WHATSAPP_ENABLED', $menu, 'Sumiu o flag do WhatsApp do menu.');
+        runnerAssertContains('unset($paginas["whatsapp"])', $menu, 'O menu parou de esconder o WhatsApp.');
+
+        /* Super Administrador nao tem perfil para marcar, entao ve sempre. */
+        runnerAssertContains('!$ehSuperAdmin && trim(strval($_ENV["ASSISTENTE_ENABLED"]', $menu,
+            'O assistente deixou de aparecer para o Super Administrador.');
+    }, $summary);
+}
+
 function runnerPermissaoDiariasTests(array &$summary): void
 {
     global $appDir;
@@ -3985,6 +4045,7 @@ runnerCadastroSignatarioTests($summary);
 
 runnerPrintLine('Executando testes de permissao das telas de diarias...');
 runnerPermissaoDiariasTests($summary);
+runnerPermissaoMenuCoerenteTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');
