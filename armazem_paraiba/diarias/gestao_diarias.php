@@ -316,6 +316,11 @@ function processar() { dg_processar(); }
 
 include_once "../conecta.php";
 
+/* A tela nao conferia permissao nenhuma: bastava estar logado. Quem nao tem
+   "Gestao de Diarias" no perfil nao ve o item no menu, mas abria a tela
+   digitando o endereco. Agora vale o perfil, como no resto do sistema. */
+verificaPermissao('/diarias/gestao_diarias.php');
+
 diar_ensureSchema();
 
 $idUser = intval(dg($_SESSION, 'user_nb_id', 0));

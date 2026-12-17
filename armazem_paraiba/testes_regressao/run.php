@@ -3203,6 +3203,63 @@ function runnerDsrViradaTests(array &$summary): void
         );
     }, $summary);
 
+    runnerRunCase('dsr-virada', 'feriado escalado so cai para a faixa comum sem a checkbox', function () use ($appDir): void {
+        /* O rebaixamento do feriado escalado entrou em 04/02/2026 e continua
+           valendo. A unica saida sem mexer em codigo e a checkbox de 28/04/2026:
+           se o "!\$abonarFeriadoEscala" sair da conta, nao ha mais como pagar a
+           faixa extraordinaria num feriado escalado. */
+        $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
+
+        runnerAssertContains('&& !$abonarFeriadoEscala);', $fonte,
+            'A checkbox parou de desligar o rebaixamento do feriado escalado.');
+        runnerAssertContains('$ehDomingoFeriadoFacultativo = false;', $fonte,
+            'Sumiu o rebaixamento do feriado escalado -- se foi de proposito, este teste e que esta velho.');
+
+        /* A faixa sai da jornada prevista LIMPA. Comparar o campo de tela, que
+           leva icone de abono grudado na frente, dava falso justamente no dia
+           de feriado trabalhado, e as horas iam para 50%. Foi bug de verdade. */
+        runnerAssertContains('$jornadaPrevistaNum = $jornadaPrevista;', $fonte,
+            'O valor limpo da jornada prevista sumiu: a faixa volta a depender do campo com HTML.');
+        runnerAssertContains('if(($jornadaPrevistaNum == "00:00" || $ehDomingoFeriadoFacultativo)){', $fonte,
+            'A condicao da faixa extraordinaria mudou de forma.');
+    }, $summary);
+
+    runnerRunCase('dsr-virada', 'a checkbox do parametro diz em que faixa o feriado cai', function () use ($appDir): void {
+        /* O rotulo falava em "abonar" e em "jornada prevista zerada" e nunca em
+           faixa de pagamento. O efeito que interessa a quem configura e o
+           percentual, e era justamente o que a tela nao dizia. */
+        $fonte = runnerReadFile($appDir . '/cadastro_parametro.php');
+
+        runnerAssertContains('Feriado trabalhado paga a faixa extraordinária', $fonte,
+            'O rotulo da checkbox voltou a nao dizer em que faixa o feriado cai.');
+        runnerAssertTrue(
+            strpos($fonte, 'Abonar feriados automaticamente na escala') === false,
+            'O rotulo antigo voltou: ele nao menciona faixa nenhuma.'
+        );
+
+        /* Os dois lados do interruptor precisam estar escritos: so "marcado"
+           deixa o leitor adivinhando o que acontece ao desmarcar. */
+        runnerAssertContains('feriado trabalhado paga a faixa extraordinária (100%)', $fonte,
+            'Sumiu a explicacao do estado marcado.');
+        runnerAssertContains('conta como dia normal de trabalho e paga a faixa comum (50%)', $fonte,
+            'Sumiu a explicacao do estado desmarcado.');
+
+        /* O desmarcado so faz sentido com o motivo: e a CCT que trata a escala
+           como regime proprio. Sem isso a tela parece oferecer um desconto. */
+        runnerAssertContains('CCT', $fonte,
+            'A explicacao do desmarcado parou de dizer que o caso e de CCT.');
+
+        /* O terceiro caso nao e obvio nem pela regra nem pelo rotulo: feriado
+           que cai na folga do ciclo paga a extraordinaria dos dois lados do
+           interruptor, e quem muda isso e o percentual do dia da escala. */
+        runnerAssertContains('folga do ciclo paga a extraordinária', $fonte,
+            'Sumiu o caso do feriado que cai em dia de folga.');
+
+        /* Os dois rotulos de estado, sem depender de como estao formatados. */
+        runnerAssertContains('<b>Marcado', $fonte, 'Sumiu o rotulo do estado marcado.');
+        runnerAssertContains('<b>Desmarcado', $fonte, 'Sumiu o rotulo do estado desmarcado.');
+    }, $summary);
+
     runnerRunCase('dsr-virada', 'a jornada depois da meia-noite nao muda de faixa sozinha', function () use ($appDir): void {
         $fonte = runnerReadFile($appDir . '/funcoes_ponto.php');
 
@@ -3756,6 +3813,70 @@ function runnerOrdemSignatariosTests(array &$summary): void
  *
  * Gravar o 2o signatário sem RG dava HTTP 500 em branco. Duas causas somadas.
  */
+/**
+ * Permissao das telas de Diarias.
+ *
+ * As tres telas do modulo nasceram fora do sistema de permissao: duas nao
+ * conferiam nada (bastava estar logado) e a de parametros tinha uma trava fixa
+ * de super administrador que ignorava o perfil - era ela que mandava o usuario
+ * para a ../index.php, ou seja, para a Torre de Comando, mesmo com
+ * "Parametros de Diarias" marcado em Permissoes de Usuario.
+ */
+function runnerPermissaoDiariasTests(array &$summary): void
+{
+    global $appDir;
+
+    $telas = [
+        'gestao_diarias.php'     => '/diarias/gestao_diarias.php',
+        'bases_diarias.php'      => '/diarias/bases_diarias.php',
+        'parametros_diarias.php' => '/diarias/parametros_diarias.php',
+    ];
+
+    runnerRunCase('permissao-diarias', 'as tres telas de diarias conferem o perfil de acesso', function () use ($appDir, $telas): void {
+        foreach ($telas as $arquivo => $path) {
+            $src = runnerReadFile($appDir . '/diarias/' . $arquivo);
+
+            /* O caminho tem de ser o MESMO que esta no menu_estrutura.php e na
+               tabela menu_item: verificaPermissao compara menu_tx_path por
+               igualdade exata, entao '/gestao_diarias.php' sem a pasta nao
+               casa com nada e barraria todo mundo. */
+            runnerAssertContains("verificaPermissao('" . $path . "')", $src,
+                "A tela {$arquivo} parou de conferir a permissao do perfil.");
+        }
+    }, $summary);
+
+    runnerRunCase('permissao-diarias', 'o caminho conferido e o mesmo que o menu cadastra', function () use ($appDir, $telas): void {
+        $menu = runnerReadFile($appDir . '/menu_estrutura.php');
+        foreach ($telas as $arquivo => $path) {
+            runnerAssertContains('"' . $path . '"', $menu,
+                "O menu nao oferece mais {$path}: a permissao gravada nunca casaria com a tela.");
+        }
+    }, $summary);
+
+    runnerRunCase('permissao-diarias', 'parametros de diarias nao volta a travar em super admin', function () use ($appDir): void {
+        $src = runnerReadFile($appDir . '/diarias/parametros_diarias.php');
+
+        /* A trava antiga: conferia super admin e mandava para ../index.php.
+           Se ela voltar, o perfil deixa de valer e o usuario cai na Torre. */
+        runnerAssertTrue(
+            strpos($src, 'Acesso restrito a super administradores') === false,
+            'Voltou a trava fixa de super administrador na entrada da tela.'
+        );
+        runnerAssertTrue(
+            strpos($src, 'header("Location: ../index.php")') === false,
+            'Voltou o desvio para a ../index.php, que e o que leva a Torre de Comando.'
+        );
+
+        /* Mas a zeragem dos lancamentos NAO pode afrouxar junto: aquela apaga
+           dados, e continua exigindo super admin, senha e a palavra ZERAR. */
+        runnerAssertContains('function zerarLancamentosDiarias', $src, 'Sumiu a funcao de zerar lancamentos.');
+        runnerAssertContains('Apenas super administrador pode zerar os lancamentos', $src,
+            'A zeragem dos lancamentos deixou de exigir super administrador.');
+        runnerAssertContains("'ZERAR'", $src, 'A zeragem perdeu a confirmacao digitada.');
+        runnerAssertContains('diar_verificarSenhaUsuario', $src, 'A zeragem perdeu a confirmacao por senha.');
+    }, $summary);
+}
+
 function runnerCadastroSignatarioTests(array &$summary): void
 {
     global $appDir;
@@ -3861,6 +3982,9 @@ runnerOrdemSignatariosTests($summary);
 
 runnerPrintLine('Executando testes do cadastro de signatario externo...');
 runnerCadastroSignatarioTests($summary);
+
+runnerPrintLine('Executando testes de permissao das telas de diarias...');
+runnerPermissaoDiariasTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');
