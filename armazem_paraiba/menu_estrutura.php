@@ -192,21 +192,37 @@
 				$paginas["cadastros"]["/cadastro_comunicado.php"] = "Comunicado";
 			}
 
-			// Módulo CRM - TECHPS (WhatsApp): visível se habilitado no .env do tenant, e SEMPRE visível para Super Administrador.
-			if (!$ehSuperAdmin && trim(strval($_ENV["WHATSAPP_ENABLED"] ?? "")) !== "1") {
+			/* ── Módulos ligados por .env: CRM - TECHPS (WhatsApp) e Assistente ──
+			   O flag do tenant liga o módulo para todo mundo daquele cliente. Mas o
+			   perfil de acesso vale POR SI: quem tem o item marcado em Permissões de
+			   Usuário entra mesmo com o flag desligado — era o caso de marcar o item,
+			   confiar, e ele não aparecer no menu, sem nada dizendo por quê.
+
+			   Não vale para as telas presas a /techps e /demo (Comunicado, Gestão e
+			   Dashboard de Suporte): aquelas são da TechPS, não do cliente, e seguem
+			   como estavam.
+
+			   A conferência é do item EXPLÍCITO no perfil (temPermissaoMenu), não do
+			   atalho de nível "Administrador". Assim um cliente que nunca contratou o
+			   módulo não o ganha de brinde só por ter administradores. */
+			$moduloLiberadoPorPerfil = function(string $flag, array $itens) use ($ehSuperAdmin): bool {
+				if ($ehSuperAdmin) { return true; }
+				if (trim(strval($_ENV[$flag] ?? "")) === "1") { return true; }
+				if (!function_exists('temPermissaoMenu')) { return false; }
+				foreach ($itens as $caminho) {
+					if (temPermissaoMenu($caminho)) { return true; }
+				}
+				return false;
+			};
+
+			if (!$moduloLiberadoPorPerfil("WHATSAPP_ENABLED", array_keys($paginas["whatsapp"] ?? []))) {
 				unset($paginas["whatsapp"]);
 			}
 
-			// Assistente Virtual (beta): mesma regra do WhatsApp, porque o portão da
-			// tela é o mesmo — ia_pode_ver_assistente() exige ASSISTENTE_ENABLED=1 no
-			// ambiente do tenant ALÉM do item marcado no perfil de acesso.
-			//
-			// Sem isto o menu oferecia o item para quem tinha a permissão marcada e a
-			// tela devolvia a pessoa para a bem_vindo.php, sem dizer por quê: o menu
-			// prometia uma coisa e o assistente cobrava outra. Quem decide continua
-			// sendo o .env do cliente; o que muda é o menu parar de oferecer o que
-			// aquele cliente ainda não tem.
-			if (!$ehSuperAdmin && trim(strval($_ENV["ASSISTENTE_ENABLED"] ?? "")) !== "1") {
+			// Assistente Virtual: mesma regra do WhatsApp acima, e o portão da tela
+			// (ia_pode_ver_assistente) foi alinhado a ela, para o menu e a tela não
+			// voltarem a discordar.
+			if (!$moduloLiberadoPorPerfil("ASSISTENTE_ENABLED", array_keys($paginas["assistente"] ?? []))) {
 				unset($paginas["assistente"]);
 			}
 

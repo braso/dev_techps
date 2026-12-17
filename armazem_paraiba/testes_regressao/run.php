@@ -3860,25 +3860,40 @@ function runnerPermissaoMenuCoerenteTests(array &$summary): void
         );
     }, $summary);
 
-    runnerRunCase('permissao-menu', 'o menu respeita os flags de beta dos modulos', function () use ($appDir): void {
+    runnerRunCase('permissao-menu', 'o item marcado no perfil vale mesmo com o flag do .env desligado', function () use ($appDir): void {
         $menu = runnerReadFile($appDir . '/menu_estrutura.php');
 
-        /* O portao da tela do assistente (ia_pode_ver_assistente) exige
-           ASSISTENTE_ENABLED=1 no ambiente do tenant ALEM do item no perfil.
-           O menu precisa esconder a secao quando o flag esta desligado, senao
-           oferece uma tela que ele mesmo nao consegue abrir. */
-        runnerAssertContains('ASSISTENTE_ENABLED', $menu,
-            'O menu parou de olhar o flag do assistente e volta a oferecer uma tela que nega a entrada.');
-        runnerAssertContains('unset($paginas["assistente"])', $menu,
-            'O menu nao esconde mais a secao do assistente com o beta desligado.');
+        /* Os dois modulos ligados por .env passam pelo mesmo portao, e o portao
+           aceita TRES caminhos: super admin, flag do tenant, ou o item marcado
+           no perfil. O terceiro e o que faltava: marcar a permissao e nao ter
+           acesso e o defeito que isto conserta. */
+        runnerAssertContains('$moduloLiberadoPorPerfil', $menu,
+            'Sumiu o portao unico dos modulos ligados por .env.');
+        runnerAssertContains('temPermissaoMenu($caminho)', $menu,
+            'O menu voltou a ignorar o item marcado no perfil e so olhar o flag do .env.');
+        runnerAssertContains('$moduloLiberadoPorPerfil("WHATSAPP_ENABLED"', $menu, 'O WhatsApp saiu do portao comum.');
+        runnerAssertContains('$moduloLiberadoPorPerfil("ASSISTENTE_ENABLED"', $menu, 'O assistente saiu do portao comum.');
 
-        /* O mesmo ja valia para o WhatsApp: e a regra da casa, nao um remendo. */
-        runnerAssertContains('WHATSAPP_ENABLED', $menu, 'Sumiu o flag do WhatsApp do menu.');
-        runnerAssertContains('unset($paginas["whatsapp"])', $menu, 'O menu parou de esconder o WhatsApp.');
+        /* Super Administrador nao tem perfil onde marcar, entao ve sempre. */
+        runnerAssertContains('if ($ehSuperAdmin) { return true; }', $menu,
+            'O Super Administrador deixou de ver os modulos ligados por .env.');
 
-        /* Super Administrador nao tem perfil para marcar, entao ve sempre. */
-        runnerAssertContains('!$ehSuperAdmin && trim(strval($_ENV["ASSISTENTE_ENABLED"]', $menu,
-            'O assistente deixou de aparecer para o Super Administrador.');
+        /* A tela tem de concordar com o menu, senao volta o bounce silencioso
+           para a bem_vindo.php. */
+        $ia = runnerReadFile($appDir . '/assistente_virtual/lib/config.php');
+        runnerAssertContains("temPermissaoMenu('/assistente_virtual/index.php')", $ia,
+            'O portao da tela do assistente voltou a exigir o flag alem da permissao.');
+    }, $summary);
+
+    runnerRunCase('permissao-menu', 'as telas presas a /techps e /demo continuam presas', function () use ($appDir): void {
+        /* Decisao do dono do produto: Comunicado, Gestao e Dashboard de Suporte
+           sao telas da TechPS, nao do cliente. Nao entram na regra acima. */
+        $menu = runnerReadFile($appDir . '/menu_estrutura.php');
+
+        runnerAssertContains('$showComunicado = (strpos($path, "/techps") !== false)', $menu,
+            'O Comunicado deixou de ser restrito ao dominio techps.');
+        runnerAssertContains('strpos($path, "/techps") !== false || strpos($path, "/demo") !== false', $menu,
+            'A Gestao/Dashboard de Suporte deixou de ser restrita a techps e demo.');
     }, $summary);
 }
 

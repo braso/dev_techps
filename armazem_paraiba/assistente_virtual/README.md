@@ -110,7 +110,9 @@ Cada cliente tem uma pasta e um banco MySQL próprios. O código é o mesmo, mas
    ASSISTENTE_OLLAMA_URL = http://127.0.0.1:11434
    ```
    e mantenha o Ollama rodando com os modelos `qwen2.5:1.5b` e `qwen2.5:3b`.
-   Enquanto `ASSISTENTE_ENABLED = 0`, o widget não aparece para os usuários; o **Super Administrador sempre vê**, porque não tem perfil de acesso para marcar o item. Para liberar um beta tester não-admin, defina `1` no ambiente efetivo daquele tenant e marque o perfil dele em **Cadastros > Perfil de Acesso > Assistente Virtual**.
+   `ASSISTENTE_ENABLED = 1` liga o assistente para o cliente inteiro. Com `0`, ainda entra quem tiver o item **Assistente Virtual** marcado em **Cadastros > Perfil de Acesso** — a permissão vale por si, e é assim que se libera um beta tester sem ligar o módulo para todo mundo. O **Super Administrador sempre vê**, porque não tem perfil de acesso onde marcar o item.
+
+   O atalho de nível "Administrador" não basta: sem o item marcado e com o flag em `0`, o administrador também fica de fora. É de propósito — um cliente que nunca ligou o módulo não o ganha só por ter administradores.
 3. Depois do deploy, na raiz do deploy (`/home/tech1694/public_html/gestaodeponto`), rode uma vez o script que percorre os tenants:
    ```bash
    bash deploy_assistente_tenants.sh
@@ -141,7 +143,7 @@ A migração registra:
 - `/assistente_virtual/index.php` — **Assistente Virtual** (acesso beta controlado por perfil).
 - `/assistente_virtual/admin.php` — **Base de Conhecimento (IA)** (perfis administrativos).
 
-**Beta:** o Super Administrador sempre vê o assistente, pois não possui perfil de acesso para marcar o item. Para os demais usuários, o widget só aparece com `ASSISTENTE_ENABLED=1` e o item **Assistente Virtual** marcado no perfil. Não há liberação automática por nível operacional. O conteúdo continua filtrado por `menu_path` e `chk_tx_perfis`; uma rotina administrativa não é respondida para um funcionário.
+**Beta:** o Super Administrador sempre vê o assistente, pois não possui perfil de acesso para marcar o item. Para os demais, basta **uma** das duas: `ASSISTENTE_ENABLED=1` no ambiente do cliente, ou o item **Assistente Virtual** marcado no perfil de acesso. Não há liberação automática por nível operacional. O conteúdo continua filtrado por `menu_path` e `chk_tx_perfis`; uma rotina administrativa não é respondida para um funcionário.
 
 Quando o **CRM - TECHPS** também está ativo, o botão do assistente fica ao lado do botão do WhatsApp, sem sobrepor os ícones. O painel do assistente abre acima dos dois botões.
 

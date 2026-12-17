@@ -120,6 +120,14 @@ if (!function_exists('ia_pode_ver_assistente')) {
         if (function_exists('ehSuperAdmin') && ehSuperAdmin()) {
             return true;
         }
+        /* O item marcado no perfil de acesso vale por si. Antes o flag do tenant
+           era obrigatório ALÉM da permissão, e o resultado era marcar "Assistente
+           Virtual" em Permissões de Usuário e continuar sem acesso, sem nenhuma
+           mensagem dizendo o motivo. O flag continua existindo para ligar o
+           módulo para o cliente inteiro de uma vez. */
+        if (function_exists('temPermissaoMenu') && temPermissaoMenu('/assistente_virtual/index.php')) {
+            return true;
+        }
         return ia_env('ASSISTENTE_ENABLED', '0') === '1' && ia_pode_usar();
     }
 }

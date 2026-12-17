@@ -13,6 +13,11 @@ function ehSuperAdmin(): bool {
 function usuarioPodeAcessar($path): bool {
     return (bool)($GLOBALS['ia_teste_perfil'] ?? false);
 }
+/* O item EXPLÍCITO no perfil de acesso. Diferente do usuarioPodeAcessar, que
+   também devolve true pelo atalho de nível "Administrador". */
+function temPermissaoMenu($path): bool {
+    return (bool)($GLOBALS['ia_teste_item_marcado'] ?? false);
+}
 
 require_once dirname(__DIR__) . '/lib/config.php';
 
@@ -33,9 +38,15 @@ $_ENV['ASSISTENTE_ENABLED'] = '0';
 check('Super Admin vê com flag 0', ia_pode_ver_assistente());
 
 $GLOBALS['ia_teste_super'] = false;
+$GLOBALS['ia_teste_item_marcado'] = false;
 $_SESSION = ['user_tx_nivel' => 'Administrador'];
 $_ENV['ASSISTENTE_ENABLED'] = '0';
-check('Administrador não vê com flag 0', !ia_pode_ver_assistente());
+/* Administrador SEM o item marcado continua de fora com o flag 0: um cliente
+   que nunca ligou o módulo não o ganha só por ter administradores. */
+check('Administrador sem o item marcado não vê com flag 0', !ia_pode_ver_assistente());
+$GLOBALS['ia_teste_item_marcado'] = true;
+check('Administrador COM o item marcado vê mesmo com flag 0', ia_pode_ver_assistente());
+$GLOBALS['ia_teste_item_marcado'] = false;
 $_ENV['ASSISTENTE_ENABLED'] = '1';
 check('Administrador vê com flag 1', ia_pode_ver_assistente());
 
@@ -45,8 +56,14 @@ $_ENV['ASSISTENTE_ENABLED'] = '1';
 check('Funcionário sem perfil não vê', !ia_pode_ver_assistente());
 $GLOBALS['ia_teste_perfil'] = true;
 check('Funcionário com perfil vê', ia_pode_ver_assistente());
+/* Regra nova: o item marcado no perfil vale por si, sem depender do flag.
+   Antes isto era o contrário, e o resultado era marcar a permissão e continuar
+   sem acesso, sem nenhuma mensagem explicando. */
 $_ENV['ASSISTENTE_ENABLED'] = '0';
-check('Funcionário com perfil não vê com flag 0', !ia_pode_ver_assistente());
+$GLOBALS['ia_teste_item_marcado'] = true;
+check('Funcionário com o item marcado vê mesmo com flag 0', ia_pode_ver_assistente());
+$GLOBALS['ia_teste_item_marcado'] = false;
+check('Funcionário sem o item marcado não vê com flag 0', !ia_pode_ver_assistente());
 
 echo $falhas === 0 ? "\nTodos os testes passaram.\n" : "\n{$falhas} teste(s) falharam.\n";
 exit($falhas === 0 ? 0 : 1);

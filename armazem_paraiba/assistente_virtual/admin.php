@@ -139,7 +139,7 @@ cabecalho('Base de Conhecimento (IA)');
     </div>
 
     <div class="ia-aviso">
-        <strong>Beta:</strong> o Super Administrador sempre vê o assistente, pois não possui perfil de acesso para marcar o item. Para os demais usuários, o widget só aparece com <code>ASSISTENTE_ENABLED=1</code>; perfis não administrativos também precisam do item <strong>Assistente Virtual</strong> em <strong>Cadastros &gt; Perfil de Acesso</strong>.
+        <strong>Beta:</strong> o Super Administrador sempre vê o assistente, pois não possui perfil de acesso para marcar o item. Para os demais, basta <strong>uma</strong> das duas: <code>ASSISTENTE_ENABLED=1</code> no ambiente do cliente, ou o item <strong>Assistente Virtual</strong> marcado em <strong>Cadastros &gt; Perfil de Acesso</strong>.
     </div>
 
     <?php if ((int)$stats['chunks'] === 0): ?>
