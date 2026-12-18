@@ -134,6 +134,22 @@ O que mudou:
 - Depois de cada anexo, um `SELECT` relê o que ficou gravado. É o que separa
   "subiu e salvou" de "subiu e sumiu", a confusão que gerou esta correção.
 
+## 18/12/2026 — a mensagem continuava aparecendo mesmo com a coluna criada
+
+A causa do `ALTER` que "nunca rodava" apareceu: o `contex20/funcoes.php`
+(include do `conecta.php`) executa o dispatcher da ação ou o `index()` e
+termina com `exit()` ainda durante o include da linha 13. O
+`$colunaRubrica = funcionarioGarantirColuna(...)` na linha 54, depois do
+`include "conecta.php"`, nunca era executado. Resultado: `$colunaRubrica`
+ficava `null` em toda tela/ação, o aviso "Indisponível neste banco" aparecia
+sempre e o `cadastrarMotorista()` recusava o upload mesmo com a coluna
+existindo.
+
+Agora a conferência é feita por `funcionarioColunaRubrica()`, chamada dentro de
+`visualizarCadastro()` e `cadastrarMotorista()`, com cache na própria
+requisição. Em `tech1694_transcopel` a coluna já foi criada manualmente
+(`ALTER TABLE entidade ADD COLUMN enti_tx_rubrica VARCHAR(255) DEFAULT NULL`).
+
 ## 09/12/2026 — posicionar por clique e tamanho da letra do texto livre
 
 ### O botão solta a marca longe

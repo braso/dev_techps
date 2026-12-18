@@ -51,7 +51,17 @@
 		return ["ok" => true, "erro" => ""];
 	}
 
-	$colunaRubrica = funcionarioGarantirColuna("entidade", "enti_tx_rubrica", "VARCHAR(255) DEFAULT NULL");
+	/* O dispatcher do contex20/funcoes.php roda durante o include do
+	   conecta.php e termina com exit() antes de o arquivo continuar. Por isso
+	   a conferência da coluna não pode ficar no corpo do arquivo: precisa ser
+	   chamada de dentro de cada ação/tela que usa a rubrica. */
+	function funcionarioColunaRubrica(): array {
+		static $resultado = null;
+		if($resultado === null){
+			$resultado = funcionarioGarantirColuna("entidade", "enti_tx_rubrica", "VARCHAR(255) DEFAULT NULL");
+		}
+		return $resultado;
+	}
 
 
 	function carregarJS(){
@@ -608,6 +618,7 @@
 	function cadastrarMotorista(){
 		global $a_mod;
 
+		$colunaRubrica = funcionarioColunaRubrica();
 		ensureEntidadeResponsavelSchema();
 		ensureEntidadeBpoSchema();
 
@@ -1698,7 +1709,7 @@
 			$btnAlterarRfid = "&nbsp;&nbsp;<small style='color:red;'>(Ative o usuário para vincular crachá)</small>";
 		}
 
-		global $colunaRubrica;
+		$colunaRubrica = funcionarioColunaRubrica();
 		if(empty($colunaRubrica["ok"])){
 			/* Dizer isto aqui, e não só depois de enviar: a pessoa escolhia o
 			   arquivo, via "foi enviado" e descobria o problema dias depois,
