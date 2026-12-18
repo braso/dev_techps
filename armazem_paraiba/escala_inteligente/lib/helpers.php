@@ -289,6 +289,173 @@ if (!function_exists('esci_operacao')) {
     }
 }
 
+if (!function_exists('esci_janela_operacao_funcao')) {
+    /**
+     * Janela efetiva de funcionamento por dia da semana para uma função:
+     * interseção do horário da operação com o horário próprio da função.
+     * Retorna [dia => ['abre' => min, 'fecha' => min] | null].
+     */
+    function esci_janela_operacao_funcao(array $operacao, ?array $funcao = null): array
+    {
+        $temProprio = $funcao
+            && intval($funcao["esci_tx_horarioProprio"] ?? 0) === 1;
+        $propAbre = $temProprio ? max(0, min(1440, intval($funcao["esci_nb_abreMin"] ?? 0))) : 0;
+        $propFecha = $temProprio ? max(0, min(1440, intval($funcao["esci_nb_fechaMin"] ?? 1440))) : 1440;
+        if ($temProprio && $propFecha <= $propAbre) {
+            // Janela própria inválida: mantém o mesmo critério da demanda e
+            // ignora a janela própria, seguindo o horário da operação.
+            $temProprio = false;
+            $propAbre = 0;
+            $propFecha = 1440;
+        }
+        $diasProprios = null;
+        if ($temProprio) {
+            $diasProprios = [];
+            foreach (explode(",", strval($funcao["esci_tx_diasProprios"] ?? "0,1,2,3,4,5,6")) as $diaFuncao) {
+                $diaFuncao = intval($diaFuncao);
+                if ($diaFuncao >= 0 && $diaFuncao <= 6) {
+                    $diasProprios[$diaFuncao] = true;
+                }
+            }
+            if (empty($diasProprios)) {
+                $diasProprios = array_fill_keys(range(0, 6), true);
+            }
+        }
+
+        $janelas = [];
+        for ($d = 0; $d < 7; $d++) {
+            $op = $operacao[$d] ?? null;
+            if (!$op || empty($op["aberto"])) {
+                $janelas[$d] = null;
+                continue;
+            }
+            if ($diasProprios !== null && !isset($diasProprios[$d])) {
+                $janelas[$d] = null;
+                continue;
+            }
+            $is24 = !empty($op["24h"]);
+            $ini = $is24 ? 0 : max(0, min(1440, intval($op["abre"] ?? 0)));
+            $fim = $is24 ? 1440 : max(0, min(1440, intval($op["fecha"] ?? 1440)));
+            if ($temProprio) {
+                $ini = max($ini, $propAbre);
+                $fim = min($fim, $propFecha);
+            }
+            $janelas[$d] = $fim > $ini ? ["abre" => $ini, "fecha" => $fim] : null;
+        }
+        return $janelas;
+    }
+}
+
+if (!function_exists('esci_turno_cabe_janela')) {
+    /**
+     * Verifica se a presença de um turno fica inteira dentro do funcionamento
+     * efetivo em todos os dias em que ele trabalha. Turnos que cruzam a
+     * meia-noite só são aceitos se o dia atual e o seguinte estiverem abertos
+     * no trecho invadido (ex.: operação 24h).
+     */
+    function esci_turno_cabe_janela(array $dias, int $inicioMin, float $presencaHoras, array $janelas): bool
+    {
+        $presencaMin = intval(round($presencaHoras * 60));
+        if (empty($dias) || $presencaMin <= 0) {
+            return false;
+        }
+        $inicioMin = (($inicioMin % 1440) + 1440) % 1440;
+        $fimAbs = $inicioMin + $presencaMin;
+
+        foreach ($dias as $dia) {
+            $dia = intval($dia);
+            if ($dia < 0 || $dia > 6) {
+                return false;
+            }
+            $janela = $janelas[$dia] ?? null;
+            if (!$janela) {
+                return false;
+            }
+            $abre = intval($janela["abre"] ?? 0);
+            $fecha = intval($janela["fecha"] ?? 0);
+            if ($fimAbs <= 1440) {
+                if ($inicioMin < $abre || $fimAbs > $fecha) {
+                    return false;
+                }
+            } else {
+                // O trecho antes da meia-noite precisa caber no dia que abre e
+                // o trecho após a meia-noite no dia seguinte.
+                if ($fecha < 1440 || $inicioMin < $abre) {
+                    return false;
+                }
+                $resto = $fimAbs - 1440;
+                $janelaSeguinte = $janelas[($dia + 1) % 7] ?? null;
+                if (!$janelaSeguinte) {
+                    return false;
+                }
+                if (intval($janelaSeguinte["abre"] ?? 0) > 0 || $resto > intval($janelaSeguinte["fecha"] ?? 0)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}
+
+if (!function_exists('esci_horarios_inicio_candidatos')) {
+    /**
+     * Horários de início que fazem sentido para a operação: âncoras da
+     * abertura/fechamento, grade de hora em hora e transições da demanda
+     * (início e fim de faixa). Depois cada regime filtra os que cabem na
+     * janela efetiva.
+     */
+    function esci_horarios_inicio_candidatos(array $janelas, float $presencaHoras, array $req = []): array
+    {
+        $presencaMin = intval(round($presencaHoras * 60));
+        $starts = [];
+        $add = function ($minuto) use (&$starts) {
+            $minuto = intval($minuto);
+            if ($minuto >= 0 && $minuto < 1440) {
+                $starts[$minuto] = true;
+            }
+        };
+
+        foreach ($janelas as $janela) {
+            if (!$janela) {
+                continue;
+            }
+            $add(intval($janela["abre"] ?? 0));
+            if (intval($janela["fecha"] ?? 0) >= $presencaMin) {
+                $add(intval($janela["fecha"]) - $presencaMin);
+            }
+        }
+
+        // Grade de referência para dar flexibilidade mesmo com demanda plana.
+        // As transições da demanda abaixo entram nos minutos exatos.
+        for ($minuto = 0; $minuto < 1440; $minuto += 120) {
+            $add($minuto);
+        }
+
+        // Transições da demanda: começa quando a demanda sobe ou termina
+        // quando ela cai (buckets de 30 minutos).
+        if (!empty($req) && count($req) >= 336) {
+            $bucket = 30;
+            for ($d = 0; $d < 7; $d++) {
+                for ($b = 1; $b < 48; $b++) {
+                    $idx = $d * 48 + $b;
+                    $anterior = floatval($req[$idx - 1] ?? 0);
+                    $atual = floatval($req[$idx] ?? 0);
+                    if (abs($atual - $anterior) > 0.001) {
+                        $minuto = $b * $bucket;
+                        $add($minuto);
+                        if ($minuto - $presencaMin >= 0) {
+                            $add($minuto - $presencaMin);
+                        }
+                    }
+                }
+            }
+        }
+
+        ksort($starts);
+        return array_keys($starts);
+    }
+}
+
 if (!function_exists('esci_funcoes')) {
     function esci_funcoes(int $cenarioId): array
     {

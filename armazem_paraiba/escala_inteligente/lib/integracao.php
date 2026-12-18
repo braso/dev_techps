@@ -679,13 +679,71 @@ if (!function_exists('esci_escala_cadastro_trabalha_no_dia')) {
     }
 }
 
-if (!function_exists('esci_horario_padrao_5x2')) {
+if (!function_exists('esci_ajustar_horario_janela')) {
     /**
-     * Horário de trabalho para o modo cadastro. Usa o horário já cadastrado;
-     * se não existir, monta um turno padrão a partir da jornada diária.
-     * Com base 42h + acordo para 8h24, ajusta a jornada efetiva para 8h24/dia.
+     * Mantém o horário se ele cabe no funcionamento; se não cabe (ex.: turno
+     * noturno 23–08 numa operação 05–22), desloca o turno para dentro da
+     * janela preservando a presença e o intervalo.
      */
-    function esci_horario_padrao_5x2(array $funcionario, ?array $cenario = null): array
+    function esci_ajustar_horario_janela(int $inicio, int $fim, int $intervalo, array $dias, array $janelas): array
+    {
+        $inicio = (($inicio % 1440) + 1440) % 1440;
+        $fim = (($fim % 1440) + 1440) % 1440;
+        $presencaMin = esci_duracao_presenca_min($inicio, $fim);
+        if ($presencaMin <= 0) {
+            return ["inicio" => $inicio, "fim" => $fim, "intervalo" => $intervalo, "ajustado" => false];
+        }
+        $presencaHoras = $presencaMin / 60.0;
+        if (empty($janelas) || empty($dias) || esci_turno_cabe_janela($dias, $inicio, $presencaHoras, $janelas)) {
+            return ["inicio" => $inicio, "fim" => $fim, "intervalo" => $intervalo, "ajustado" => false];
+        }
+
+        $starts = esci_horarios_inicio_candidatos($janelas, $presencaHoras, []);
+        $viaveis = [];
+        foreach ($starts as $inicioCandidato) {
+            if (esci_turno_cabe_janela($dias, $inicioCandidato, $presencaHoras, $janelas)) {
+                $viaveis[] = intval($inicioCandidato);
+            }
+        }
+        $melhor = null;
+        if (!empty($viaveis)) {
+            $minimo = min($viaveis);
+            $maximo = max($viaveis);
+            // Prefere "empurrar" o turno para o limite mais próximo da janela
+            // (ex.: 23–08 vira 13–22 numa operação 05–22).
+            $alvo = max($minimo, min($maximo, $inicio));
+            if (esci_turno_cabe_janela($dias, $alvo, $presencaHoras, $janelas)) {
+                $melhor = $alvo;
+            } else {
+                $melhorDist = PHP_INT_MAX;
+                foreach ($viaveis as $viavel) {
+                    $dist = esci_distancia_horario($viavel, $inicio);
+                    if ($dist < $melhorDist || ($dist === $melhorDist && $viavel > $melhor)) {
+                        $melhorDist = $dist;
+                        $melhor = $viavel;
+                    }
+                }
+            }
+        }
+        if ($melhor === null) {
+            return ["inicio" => $inicio, "fim" => $fim, "intervalo" => $intervalo, "ajustado" => false, "sem_encaixe" => true];
+        }
+
+        return [
+            "inicio" => $melhor,
+            "fim" => ($melhor + $presencaMin) % 1440,
+            "intervalo" => $intervalo,
+            "ajustado" => true,
+        ];
+    }
+}
+
+if (!function_exists('esci_horario_base_5x2')) {
+    /**
+     * Horário bruto do funcionário antes de encaixar no funcionamento:
+     * cadastro (ou turno padrão) já com o ajuste opcional de 8h24.
+     */
+    function esci_horario_base_5x2(array $funcionario, ?array $cenario = null): array
     {
         // Base 42h + acordo para 8h24: o 5x2 do cadastro também passa a usar
         // 8h24/dia a partir de 16/12/2026, mesmo que o cadastro tenha 8h/dia.
@@ -710,40 +768,86 @@ if (!function_exists('esci_horario_padrao_5x2')) {
             $intervalo = max(0, min(240, esci_time_to_min($horario["intervalo"] ?? "00:00", 0)));
             if ($forcar8h24) {
                 $presenca = 504 + $intervalo;
-                return [
-                    "inicio" => $inicio,
-                    "fim" => ($inicio + $presenca) % 1440,
-                    "intervalo" => $intervalo,
-                    "origem" => "ajustado_8h24",
-                ];
+                $fim = ($inicio + $presenca) % 1440;
+                $origem = "ajustado_8h24";
+            } else {
+                $fim = $fimHorario;
+                $origem = "cadastro";
             }
-            return [
-                "inicio" => $inicio,
-                "fim" => $fimHorario,
-                "intervalo" => $intervalo,
-                "origem" => "cadastro",
-            ];
+        } else {
+            $jornada = esci_time_to_min($funcionario["enti_tx_jornadaSemanal"] ?? "", 0);
+            if ($jornada <= 0) {
+                $jornada = 480;
+            }
+            $ajustou8h24 = $forcar8h24;
+            if ($ajustou8h24) {
+                $jornada = 504;
+            }
+            $turno = strtolower(trim(strval($funcionario["cad_param_turno"] ?? "")));
+            $inicios = ["m" => 360, "t" => 780, "n" => 1320, "d" => 480];
+            $inicio = $inicios[$turno] ?? 480;
+            $intervalo = $jornada >= 360 ? 60 : 15;
+            $presenca = $jornada + $intervalo;
+            $fim = ($inicio + $presenca) % 1440;
+            $origem = $ajustou8h24 ? "ajustado_8h24" : "padrao";
         }
-
-        $jornada = esci_time_to_min($funcionario["enti_tx_jornadaSemanal"] ?? "", 0);
-        if ($jornada <= 0) {
-            $jornada = 480;
-        }
-        $ajustou8h24 = $forcar8h24;
-        if ($ajustou8h24) {
-            $jornada = 504;
-        }
-        $turno = strtolower(trim(strval($funcionario["cad_param_turno"] ?? "")));
-        $inicios = ["m" => 360, "t" => 780, "n" => 1320, "d" => 480];
-        $inicio = $inicios[$turno] ?? 480;
-        $intervalo = $jornada >= 360 ? 60 : 15;
-        $presenca = $jornada + $intervalo;
 
         return [
             "inicio" => $inicio,
-            "fim" => ($inicio + $presenca) % 1440,
+            "fim" => $fim,
             "intervalo" => $intervalo,
-            "origem" => $ajustou8h24 ? "ajustado_8h24" : "padrao",
+            "origem" => $origem,
+        ];
+    }
+}
+
+if (!function_exists('esci_horario_padrao_5x2')) {
+    /**
+     * Horário de trabalho para o modo cadastro. Usa o horário já cadastrado;
+     * se não existir, monta um turno padrão a partir da jornada diária.
+     * Com base 42h + acordo para 8h24, ajusta a jornada efetiva para 8h24/dia.
+     * O turno sempre é encaixado no funcionamento (operação + janela da função).
+     */
+    function esci_horario_padrao_5x2(
+        array $funcionario,
+        ?array $cenario = null,
+        ?array $operacao = null,
+        ?array $funcao = null,
+        array $diasTrabalho = []
+    ): array {
+        $base = esci_horario_base_5x2($funcionario, $cenario);
+        $inicio = intval($base["inicio"]);
+        $fim = intval($base["fim"]);
+        $intervalo = intval($base["intervalo"]);
+        $origem = strval($base["origem"]);
+
+        if ($operacao !== null) {
+            $janelas = esci_janela_operacao_funcao($operacao, $funcao);
+            $diasAvaliados = $diasTrabalho;
+            if (empty($diasAvaliados)) {
+                foreach ($janelas as $dia => $janela) {
+                    if ($janela) {
+                        $diasAvaliados[] = intval($dia);
+                    }
+                }
+            }
+            if (!empty($diasAvaliados) && !empty($janelas)) {
+                $ajuste = esci_ajustar_horario_janela($inicio, $fim, $intervalo, $diasAvaliados, $janelas);
+                if (!empty($ajuste["ajustado"])) {
+                    $inicio = intval($ajuste["inicio"]);
+                    $fim = intval($ajuste["fim"]);
+                    if ($origem === "cadastro" || $origem === "padrao") {
+                        $origem = "ajustado_operacao";
+                    }
+                }
+            }
+        }
+
+        return [
+            "inicio" => $inicio,
+            "fim" => $fim,
+            "intervalo" => $intervalo,
+            "origem" => $origem,
         ];
     }
 }
@@ -841,8 +945,16 @@ if (!function_exists('esci_montar_escala_mensal')) {
         string $mes,
         bool $usarCadastro,
         ?array $funcionarios = null,
-        ?array $slotsProntos = null
+        ?array $slotsProntos = null,
+        ?array $operacao = null
     ): array {
+        if ($operacao === null) {
+            $operacao = esci_operacao(intval($cenario["esci_nb_id"] ?? 0));
+        }
+        $funcoesPorId = [];
+        foreach ($funcoes as $funcaoItem) {
+            $funcoesPorId[intval($funcaoItem["esci_nb_id"])] = $funcaoItem;
+        }
         $inicioMes = DateTime::createFromFormat("Y-m-d", $mes . "-01");
         if (!$inicioMes) {
             $inicioMes = new DateTime(date("Y-m-01"));
@@ -986,14 +1098,31 @@ if (!function_exists('esci_montar_escala_mensal')) {
 
                 if ($funcionario && !empty($funcionario["_horario"])) {
                     $horario = $funcionario["_horario"];
-                    $inicio = esci_time_to_min($horario["inicio"] ?? "", $inicio);
-                    $fim = esci_time_to_min($horario["fim"] ?? "", $fim);
+                    $inicioCad = esci_time_to_min($horario["inicio"] ?? "", $inicio);
+                    $fimCad = esci_time_to_min($horario["fim"] ?? "", $fim);
                     $intervaloCad = esci_time_to_min($horario["intervalo"] ?? "", -1);
-                    if ($intervaloCad >= 0) {
-                        $intervalo = min(240, $intervaloCad);
+                    $intervaloNovo = $intervaloCad >= 0 ? min(240, $intervaloCad) : $intervalo;
+                    $funcaoJanela = $funcoesPorId[$fid] ?? ($slot["funcao"] ?? null);
+                    $janelas = esci_janela_operacao_funcao($operacao, $funcaoJanela);
+                    $diasSlot = $slot["dias"] ?? [];
+                    if (strval($slot["regime"] ?? "") === "12x36") {
+                        $diasSlot = [0, 1, 2, 3, 4, 5, 6];
                     }
-                    if ($origemHorario !== "ajustado_8h24") {
-                        $origemHorario = "cadastro";
+                    $ajusteHorario = esci_ajustar_horario_janela($inicioCad, $fimCad, $intervaloNovo, $diasSlot, $janelas);
+                    if (!empty($ajusteHorario["ajustado"])) {
+                        $inicio = intval($ajusteHorario["inicio"]);
+                        $fim = intval($ajusteHorario["fim"]);
+                        $intervalo = $intervaloNovo;
+                        if ($origemHorario !== "ajustado_8h24") {
+                            $origemHorario = "ajustado_operacao";
+                        }
+                    } else {
+                        $inicio = $inicioCad;
+                        $fim = $fimCad;
+                        $intervalo = $intervaloNovo;
+                        if (!in_array($origemHorario, ["cadastro", "ajustado_8h24", "ajustado_operacao", "padrao"], true)) {
+                            $origemHorario = "cadastro";
+                        }
                     }
                 }
 
@@ -1173,8 +1302,22 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
         array $cenario,
         array $funcionarios,
         string $mes,
-        ?array $resumoIntegracao = null
+        ?array $resumoIntegracao = null,
+        ?array $operacao = null
     ): array {
+        if ($operacao === null) {
+            $operacao = esci_operacao(intval($cenario["esci_nb_id"] ?? 0));
+        }
+        $janelasOperacao = esci_janela_operacao_funcao($operacao, null);
+        $diasAbertos = [];
+        $diasFechados = [];
+        foreach (range(0, 6) as $diaOperacao) {
+            if (!empty($janelasOperacao[$diaOperacao])) {
+                $diasAbertos[] = $diaOperacao;
+            } else {
+                $diasFechados[] = $diaOperacao;
+            }
+        }
         $todos = $resumoIntegracao["funcionarios"] ?? $funcionarios;
         $motoristas = 0;
         $elegiveis = [];
@@ -1240,15 +1383,44 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
             ];
             $funcoes[] = $funcao;
 
-            // Primeiro identifica as folgas fixas (ex.: 5x2 atual, 5x1/6x1).
+            // Dias fechados na operação são folga obrigatória. Um dia aberto
+            // com janela menor que a presença do turno também não pode receber
+            // esse turno (ex.: domingo 05–14 com jornada de 8h24). As duas
+            // folgas do 5x2 completam com a preferência e balanceiam o grupo.
+            $fechados = $diasFechados;
+            $bloqueadosPorIndice = [];
+            foreach ($grupo["funcionarios"] as $indice => $funcionario) {
+                $bloqueados = $fechados;
+                $horarioBase = esci_horario_base_5x2($funcionario, $cenario);
+                $presencaBaseMin = esci_duracao_presenca_min($horarioBase["inicio"], $horarioBase["fim"]);
+                foreach ($janelasOperacao as $diaJanela => $janelaOperacao) {
+                    if (!$janelaOperacao) {
+                        continue;
+                    }
+                    if (($janelaOperacao["fecha"] - $janelaOperacao["abre"]) < $presencaBaseMin) {
+                        $diaJanela = intval($diaJanela);
+                        if (!in_array($diaJanela, $bloqueados, true)) {
+                            $bloqueados[] = $diaJanela;
+                        }
+                    }
+                }
+                sort($bloqueados);
+                $bloqueadosPorIndice[$indice] = $bloqueados;
+            }
+
             $preferidos = [];
             $contagem = array_fill(0, 7, 0);
             foreach ($grupo["funcionarios"] as $indice => $funcionario) {
+                $bloqueados = $bloqueadosPorIndice[$indice] ?? $fechados;
+                $opcionaisFolga = max(0, 2 - count($bloqueados));
                 $preferido = esci_off_dias_preferidos($funcionario, $dataReferencia);
                 $preferido = array_values(array_unique(array_map("intval", $preferido)));
                 sort($preferido);
-                if (count($preferido) > 2) {
-                    $preferido = array_slice($preferido, 0, 2);
+                $preferido = array_values(array_filter($preferido, function ($dia) use ($bloqueados) {
+                    return !in_array($dia, $bloqueados, true);
+                }));
+                if (count($preferido) > $opcionaisFolga) {
+                    $preferido = array_slice($preferido, 0, $opcionaisFolga);
                 }
                 $preferidos[$indice] = $preferido;
                 foreach ($preferido as $dia) {
@@ -1258,32 +1430,35 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
 
             // Depois completa quem tem apenas 1 folga e distribui quem não tem.
             foreach ($grupo["funcionarios"] as $indice => $funcionario) {
-                $off = $preferidos[$indice];
-                if (count($off) >= 2) {
-                    $off = array_slice($off, 0, 2);
-                } elseif (count($off) === 1) {
-                    $segundo = esci_melhor_dia_folga($contagem, [$off[0]]);
-                    $off[] = $segundo;
-                    $contagem[$segundo]++;
-                } else {
-                    $primeiro = esci_melhor_dia_folga($contagem, []);
-                    $contagem[$primeiro]++;
-                    $segundo = esci_melhor_dia_folga($contagem, [$primeiro]);
-                    $contagem[$segundo]++;
-                    $off = [$primeiro, $segundo];
+                $bloqueados = $bloqueadosPorIndice[$indice] ?? $fechados;
+                $opcionaisFolga = max(0, 2 - count($bloqueados));
+                $off = $bloqueados;
+                foreach (($preferidos[$indice] ?? []) as $dia) {
+                    if (!in_array($dia, $off, true)) {
+                        $off[] = $dia;
+                    }
+                }
+                $limiteFolgas = count($bloqueados) + $opcionaisFolga;
+                while (count($off) < $limiteFolgas) {
+                    $extra = esci_melhor_dia_folga($contagem, $off);
+                    if (in_array($extra, $off, true)) {
+                        break;
+                    }
+                    $off[] = $extra;
+                    $contagem[$extra]++;
                 }
 
                 $off = array_values(array_unique($off));
                 sort($off);
                 $diasTrabalho = [];
                 for ($dia = 0; $dia < 7; $dia++) {
-                    if (!in_array($dia, $off, true)) {
+                    if (in_array($dia, $diasAbertos, true) && !in_array($dia, $off, true)) {
                         $diasTrabalho[] = $dia;
                     }
                 }
 
-                $horario = esci_horario_padrao_5x2($funcionario, $cenario);
-                if (strval($horario["origem"]) === "ajustado_8h24") {
+                $horario = esci_horario_padrao_5x2($funcionario, $cenario, $operacao, $funcao, $diasTrabalho);
+                if (strval($horario["origem"]) !== "cadastro") {
                     $funcionario["_horario"] = [
                         "inicio" => esci_min_to_time($horario["inicio"]),
                         "fim" => esci_min_to_time($horario["fim"]),
@@ -1308,7 +1483,7 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
             }
         }
 
-        $mensal = esci_montar_escala_mensal($cenario, $funcoes, [], $mes, false, $todos, $slots);
+        $mensal = esci_montar_escala_mensal($cenario, $funcoes, [], $mes, false, $todos, $slots, $operacao);
         $mensal["modo"] = "cadastro";
         $mensal["resumo"]["motoristas_ignorados"] = $motoristas;
         $mensal["resumo"]["elegiveis"] = count($elegiveis);

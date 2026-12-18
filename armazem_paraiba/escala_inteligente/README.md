@@ -15,7 +15,10 @@ diversos segmentos. Ele é uma ferramenta de apoio à decisão: **não altera**
 ## O que o gestor faz
 
 1. Cria um cenário (empresa, período, jornada, CCT, absenteísmo).
-2. Ajusta o horário de funcionamento (incluindo 24h).
+2. Ajusta o horário de funcionamento (incluindo 24h). Esse horário é uma
+   restrição obrigatória: os turnos gerados — e também a escala mensal —
+   precisam caber na janela de funcionamento da operação e, quando houver,
+   no horário próprio da função. Demandas em horários fechados são ignoradas.
 3. Cadastra as funções da operação:
    - Atendimento
    - Operação
@@ -83,12 +86,17 @@ mutuamente exclusivos para a escala mensal.
 - Adapta cada pessoa para **5x2** (5 dias de trabalho e 2 folgas por semana).
 - Preserva o horário de início e o intervalo já cadastrado. Se o funcionário
   não tiver horário no parâmetro/escala, usa um horário padrão 5x2.
+- O horário de cada pessoa respeita o **funcionamento da operação**: se o
+  horário cadastrado ou o turno padrão cair fora da janela (ex.: noturno
+  23:00–08:00 numa operação 05:00–22:00), o turno é deslocado para dentro da
+  janela preservando duração e intervalo.
 - Com **base 42h + acordo para 8h24 ativo**, a jornada efetiva do cadastro é
   ajustada para **8h24/dia** a partir de 16/12/2026, mantendo o horário de
   início e o intervalo. Ex.: 08:00–17:24 com 1h de almoço = 8h24 efetivas.
 - Dias anteriores ao início do cenário não entram na grade mensal.
-- As duas folgas são distribuídas por setor/cargo para não concentrar todo
-  mundo no mesmo dia; quem já tem 5x2 mantém as folgas atuais.
+- Dias em que a operação está fechada são folga obrigatória. As duas folgas
+  do 5x2 são completadas com a preferência atual e depois balanceadas por
+  setor/cargo; quem já tem 5x2 mantém as folgas atuais quando compatíveis.
 - Não precisa de proposta semanal; a aba **Escala mensal** monta a grade
   diretamente do cadastro.
 - Funcionárias mulheres continuam com a **folga quinzenal de domingo**
@@ -105,8 +113,11 @@ Este é o modo anterior, usado em conjunto com a proposta semanal.
 - A escala mensal usa primeiro os funcionários reais compatíveis. Se a proposta
   sugeriu 10 pessoas e existem 8 compatíveis, entram os 8 nomes reais e 2
   fictícios.
-- O horário de trabalho vem do parâmetro/escala do funcionário, quando existe.
-  Os dias de trabalho seguem os padrões calculados na proposta.
+- O horário de trabalho vem do parâmetro/escala do funcionário, quando existe
+  e quando cabe no funcionamento da operação/função. Se ficar fora da janela,
+  é deslocado para dentro dela mantendo duração e intervalo (a coluna Horário
+  indica **ajustado ao funcionamento**). Os dias de trabalho seguem os padrões
+  calculados na proposta.
 - Férias e abonos ativos aparecem na grade mensal e não contam como trabalho.
 
 Nada é gravado em `entidade`, `parametro`, `escala`, `escala_dia`, ponto ou
@@ -298,6 +309,22 @@ pessoas**. Custo e sobrecobertura só desempatam. Um candidato 12x36 conta como
 - **6x1:** somente para diagnóstico em cenários que começam antes de
   16/12/2026; o motor não gera 6x1 depois dessa data.
 
+### Horários dos turnos e funcionamento
+
+O motor não usa horários fixos de início. Para cada função ele combina:
+
+- abertura e fechamento efetivos de cada dia (operação ∩ horário próprio da
+  função);
+- a grade de referência de 2h em 2h;
+- as transições das faixas de demanda (início e fim de cada faixa).
+
+Depois descarta todo turno que não caiba inteiramente na janela efetiva em
+todos os dias em que trabalha — inclusive turnos que cruzariam a meia-noite
+para um dia fechado. Em operação 05:00–22:00, por exemplo, os turnos 5x2 e
+12x36 ficam entre 05:00 e 22:00; horários como 23:00 e 00:00 só aparecem se a
+operação estiver realmente aberta nesse horário. Na validação, um turno fora
+da janela gera erro `CAND_FORA_OPERACAO`.
+
 O motor escolhe os turnos por cobertura e custo. A escala é uma **sugestão
 inicial**; o gestor pode ajustar demanda e padrões e gerar outra versão.
 
@@ -361,6 +388,9 @@ RH/jurídico; o módulo não substitui parecer trabalhista.
 - A integração mensal compara ocupação/cargo e, como apoio, a classe funcional
   do módulo. Funções muito genéricas (sem cargo) podem exigir ajuste manual do
   cadastro.
+- Se a janela de funcionamento for menor que a duração mínima de um regime
+  permitido, o regime não gera turnos e a proposta aponta cobertura
+  incompleta/erro para o gestor revisar o horário ou os padrões.
 - A integração não publica a escala em `escala`/`parametro`; ela apenas monta a
   grade mensal para conferência e impressão.
 - O catálogo tem 5x2, 12x36 e 6x1; 4x3 e ciclos customizados podem ser

@@ -513,7 +513,7 @@ cabecalho("Escala Inteligente");
                         <p class="esci-help">
                             Pega todos os funcionários ativos de <strong>todos os setores</strong> e adapta cada um para <strong>5x2</strong>.
                             Motoristas ficam de fora nesta fase. <strong>Não cria fictícios</strong> e <strong>não aumenta nem diminui</strong> a quantidade:
-                            usa exatamente quem já está cadastrado.
+                            usa exatamente quem já está cadastrado. Horários fora do funcionamento são ajustados para dentro da janela e dias fechados viram folga.
                         </p>
                         <p class="esci-integration-counts">
                             <span><strong><?= $totalCadastro ?></strong> ativo(s) no cadastro</span>
@@ -540,7 +540,7 @@ cabecalho("Escala Inteligente");
                                 <?= $totalCompativeis ?> compatível(is)
                             </span>
                         </div>
-                        <p class="esci-help">Usa os funcionários ativos com <strong>Ocupação/Cargo compatível</strong> com a função, preserva o horário já cadastrado e completa as vagas restantes da proposta com nomes fictícios.</p>
+                        <p class="esci-help">Usa os funcionários ativos com <strong>Ocupação/Cargo compatível</strong> com a função, preserva o horário já cadastrado quando ele cabe no funcionamento e adapta o turno para dentro da janela quando necessário. As vagas restantes são completadas com nomes fictícios.</p>
                         <?php if (!empty($integracaoResumo["por_funcao"])): ?>
                             <ul class="esci-integration-list">
                                 <?php foreach ($integracaoResumo["por_funcao"] as $blocoIntegracao): ?>
@@ -662,7 +662,7 @@ cabecalho("Escala Inteligente");
                             </tbody>
                         </table>
                     </div>
-                    <small class="esci-help">Para operação que vira a noite, marque 24h. Janelas parciais que cruzam a meia-noite não são suportadas nesta versão.</small>
+                    <small class="esci-help">Para operação que vira a noite, marque 24h. Janelas parciais que cruzam a meia-noite não são suportadas nesta versão. O horário informado aqui é obrigatório: os turnos gerados, inclusive na escala mensal, ficam dentro dessa janela (e do horário próprio da função, quando informado).</small>
                     <div class="row">
                         <div class="col-sm-12">
                             <label>Observações</label>
@@ -1243,7 +1243,7 @@ cabecalho("Escala Inteligente");
                                     Faixas preenchidas definem a <strong>quantidade exata</strong> do horário e prevalecem sobre a base. Faixas com todos os dias em zero ficam <strong>livres</strong> e recebem a maior demanda do dia. O sistema não soma base e faixa.
                                 <?php endif; ?>
                             </p>
-                            <p>A gerência sem base explícita e sem faixas usa 1 pessoa no horário administrativo padrão (08–18, seg–sex). O horário do turno é a <strong>presença</strong> (ex.: 08–18). O almoço/intervalo é descontado das <strong>horas efetivas</strong> e do custo (ex.: 10h de presença − 2h de almoço = 8h efetivas); a escala nominal usa a presença.</p>
+                            <p>A gerência sem base explícita e sem faixas usa 1 pessoa no horário administrativo padrão (08–18, seg–sex). O horário do turno é a <strong>presença</strong> (ex.: 08–18). O almoço/intervalo é descontado das <strong>horas efetivas</strong> e do custo (ex.: 10h de presença − 2h de almoço = 8h efetivas); a escala nominal usa a presença. Os turnos só são gerados se cabem inteiros no <strong>horário de funcionamento</strong> da operação e da função em todos os dias em que trabalham.</p>
                         </div>
                         <div>
                             <h4><i class="fa fa-users"></i> Headcount</h4>
@@ -1307,7 +1307,8 @@ cabecalho("Escala Inteligente");
                         $cenario,
                         $integracaoResumo["funcionarios"] ?? [],
                         $mesSel,
-                        $integracaoResumo
+                        $integracaoResumo,
+                        $operacao
                     );
                     $origemMensal = "cadastro 5x2";
                 } else {
@@ -1319,7 +1320,9 @@ cabecalho("Escala Inteligente");
                         $turnos,
                         $mesSel,
                         $integrarCadastro,
-                        $integracaoResumo["funcionarios"] ?? null
+                        $integracaoResumo["funcionarios"] ?? null,
+                        null,
+                        $operacao
                     );
                     $origemMensal = "proposta v" . intval($proposta["esci_nb_versao"]) . ($propostaDesatualizada ? " (desatualizada)" : "");
                 }

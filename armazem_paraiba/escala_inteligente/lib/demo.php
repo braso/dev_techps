@@ -320,8 +320,9 @@ if (!function_exists('esci_demo_calcular_proposta')) {
             $funcoesPorId[$fid] = $funcao;
             $req = $demanda["por_funcao"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0.0);
             $exato = $demanda["exato"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0);
-            $candidatos = esci_gerar_candidatos($cenario, $funcao);
-            $selecionadosFuncao = esci_melhor_selecao($req, $candidatos, $exato);
+            $janelas = esci_janela_operacao_funcao($operacao, $funcao);
+            $candidatos = esci_gerar_candidatos($cenario, $funcao, $operacao, $req);
+            $selecionadosFuncao = esci_melhor_selecao($req, $candidatos, $exato, $janelas);
             foreach ($selecionadosFuncao as &$cand) {
                 $custo = esci_custo_candidato($cenario, $funcao, $cand);
                 $cand["custo_semana"] = $custo["semana"];
@@ -390,7 +391,7 @@ if (!function_exists('esci_demo_calcular_proposta')) {
             "sobra_horas" => round($sobraHoras, 2),
         ];
 
-        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas, $demanda);
+        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas, $demanda, $operacao);
         $validacoes = array_map(function ($v) {
             return [
                 "codigo" => $v["codigo"] ?? "",

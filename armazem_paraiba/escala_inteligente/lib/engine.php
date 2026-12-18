@@ -446,7 +446,7 @@ if (!function_exists('esci_conjuntos_folga_consecutivas')) {
 }
 
 if (!function_exists('esci_gerar_candidatos')) {
-    function esci_gerar_candidatos(array $cenario, array $funcao): array
+    function esci_gerar_candidatos(array $cenario, array $funcao, array $operacao = [], array $req = []): array
     {
         $cands = [];
         $inicioCenario = strval($cenario["esci_dt_inicio"] ?? date("Y-m-d"));
@@ -467,14 +467,15 @@ if (!function_exists('esci_gerar_candidatos')) {
         $intervalo = max(0, min(240, floatval($funcao["esci_nb_intervaloMin"] ?? 60)));
         $intervaloHoras = $intervalo / 60;
 
-        // Horários de início realistas para a operação. Inclui 08:00, 10:00 e 12:00
-        // porque o turno de presença pode ser maior que a jornada efetiva
-        // (ex.: 08–18 com 2h de almoço).
-        // 24h com turnos de 9h de presença: 06-15, 15-24 e 23-08.
-        // Isso evita o pico artificial de 12 pessoas às 14h (06–15 + 14–23).
-        $starts5x2 = [360, 480, 900, 1380];
-        $starts12x36 = [0, 360, 720, 1080];
-        $starts6x1 = [360, 480, 900, 1380];
+        // Sem operação informada (chamadas antigas), mantém 24h todos os dias.
+        if (empty($operacao)) {
+            for ($d = 0; $d < 7; $d++) {
+                $operacao[$d] = ["aberto" => 1, "abre" => 0, "fecha" => 1440, "24h" => 1];
+            }
+        }
+        // A janela efetiva combina o funcionamento da operação com o horário
+        // próprio da função. Nenhum turno pode extrapolar essa janela.
+        $janelas = esci_janela_operacao_funcao($operacao, $funcao);
 
         // 5x2: 5 dias de trabalho e 2 folgas. A lei não exige que as folgas
         // sejam consecutivas, então geramos todas as 21 combinações de 5 dias.
@@ -490,18 +491,26 @@ if (!function_exists('esci_gerar_candidatos')) {
             if ($permite8h24 && $limite >= 42 && !$forcar8h24) {
                 $duracoes[] = 8.4;
             }
+            $startsPorDuracao = [];
             foreach ($combinacoes as $dias) {
                 sort($dias);
-                foreach ($starts5x2 as $inicio) {
-                    foreach ($duracoes as $duracao) {
-                        $horasSemana = $duracao * 5;
-                        if ($horasSemana > $limite + 0.01) {
+                foreach ($duracoes as $duracao) {
+                    $horasSemana = $duracao * 5;
+                    if ($horasSemana > $limite + 0.01) {
+                        continue;
+                    }
+                    if ($duracao > 8.01 && !$permite8h24) {
+                        continue;
+                    }
+                    $presenca = $duracao + $intervaloHoras;
+                    $chaveDuracao = number_format($duracao, 2, ".", "");
+                    if (!isset($startsPorDuracao[$chaveDuracao])) {
+                        $startsPorDuracao[$chaveDuracao] = esci_horarios_inicio_candidatos($janelas, $presenca, $req);
+                    }
+                    foreach ($startsPorDuracao[$chaveDuracao] as $inicio) {
+                        if (!esci_turno_cabe_janela($dias, $inicio, $presenca, $janelas)) {
                             continue;
                         }
-                        if ($duracao > 8.01 && !$permite8h24) {
-                            continue;
-                        }
-                        $presenca = $duracao + $intervaloHoras;
                         $cand = [
                             "regime" => "5x2",
                             "codigo" => $duracao >= 8.4 ? "5X2_42H" : ($duracao >= 8.0 ? "5X2_40H" : "5X2_6H"),
@@ -535,8 +544,12 @@ if (!function_exists('esci_gerar_candidatos')) {
         if (intval($funcao["esci_tx_permite12x36"] ?? 0) === 1 && $limite >= 42) {
             $presenca = 12.0;
             $efetiva = max(0, 12.0 - $intervaloHoras);
+            $dias = [0, 1, 2, 3, 4, 5, 6];
+            $starts12x36 = esci_horarios_inicio_candidatos($janelas, $presenca, $req);
             foreach ($starts12x36 as $inicio) {
-                $dias = [0, 1, 2, 3, 4, 5, 6];
+                if (!esci_turno_cabe_janela($dias, $inicio, $presenca, $janelas)) {
+                    continue;
+                }
                 $cand = [
                     "regime" => "12x36",
                     "codigo" => ($inicio >= 300 && $inicio < 1140) ? "12X36_DIA" : "12X36_NOITE",
@@ -568,6 +581,8 @@ if (!function_exists('esci_gerar_candidatos')) {
         if ($permite6x1 && $limite >= 44) {
             $combinacoes = esci_combinacoes([0, 1, 2, 3, 4, 5, 6], 6);
             $duracao = 7.3333;
+            $presenca = $duracao + $intervaloHoras;
+            $starts6x1 = esci_horarios_inicio_candidatos($janelas, $presenca, $req);
             foreach ($combinacoes as $dias) {
                 sort($dias);
                 foreach ($starts6x1 as $inicio) {
@@ -575,7 +590,9 @@ if (!function_exists('esci_gerar_candidatos')) {
                     if ($horasSemana > $limite + 0.01) {
                         continue;
                     }
-                    $presenca = $duracao + $intervaloHoras;
+                    if (!esci_turno_cabe_janela($dias, $inicio, $presenca, $janelas)) {
+                        continue;
+                    }
                     $cand = [
                         "regime" => "6x1",
                         "codigo" => "6X1_44H",
@@ -921,7 +938,7 @@ if (!function_exists('esci_melhor_selecao')) {
      * Compara soluções puras (só 5x2, só 12x36, só 6x1) e combinações. Escolhe
      * a que cobre tudo com o menor número de pessoas.
      */
-    function esci_melhor_selecao(array $req, array $cands, array $exato = []): array
+    function esci_melhor_selecao(array $req, array $cands, array $exato = [], ?array $janelas = null): array
     {
         if (empty($cands) || array_sum($req) <= 0) {
             return [];
@@ -960,7 +977,7 @@ if (!function_exists('esci_melhor_selecao')) {
         $melhor = null;
         $melhorAv = null;
         foreach ($solucoes as $sol) {
-            $sol = esci_ajustar_dias_candidatos($sol, $req, $exato);
+            $sol = esci_ajustar_dias_candidatos($sol, $req, $exato, $janelas);
 
             // A ordem de remoção muda quem sobra. Testar as principais ordens
             // evita descartar uma equipe 12x36 e ficar com mais gente no 5x2.
@@ -978,7 +995,7 @@ if (!function_exists('esci_melhor_selecao')) {
                 continue;
             }
 
-            $sol = esci_reduzir_headcount_rebalanceando($melhorOrdem, $req, $exato);
+            $sol = esci_reduzir_headcount_rebalanceando($melhorOrdem, $req, $exato, $janelas);
             $av = esci_avaliar_selecao($sol, $req, $exato);
             if ($melhor === null || esci_avaliacao_melhor($av, $melhorAv)) {
                 $melhor = $sol;
@@ -991,7 +1008,7 @@ if (!function_exists('esci_melhor_selecao')) {
         }
 
         $melhor = esci_melhorar_por_adicao($melhor, $req, $cands, $exato);
-        $melhor = esci_ajustar_dias_candidatos($melhor, $req, $exato);
+        $melhor = esci_ajustar_dias_candidatos($melhor, $req, $exato, $janelas);
         $melhor = esci_remover_sobrecobertura($melhor, $req, "hc_desc", $exato);
         return $melhor;
     }
@@ -1003,7 +1020,7 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
      * todo mundo no mesmo dia/horário. Mantém 5 dias de trabalho (5x2) e
      * escolhe o conjunto de folgas que reduz sobrecobertura sem criar déficit.
      */
-    function esci_ajustar_dias_candidatos(array $selecionados, array $req, array $exato = []): array
+    function esci_ajustar_dias_candidatos(array $selecionados, array $req, array $exato = [], ?array $janelas = null): array
     {
         if (empty($selecionados)) {
             return $selecionados;
@@ -1072,6 +1089,9 @@ if (!function_exists('esci_ajustar_dias_candidatos')) {
                 $presenca = floatval($cand["duracao_presenca"] ?? $cand["duracao"]);
                 foreach (esci_combinacoes([0, 1, 2, 3, 4, 5, 6], $diasTrabalho) as $dias) {
                     sort($dias);
+                    if (is_array($janelas) && !esci_turno_cabe_janela($dias, intval($cand["inicio"]), $presenca, $janelas)) {
+                        continue;
+                    }
                     $cov = esci_cobertura_candidato($dias, intval($cand["inicio"]), $presenca);
                     $covSet = array_fill_keys($cov, true);
                     $deficit = 0.0;
@@ -1233,7 +1253,7 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
      * Tenta remover uma pessoa por vez e redistribuir as folgas dos que ficam.
      * Só aceita a remoção se a cobertura continuar 100%.
      */
-    function esci_reduzir_headcount_rebalanceando(array $selecionados, array $req, array $exato = []): array
+    function esci_reduzir_headcount_rebalanceando(array $selecionados, array $req, array $exato = [], ?array $janelas = null): array
     {
         if (count($selecionados) <= 1) {
             return $selecionados;
@@ -1249,7 +1269,7 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
                 $trial = $selecionados;
                 unset($trial[$i]);
                 $trial = array_values($trial);
-                $trial = esci_ajustar_dias_candidatos($trial, $req, $exato);
+                $trial = esci_ajustar_dias_candidatos($trial, $req, $exato, $janelas);
 
                 $contagem = array_fill(0, ESCI_TOTAL_BUCKETS, 0);
                 foreach ($trial as $cand) {
@@ -1282,7 +1302,7 @@ if (!function_exists('esci_reduzir_headcount_rebalanceando')) {
 }
 
 if (!function_exists('esci_validar_proposta')) {
-    function esci_validar_proposta(array $cenario, array $funcoes, array $selecionados, array $metricas, array $demanda = []): array
+    function esci_validar_proposta(array $cenario, array $funcoes, array $selecionados, array $metricas, array $demanda = [], array $operacao = []): array
     {
         $out = [];
         $add = function (string $codigo, string $sev, string $msg, string $entidade = '') use (&$out) {
@@ -1308,6 +1328,12 @@ if (!function_exists('esci_validar_proposta')) {
         $jornada = floatval($cenario["esci_nb_jornada"] ?? 42);
         $possuiCct = intval($cenario["esci_tx_possuiCct"] ?? 0) === 1;
         $base8h24 = strval($cenario["esci_tx_base8h24"] ?? "nenhuma");
+        $janelasPorFuncao = [];
+        if (!empty($operacao)) {
+            foreach ($funcoes as $fidJanela => $funcaoJanela) {
+                $janelasPorFuncao[intval($fidJanela)] = esci_janela_operacao_funcao($operacao, $funcaoJanela);
+            }
+        }
 
         if (intval($cenario["esci_tx_escalaMinima"] ?? 0) === 1) {
             $add("DEMANDA_OPCIONAL", "info", "Demanda detalhada ignorada neste cenário. A proposta usa somente a base de Postos/Pessoas de cada função; as faixas de demanda não foram consideradas.");
@@ -1458,6 +1484,18 @@ if (!function_exists('esci_validar_proposta')) {
             if ($horasSemana > $limite + 0.01) {
                 $add("CAND_JORNADA", "erro", "Turno de {$regime} em {$nomeFuncao} tem " . number_format($horasSemana, 2, ',', '') . "h/semana, acima do limite de " . number_format($limite, 0) . "h.", $nomeFuncao);
             }
+            if (isset($janelasPorFuncao[$fid])) {
+                $presencaTurno = floatval($cand["duracao_presenca"] ?? $cand["duracao"]);
+                if (!esci_turno_cabe_janela($cand["dias"] ?? [], intval($cand["inicio"]), $presencaTurno, $janelasPorFuncao[$fid])) {
+                    $horarioTurno = esci_min_to_time($cand["inicio"]) . "–" . esci_min_to_time($cand["fim"]);
+                    $add(
+                        "CAND_FORA_OPERACAO",
+                        "erro",
+                        "Turno de {$regime} em {$nomeFuncao} ({$horarioTurno}) está fora do horário de funcionamento da operação/função.",
+                        $nomeFuncao
+                    );
+                }
+            }
 
             if ($regime === "5x2") {
                 if (count($cand["dias"]) !== 5) {
@@ -1572,8 +1610,9 @@ if (!function_exists('esci_gerar_proposta')) {
             $funcoesPorId[$fid] = $f;
             $req = $demanda["por_funcao"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0.0);
             $exato = $demanda["exato"][$fid] ?? array_fill(0, ESCI_TOTAL_BUCKETS, 0);
-            $cands = esci_gerar_candidatos($cenario, $f);
-            $sel = esci_melhor_selecao($req, $cands, $exato);
+            $janelas = esci_janela_operacao_funcao($operacao, $f);
+            $cands = esci_gerar_candidatos($cenario, $f, $operacao, $req);
+            $sel = esci_melhor_selecao($req, $cands, $exato, $janelas);
             foreach ($sel as &$cand) {
                 // As folgas podem ter mudado; o adicional de domingo/feriado
                 // e o custo precisam ser recalculados.
@@ -1647,7 +1686,7 @@ if (!function_exists('esci_gerar_proposta')) {
             "sobra_horas" => round($sobraHoras, 2),
         ];
 
-        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas, $demanda);
+        $validacoes = esci_validar_proposta($cenario, $funcoesPorId, $selecionados, $metricas, $demanda, $operacao);
 
         $propostaId = 0;
         if ($persistir) {
