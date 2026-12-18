@@ -1195,11 +1195,49 @@
 	}
 
 	function excluirRubrica(){
-		$caminho = $_POST["nome_arquivo"] ?? "";
-		if (!empty($caminho) && file_exists($caminho)) { @unlink($caminho); }
-		atualizar("entidade", ["enti_tx_rubrica"], [""], $_POST["idEntidade"]);
-		$_POST["id"] = $_POST["idEntidade"];
-		editarMotorista();
+		$id = intval($_POST["idEntidade"] ?? 0);
+		if($id <= 0){
+			set_status("ERRO: Código do funcionário inválido.");
+			index();
+			exit;
+		}
+
+		$colunaRubrica = funcionarioColunaRubrica();
+		if(empty($colunaRubrica["ok"])){
+			set_status("ERRO: a coluna enti_tx_rubrica não existe neste banco ("
+				.strval($colunaRubrica["erro"] ?? "motivo não informado")."). Avise o suporte.");
+			$_POST["id"] = $id;
+			modificarMotorista();
+			exit;
+		}
+
+		/* Apaga o arquivo que está gravado no banco, não um caminho vindo do
+		   POST. */
+		$row = mysqli_fetch_assoc(query(
+			"SELECT enti_tx_rubrica FROM entidade WHERE enti_nb_id = ? LIMIT 1;",
+			"i",
+			[$id]
+		));
+		$caminho = strval($row["enti_tx_rubrica"] ?? "");
+		if ($caminho !== "" && is_file($caminho)) { @unlink($caminho); }
+
+		atualizar("entidade", ["enti_tx_rubrica"], [""], $id);
+
+		$conferir = mysqli_fetch_assoc(query(
+			"SELECT enti_tx_rubrica FROM entidade WHERE enti_nb_id = ? LIMIT 1;",
+			"i",
+			[$id]
+		));
+		if (!empty($conferir["enti_tx_rubrica"])) {
+			set_status("ERRO: a rubrica não pôde ser removida do cadastro"
+				.(!empty($GLOBALS["last_sql_error"]) ? " (".strval($GLOBALS["last_sql_error"]).")" : "")
+				.". Avise o suporte.");
+		} else {
+			set_status("Rubrica removida com sucesso.");
+		}
+
+		$_POST["id"] = $id;
+		modificarMotorista();
 		exit;
 	}
 
