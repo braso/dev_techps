@@ -471,6 +471,8 @@ if (!function_exists('esci_render_escala_mensal')) {
                     $origem = "horário do cadastro";
                 } elseif ($origemTipo === "ajustado_8h24") {
                     $origem = "horário ajustado 8h24";
+                } elseif ($origemTipo === "ajustado_operacao") {
+                    $origem = "horário ajustado ao funcionamento";
                 } elseif ($origemTipo === "padrao") {
                     $origem = "horário padrão 5x2";
                 } else {
@@ -546,13 +548,15 @@ if (!function_exists('esci_render_escala_mensal')) {
             $html .= '<p class="esci-monthly-note"><i class="fa fa-info-circle"></i> '
                 . 'Modo <strong>todo o cadastro em 5x2</strong>: entram todos os funcionários ativos, '
                 . 'de todos os setores, exceto motoristas. A quantidade não é aumentada nem reduzida e '
-                . 'não são criados fictícios. A coluna <strong>FQ</strong> mantém a folga quinzenal de '
-                . 'domingo para funcionárias (<strong>CLT art. 386</strong>).</p>';
+                . 'não são criados fictícios. O horário de cada pessoa respeita o funcionamento da operação; '
+                . 'dias fechados são folga e horários fora da janela são ajustados mantendo duração e intervalo. '
+                . 'A coluna <strong>FQ</strong> mantém a folga quinzenal de domingo para funcionárias (<strong>CLT art. 386</strong>).</p>';
         } else {
             $html .= '<p class="esci-monthly-note"><i class="fa fa-info-circle"></i> '
                 . 'A coluna <strong>FQ</strong> aplica a folga quinzenal de domingo para funcionárias '
                 . '(<strong>CLT art. 386</strong>). O horário marcado como <strong>cadastro</strong> veio do '
-                . 'parâmetro/escala do funcionário; o <strong>sugerido</strong> veio do turno calculado na proposta. '
+                . 'parâmetro/escala do funcionário; quando ele ficaria fora do horário de funcionamento, é deslocado para dentro da janela mantendo duração e intervalo (<strong>ajustado ao funcionamento</strong>). '
+                . 'O <strong>sugerido</strong> veio do turno calculado na proposta. '
                 . 'A reserva de absenteísmo do resultado não entra nominalmente na grade; ela cobre faltas e férias.</p>';
         }
 
