@@ -18,7 +18,16 @@
         $linha = "
         var inicioEsc = (item.inicioEscala && item.inicioEscala !== '00:00' && item.inicioEscala !== '00:00:00') ? item.inicioEscala : '--:--';
         var fimEsc = (item.fimEscala && item.fimEscala !== '00:00' && item.fimEscala !== '00:00:00') ? item.fimEscala : '--:--';
-        var escalaShow = (inicioEsc === '--:--' && fimEsc === '--:--') ? '<span class=\"sem-escala-indicador\"></span><strong>----</strong>' : inicioEsc + ' - ' + fimEsc;
+        var escalaShow;
+        if (inicioEsc !== '--:--' && fimEsc !== '--:--') {
+            escalaShow = inicioEsc + ' - ' + fimEsc;
+        } else if (item.ehDsr) {
+            escalaShow = 'DSR';
+        } else if (item.jornadaDia && item.jornadaDia !== '00:00') {
+            escalaShow = item.jornadaDia;
+        } else {
+            escalaShow = '<span class=\"sem-escala-indicador\"></span><strong>----</strong>';
+        }
         
         var classeLinha = '';
         if(jornadaMinutos > 24 * 60){
@@ -282,6 +291,13 @@
                                                 if(jornadaPrevistaMinutos > 0){
                                                     jornadaPrevista = converterMinutosParaHHHMM(jornadaPrevistaMinutos);
                                                 }
+                                            }
+                                        }
+                                        if (jornadaPrevistaMinutos <= 0 && item.jornadaDia && item.jornadaDia !== '00:00') {
+                                            var jornadaDiaMin = converterParaMinutos(item.jornadaDia);
+                                            if (!isNaN(jornadaDiaMin) && jornadaDiaMin > 0) {
+                                                jornadaPrevistaMinutos = jornadaDiaMin;
+                                                jornadaPrevista = converterMinutosParaHHHMM(jornadaDiaMin);
                                             }
                                         }
 

@@ -133,7 +133,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST" && $acao !== "") {
             [$integrarCadastro, $gerarCadastro, $id]
         );
         if ($gerarCadastro === 1) {
-            $mensagem = "Modo cadastro 5x2 ligado. A escala mensal usará todos os setores, exceto motoristas, sem criar fictícios.";
+            $mensagem = "Modo cadastro 5x2 ligado. A escala mensal usará todos os setores, incluindo motoristas, sem criar fictícios.";
         } elseif ($integrarCadastro === 1) {
             $mensagem = "Integração com o cadastro ligada. A escala mensal usará funcionários compatíveis e completará com fictícios.";
         } else {
@@ -434,7 +434,7 @@ cabecalho("Escala Inteligente");
                 <span class="esci-badge <?= $possuiCct ? "esci-badge-ok" : "esci-badge-soft" ?>" title="<?= $possuiCct ? "A empresa possui CCT ativa; o sistema usa essa informação nos alertas" : "Nenhuma CCT marcada; alguns padrões podem exigir validação" ?>"><?= $possuiCct ? "Com CCT" : "Sem CCT" ?></span>
                 <?php if ($gerarCadastro): ?>
                     <span class="esci-dot">•</span>
-                    <span class="esci-badge esci-badge-ok" title="A escala mensal usa todo o cadastro, exceto motoristas, e adapta para 5x2 sem criar fictícios">Cadastro 5x2</span>
+                    <span class="esci-badge esci-badge-ok" title="A escala mensal usa todo o cadastro, incluindo motoristas, e adapta para 5x2 sem criar fictícios">Cadastro 5x2</span>
                 <?php elseif ($integrarCadastro): ?>
                     <span class="esci-dot">•</span>
                     <span class="esci-badge esci-badge-ok" title="A escala mensal tenta usar os funcionários e horários do cadastro, completando com fictícios">Integração ligada</span>
@@ -512,18 +512,18 @@ cabecalho("Escala Inteligente");
                         </div>
                         <p class="esci-help">
                             Pega todos os funcionários ativos de <strong>todos os setores</strong> e adapta cada um para <strong>5x2</strong>.
-                            Motoristas ficam de fora nesta fase. <strong>Não cria fictícios</strong> e <strong>não aumenta nem diminui</strong> a quantidade:
-                            usa exatamente quem já está cadastrado. Horários fora do funcionamento são ajustados para dentro da janela e dias fechados viram folga.
+                            <strong>Não cria fictícios</strong> e <strong>não aumenta nem diminui</strong> a quantidade:
+                            usa exatamente quem já está cadastrado, incluindo motoristas. Horários fora do funcionamento são ajustados para dentro da janela e dias fechados viram folga.
                         </p>
                         <p class="esci-integration-counts">
                             <span><strong><?= $totalCadastro ?></strong> ativo(s) no cadastro</span>
-                            <span><strong><?= $totalMotoristas ?></strong> motorista(s) ignorado(s)</span>
+                            <span><strong><?= $totalMotoristas ?></strong> motorista(s) incluído(s)</span>
                             <span><strong><?= $totalElegiveis ?></strong> na escala</span>
                         </p>
                         <?php if ($totalElegiveis === 0): ?>
                             <p class="esci-integration-empty">
                                 <i class="fa fa-info-circle"></i>
-                                Nenhum funcionário ativo fora dos motoristas. O modo fica disponível quando houver alguém cadastrado.
+                                Nenhum funcionário ativo encontrado neste cadastro. O modo fica disponível quando houver alguém cadastrado.
                             </p>
                         <?php endif; ?>
                     </div>
@@ -1191,7 +1191,7 @@ cabecalho("Escala Inteligente");
                         <strong><i class="fa fa-calendar"></i> Escala mensal com impressão</strong>
                         <p>
                             <?php if ($gerarCadastro): ?>
-                                O modo <strong>todo o cadastro em 5x2</strong> está ligado. A aba mensal usa <?= intval($integracaoResumo["elegiveis_5x2"] ?? 0) ?> funcionário(s) de todos os setores, exceto <?= intval($integracaoResumo["motoristas"] ?? 0) ?> motorista(s), sem criar fictícios.
+                                O modo <strong>todo o cadastro em 5x2</strong> está ligado. A aba mensal usa <?= intval($integracaoResumo["elegiveis_5x2"] ?? 0) ?> funcionário(s) de todos os setores, incluindo <?= intval($integracaoResumo["motoristas"] ?? 0) ?> motorista(s), sem criar fictícios.
                             <?php elseif ($integrarCadastro && intval($integracaoResumo["compativeis"] ?? 0) > 0): ?>
                                 A integração está ligada. A aba mensal usa até <?= intval($integracaoResumo["compativeis"] ?? 0) ?> funcionário(s) do cadastro e completa o restante com fictícios.
                             <?php elseif ($integrarCadastro): ?>
@@ -1375,7 +1375,7 @@ cabecalho("Escala Inteligente");
                             <div class="esci-alert esci-alert-warn">
                                 <i class="fa fa-exclamation-triangle"></i>
                                 <div>
-                                    Nenhum funcionário ativo fora dos motoristas foi encontrado neste cadastro.
+                                    Nenhum funcionário ativo foi encontrado neste cadastro.
                                     <a href="<?= esci_e($base . "/cenario.php?id=" . $id . "&tab=operacao") ?>">Revisar opções</a>.
                                 </div>
                             </div>

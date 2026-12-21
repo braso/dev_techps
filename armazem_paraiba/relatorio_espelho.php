@@ -79,8 +79,7 @@
                     </td>
                     <td style="text-align: left;"><b>Função:</b> <?=$motorista['enti_tx_ocupacao']?></td>
                     <td style="text-align: left;"><b>CPF:</b> <?=$motorista['enti_tx_cpf']?></td>
-                    <td style="text-align: left;"><b>Turno:</b> D.SEM/H: <?=$motorista['enti_tx_jornadaSemanal']?> FDS/H:
-                        <?=$motorista['enti_tx_jornadaSabado']?> </td>
+                    <td style="text-align: left;"><b>Turno:</b> <?=htmlspecialchars(parametroCabecalhoJornada($motorista), ENT_QUOTES, "UTF-8")?></td>
                     <td style="text-align: left;"><b>Matrícula:</b> <?=$motorista['enti_tx_matricula']?></td>
                     <td style="text-align: left;"><b>Admissão:</b> <?=data($motorista['enti_tx_admissao'])?></td>
                 </tr>

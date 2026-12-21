@@ -22,7 +22,7 @@
         ],
         ["Nome:",$motorista["enti_tx_nome"],"",
         "Função:",$motorista["enti_tx_ocupacao"],"",
-        "Turno:","D.SEM/H: ".$motorista["enti_tx_jornadaSemanal"],"",
+        "Turno:",parametroCabecalhoJornada($motorista),"",
         "Matrícula:",$motorista["enti_tx_matricula"],"",
         "Admissão:",data($motorista["enti_tx_admissao"])],
         ["","","",

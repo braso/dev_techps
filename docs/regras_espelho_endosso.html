@@ -538,7 +538,7 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
     <li><div><b>Troca de turno, lado "folga"</b> — <code>00:00</code>. Quem foi substituído não gera falta.</div></li>
     <li><div><b>Troca de turno, lado "trabalha"</b> — assume a jornada e a escala do colega.</div></li>
     <li><div><b>Parâmetro tipo "horas por dia"</b> — sábado usa <code>jornadaSabado</code>; <b>domingo é sempre <code>00:00</code></b>; os demais usam <code>jornadaSemanal</code>.</div></li>
-    <li><div><b>Parâmetro tipo "escala"</b> — <code>(horaFim − horaInicio) − intervaloInterno</code>. Se a conta der negativo, soma 24:00 antes (jornada que vira a noite).</div></li>
+    <li><div><b>Parâmetro tipo "escala"</b> — se o dia do ciclo tem <code>esca_tx_jornadaPrevista</code> preenchida (HH:MM), ela é a jornada prevista (jornada sem horário fixo, dispensa início/fim); senão, <code>(horaFim − horaInicio) − intervaloInterno</code>. Se a conta der negativo, soma 24:00 antes (jornada que vira a noite).</div></li>
     <li><div><b>Feriado</b> — zera a prevista. <b>Exceção:</b> na escala, se o dia tem jornada e <code>abonarFeriadoEscala</code> não é "sim", o feriado é ignorado e o dia é trabalhado normalmente.</div></li>
     <li><div><b>Abono</b> — se o abono é maior que a jornada, prevista vira <code>00:00</code>; senão, <code>prevista − abono</code>.</div></li>
   </ul>
@@ -547,11 +547,16 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
   os feriados por cargo, os feriados do parâmetro da CCT, e o período de férias.</p>
 
   <div class="box x-ok">
-    <strong><span class="badge b-ok">REGRA</span> Domingo e feriado facultativos</strong>
-    <p>Com <code>jornadaDomingoFacultativo</code> preenchido, domingo e feriado viram
-    facultativos. Duas consequências: saldo negativo do dia é zerado (quem trabalha menos
-    que a jornada facultativa não gera débito) e o excedente vai todo para a faixa
-    extraordinária, já descontada a jornada facultativa.</p>
+    <strong><span class="badge b-ok">REGRA</span> DSR, domingo e feriado facultativos</strong>
+    <p>Com <code>jornadaDomingoFacultativo</code> preenchido, no tipo <b>horas_por_dia</b> valem domingo e
+    feriado; no tipo <b>escala</b> valem os dias do ciclo marcados como <code>esca_tx_ehDsr = sim</code>
+    (qualquer dia da semana) e os feriados aplicáveis (feriado em folga/DSR ou feriado em dia escalado
+    com <code>abonarFeriadoEscala = sim</code>). Feriado em dia escalado com <code>abonarFeriadoEscala = nao</code>
+    e domingo escalado sem DSR continuam dias normais. Duas consequências: saldo negativo do dia é
+    zerado (quem trabalha menos que a jornada facultativa não gera débito) e o excedente vai todo
+    para a faixa extraordinária (100%), já descontada a jornada facultativa — mesmo que o dia tenha
+    <code>% se trab.</code> de faixa comum (ex.: 50%). O cadastro do parâmetro exibe um alerta ao
+    gestor para esse caso.</p>
   </div>
 
   <h3 id="efetiva">2.2 · Jornada efetiva</h3>
@@ -632,9 +637,10 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
   <p>Só acontece quando o saldo do dia é positivo. Saldo negativo não gera faixa nenhuma.</p>
   <h4>Caminho A — dia sem jornada prevista (folga, feriado, facultativo)</h4>
   <p>Tudo vai para a faixa extraordinária (100%). Se o dia é facultativo, a jornada
-  facultativa é descontada antes. Se o parâmetro define um percentual para aquele dia da
-  semana e esse percentual é <em>menor</em> que o da extraordinária — o caso do sábado de
-  folga que a CCT manda pagar a 50% — tudo migra para a faixa comum.</p>
+  facultativa é descontada antes e o excedente permanece sempre em 100%. Se o dia <em>não</em> é
+  facultativo e o parâmetro define um percentual para aquele dia da semana que seja
+  <em>menor</em> que o da extraordinária — o caso do sábado de folga que a CCT manda pagar a 50% —
+  tudo migra para a faixa comum.</p>
   <h4>Caminho B — dia com jornada prevista</h4>
   <pre><span class="src">funcoes_ponto.php:1512-1521</span><code>if(maxHESemanalDiario preenchido e != "00:00" e saldo >= maxHESemanalDiario){
     he100 = saldo − maxHESemanalDiario;
@@ -684,8 +690,16 @@ he50 = saldo − he100;</code></pre>
     <dt>para_tx_inicioAcordo</dt>
     <dd>Data âncora de onde o ciclo começa a ser contado.</dd>
     <dt>para_tx_jornadaDomingoFacultativo</dt>
-    <dd>Preenchido, torna domingo e feriado facultativos: saldo negativo do dia é zerado e o
-    excedente vai para a extraordinária já descontada esta jornada.</dd>
+    <dd>Vale nos dois tipos. Em <code>horas_por_dia</code>, torna domingo e feriado facultativos.
+    Em <code>escala</code>, vale para os dias do ciclo marcados como DSR e para os feriados aplicáveis
+    (feriado em folga/DSR ou com <code>abonarFeriadoEscala = sim</code>). Preenchido, o saldo negativo
+    do dia é zerado e o excedente vai todo para a extraordinária (100%), já descontada esta jornada,
+    mesmo com <code>% se trab.</code> de faixa comum no dia (o cadastro alerta o gestor).</dd>
+    <dt>esca_tx_jornadaPrevista (escala_dia)</dt>
+    <dd>Opcional por dia do ciclo. Preenchida (HH:MM), define a jornada prevista do dia sem exigir início/fim — é o caminho da jornada
+    variável (motorista sem horário fixo). Vazia, mantém <code>(fim − início) − intervalo</code>. A carga semanal média é
+    <code>Σ jornadas do ciclo × 7 ÷ periodicidade</code>; o cadastro exibe resumo e avisos (sem bloquear) para 8h/dia, 8h24/dia com
+    CCT, 42h até 15/12/2027, 40h depois e 2 DSR por semana (EC 141/2026; CCT pode prever regime compensatório).</dd>
     <dt>para_tx_abonarFeriadoEscala</dt>
     <dd>Só no modo escala. Com <code>sim</code>, feriado zera a jornada do dia. Sem ele,
     um dia de escala com jornada ignora o feriado.</dd>

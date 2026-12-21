@@ -1666,7 +1666,7 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
             'As colunas de DSR nao foram criadas em escala_dia.'
         );
 
-        foreach (['esca_tx_ehDsr', 'esca_nb_percTrabalhado'] as $coluna) {
+        foreach (['esca_tx_ehDsr', 'esca_nb_percTrabalhado', 'esca_tx_jornadaPrevista'] as $coluna) {
             $r = runnerFetchOne("SHOW COLUMNS FROM escala_dia LIKE '{$coluna}'");
             runnerAssertTrue(!empty($r), 'A coluna ' . $coluna . ' nao existe em escala_dia.');
         }
@@ -1950,8 +1950,14 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
             preg_match_all('/(?<![\w\]])"esca_nb_percTrabalhado"\s*=>/', $fonte),
             'Os tres caminhos que gravam escala_dia precisam gravar o percentual.'
         );
+        runnerAssertSame(
+            3,
+            preg_match_all('/(?<![\w\]])"esca_tx_jornadaPrevista"\s*=>/', $fonte),
+            'Os tres caminhos que gravam escala_dia precisam gravar a jornada prevista do dia.'
+        );
         runnerAssertContains('dsrDia_', $fonte, 'O cadastro deixou de ler a caixa de DSR do POST.');
         runnerAssertContains('percDia_', $fonte, 'O cadastro deixou de ler o percentual do POST.');
+        runnerAssertContains('jornadaDia_', $fonte, 'O cadastro deixou de ler a jornada prevista do dia do POST.');
         runnerAssertContains('diaSemanaGarantirColunasEscala(', $fonte, 'O cadastro deixou de garantir as colunas.');
 
         /* Devolucao: reabrir e duplicar tem de trazer a marca de volta. */
@@ -1960,6 +1966,12 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
             substr_count($fonte, '$diaEscala["esca_tx_ehDsr"]'),
             'Reabrir e duplicar o parametro precisam devolver a marca de DSR para a tela.'
         );
+        runnerAssertSame(
+            2,
+            substr_count($fonte, '$diaEscala["esca_tx_jornadaPrevista"]'),
+            'Reabrir e duplicar o parametro precisam devolver a jornada prevista do dia.'
+        );
+        runnerAssertContains('camposHora[3]', $fonte, 'A linha do dia deixou de incluir o campo de jornada prevista.');
 
         /* A tabela por dia da semana saiu de vez. Nao pode voltar junto com o
            salvar, senao a tela grava configuracao que ninguem le. */
@@ -2018,6 +2030,328 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
         runnerAssertContains('parametroDiaSemana(', $espelho, 'O espelho deixou de marcar o DSR.');
     }, $summary);
 
+    runnerRunCase('integration', 'escala: jornada prevista propria dispensa horario fixo', function (): void {
+        runnerAssertSame(
+            '08:00',
+            escalaDiaJornadaPrevista(['esca_tx_jornadaPrevista' => '08:00', 'esca_tx_horaInicio' => '', 'esca_tx_horaFim' => '', 'esca_tx_intervaloInterno' => '']),
+            'Jornada prevista preenchida deveria valer sem inicio/fim.'
+        );
+        runnerAssertSame(
+            '08:24',
+            escalaDiaJornadaPrevista(['esca_tx_jornadaPrevista' => '8:24']),
+            'A jornada prevista deveria ser normalizada para HH:MM.'
+        );
+        runnerAssertSame(
+            '08:00',
+            escalaDiaJornadaPrevista(['esca_tx_horaInicio' => '08:00', 'esca_tx_horaFim' => '17:00', 'esca_tx_intervaloInterno' => '01:00', 'esca_tx_jornadaPrevista' => '']),
+            'Sem jornada propria o calculo deveria continuar sendo fim - inicio - intervalo.'
+        );
+        runnerAssertSame(
+            '08:00',
+            escalaDiaJornadaPrevista(['esca_tx_horaInicio' => '22:00', 'esca_tx_horaFim' => '06:00', 'esca_tx_intervaloInterno' => '00:00']),
+            'A virada de meia-noite deveria continuar somando 24h.'
+        );
+        runnerAssertSame(
+            '06:00',
+            escalaDiaJornadaPrevista(['esca_tx_horaInicio' => '08:00', 'esca_tx_horaFim' => '12:00', 'esca_tx_intervaloInterno' => '00:00', 'esca_tx_jornadaPrevista' => '06:00']),
+            'Quando os dois estao preenchidos, a jornada prevista propria prevalece.'
+        );
+        runnerAssertSame('00:00', escalaDiaJornadaPrevista([]), 'Dia vazio deveria dar jornada 00:00.');
+        runnerAssertSame(
+            '08:00',
+            escalaDiaJornadaPrevista(['', '', '', 'nao', null, '08:00']),
+            'O formato posicional da tela tambem precisa aceitar a jornada prevista no indice 5.'
+        );
+    }, $summary);
+
+    runnerRunCase('integration', 'escala: resumo e avisos da jornada nao bloqueiam e seguem a EC 141', function (): void {
+        $dias5x2 = [];
+        for ($n = 1; $n <= 7; $n++) {
+            $dias5x2[] = [
+                'esca_nb_numeroDia'       => $n,
+                'esca_tx_jornadaPrevista' => $n <= 5 ? '08:00' : '',
+                'esca_tx_horaInicio'      => '',
+                'esca_tx_horaFim'         => '',
+                'esca_tx_intervaloInterno' => '',
+                'esca_tx_ehDsr'           => $n <= 5 ? 'nao' : 'sim',
+                'esca_nb_percTrabalhado'  => $n <= 5 ? null : 100,
+            ];
+        }
+        $resumo = parametroResumoJornada(['para_tx_tipo' => 'escala'], $dias5x2, 7);
+        runnerAssertSame('40:00', $resumo['carga_semanal'], 'O 5x2 de 8h/dia deveria somar 40h por semana.');
+        runnerAssertSame(5, $resumo['dias_trabalho'], 'O 5x2 deveria ter 5 dias de trabalho.');
+        runnerAssertSame(2, $resumo['dsr'], 'O 5x2 deveria ter 2 DSR.');
+        runnerAssertSame([], $resumo['avisos'], 'O 5x2 40h com 2 DSR nao deveria gerar aviso.');
+
+        $dias8h24 = [];
+        for ($n = 1; $n <= 7; $n++) {
+            $dias8h24[] = [
+                'esca_nb_numeroDia'       => $n,
+                'esca_tx_jornadaPrevista' => $n <= 5 ? '08:24' : '',
+                'esca_tx_ehDsr'           => $n <= 5 ? 'nao' : 'sim',
+            ];
+        }
+        $resumo8h24 = parametroResumoJornada(['para_tx_tipo' => 'escala'], $dias8h24, 7);
+        runnerAssertSame('42:00', $resumo8h24['carga_semanal'], 'O 5x2 de 8h24 deveria somar 42h por semana.');
+        runnerAssertTrue(
+            strpos(implode(' | ', $resumo8h24['avisos']), '08:24') !== false,
+            'O 5x2 em 8h24 deveria avisar da exigencia de CCT/acordo.'
+        );
+
+        $diasUmaFolga = [];
+        for ($n = 1; $n <= 7; $n++) {
+            $diasUmaFolga[] = [
+                'esca_nb_numeroDia'       => $n,
+                'esca_tx_jornadaPrevista' => $n <= 6 ? '07:20' : '',
+                'esca_tx_ehDsr'           => $n <= 6 ? 'nao' : 'sim',
+            ];
+        }
+        $resumo44 = parametroResumoJornada(['para_tx_tipo' => 'escala'], $diasUmaFolga, 7);
+        runnerAssertSame('44:00', $resumo44['carga_semanal'], 'O 6x1 de 07:20 deveria dar 44h.');
+        $textoAvisos44 = implode(' | ', $resumo44['avisos']);
+        runnerAssertTrue(strpos($textoAvisos44, '44:00') !== false, 'O aviso deveria citar a carga de 44:00.');
+        runnerAssertTrue(strpos($textoAvisos44, '42:00') !== false, 'O aviso deveria citar o limite de 42h.');
+        runnerAssertTrue(strpos($textoAvisos44, 'exige 2 dias de repouso') !== false, 'O aviso deveria citar os 2 DSR.');
+
+        $diasDsrComJornada = $dias5x2;
+        $diasDsrComJornada[5]['esca_tx_jornadaPrevista'] = '08:00';
+        $resumoDsr = parametroResumoJornada(['para_tx_tipo' => 'escala'], $diasDsrComJornada, 7);
+        runnerAssertTrue(
+            strpos(implode(' | ', $resumoDsr['avisos']), 'marcado como DSR mas tem jornada') !== false,
+            'Dia DSR com jornada prevista deveria gerar aviso.'
+        );
+
+        $diasRotativo = [];
+        for ($n = 1; $n <= 14; $n++) {
+            $trabalha = ($n <= 5 || ($n >= 8 && $n <= 12));
+            $diasRotativo[] = [
+                'esca_nb_numeroDia'       => $n,
+                'esca_tx_jornadaPrevista' => $trabalha ? '08:00' : '',
+                'esca_tx_ehDsr'           => $trabalha ? 'nao' : 'sim',
+            ];
+        }
+        $resumoRotativo = parametroResumoJornada(['para_tx_tipo' => 'escala'], $diasRotativo, 14);
+        runnerAssertSame('40:00', $resumoRotativo['carga_semanal'], 'O ciclo de 14 dias deveria ter media de 40h.');
+        runnerAssertSame([], $resumoRotativo['avisos'], 'O ciclo de 14 dias com 4 DSR nao deveria gerar aviso.');
+        $htmlResumo = parametroResumoEscalaHtml(['para_tx_tipo' => 'escala'], $dias5x2, 7);
+        runnerAssertContains('Dias do ciclo:', $htmlResumo, 'O resumo da tela deveria listar os dias do ciclo.');
+        runnerAssertContains('Dia 6: DSR', $htmlResumo, 'O resumo deveria marcar o dia 6 como DSR.');
+
+        $resumoHorasDia = parametroResumoJornada([
+            'para_tx_tipo'            => 'horas_por_dia',
+            'para_tx_jornadaSemanal'  => '07:20',
+            'para_tx_jornadaSabado'   => '07:20',
+        ]);
+        runnerAssertSame('44:00', $resumoHorasDia['carga_semanal'], 'Horas/Dia 07:20 x 6 deveria dar 44h.');
+        runnerAssertTrue(
+            strpos($resumoHorasDia['observacao'] ?? '', 'Horas/Dia não define dias de DSR') !== false,
+            'O resumo de Horas/Dia deveria avisar que o regime nao define DSR.'
+        );
+
+        runnerAssertSame(44 * 60, diaSemanaLimiteJornadaSemanalMinutos('2026-12-15'), 'Ate 15/12/2026 o limite ainda e 44h.');
+        runnerAssertSame(42 * 60, diaSemanaLimiteJornadaSemanalMinutos('2026-12-16'), 'De 16/12/2026 a 15/12/2027 o limite e 42h.');
+        runnerAssertSame(40 * 60, diaSemanaLimiteJornadaSemanalMinutos('2027-12-16'), 'A partir de 16/12/2027 o limite e 40h.');
+    }, $summary);
+
+    runnerRunCase('integration', 'escala: exibicao da grade cobre horario fixo, jornada prevista, DSR e ausente', function (): void {
+        $motorista = [
+            'para_tx_tipo'           => 'escala',
+            'para_tx_percHEEx'       => '100',
+            'esca_tx_dataInicio'     => '2026-10-01',
+            'esca_nb_periodicidade'  => 7,
+            'diasEscala'             => [
+                ['esca_nb_numeroDia' => 1, 'esca_tx_ehDsr' => 'nao', 'esca_nb_percTrabalhado' => null, 'esca_tx_jornadaPrevista' => null],
+                ['esca_nb_numeroDia' => 2, 'esca_tx_ehDsr' => 'nao', 'esca_nb_percTrabalhado' => null, 'esca_tx_jornadaPrevista' => '08:00'],
+                ['esca_nb_numeroDia' => 3, 'esca_tx_ehDsr' => 'sim', 'esca_nb_percTrabalhado' => 50, 'esca_tx_jornadaPrevista' => null],
+            ],
+        ];
+
+        $fixo = diaSemanaExibicaoEscalaDia($motorista, '2026-10-01', [
+            'inicioEscala' => '08:00', 'fimEscala' => '17:00', 'jornadaPrevista' => '08:00',
+        ]);
+        runnerAssertSame('08:00 - 17:00', $fixo['valor'], 'Horario fixo deveria continuar aparecendo como inicio - fim.');
+        runnerAssertSame(480, $fixo['jornada_min'], 'A jornada prevista do dia fixo deveria ser 08:00.');
+
+        $meiaNoite = diaSemanaExibicaoEscalaDia($motorista, '2026-10-01', [
+            'inicioEscala' => '00:00', 'fimEscala' => '08:20', 'jornadaPrevista' => '08:20',
+        ]);
+        runnerAssertSame('00:00 - 08:20', $meiaNoite['valor'], 'Inicio a meia-noite com fim preenchido deveria mostrar 00:00 - fim.');
+
+        $variavel = diaSemanaExibicaoEscalaDia($motorista, '2026-10-02', [
+            'inicioEscala' => '00:00', 'fimEscala' => '00:00', 'jornadaPrevista' => '08:00',
+        ]);
+        runnerAssertSame('08:00', $variavel['valor'], 'Dia sem horario fixo deveria mostrar a jornada prevista.');
+        runnerAssertSame(480, $variavel['jornada_min'], 'A jornada prevista da variavel deveria ser 08:00.');
+        runnerAssertContains('sem horário fixo', $variavel['tooltip'], 'A tooltip deveria indicar jornada sem horario fixo.');
+
+        $dsr = diaSemanaExibicaoEscalaDia($motorista, '2026-10-03', [
+            'inicioEscala' => '00:00', 'fimEscala' => '00:00', 'jornadaPrevista' => '00:00',
+        ]);
+        runnerAssertSame('DSR', $dsr['valor'], 'Dia de DSR deveria aparecer como DSR.');
+        runnerAssertTrue($dsr['eh_dsr'], 'O DSR deveria ser sinalizado.');
+        runnerAssertContains('50%', $dsr['tooltip'], 'A tooltip do DSR deveria citar o percentual configurado.');
+        runnerAssertSame(0, $dsr['jornada_min'], 'Dia de DSR sem jornada prevista deveria ter 0 min.');
+
+        $ausente = diaSemanaExibicaoEscalaDia($motorista, '2026-10-04', [
+            'inicioEscala' => '00:00', 'fimEscala' => '00:00', 'jornadaPrevista' => '00:00',
+        ]);
+        runnerAssertSame('----', $ausente['valor'], 'Dia sem dados deveria continuar como ----.');
+
+        $horasDia = diaSemanaExibicaoEscalaDia(['para_tx_tipo' => 'horas_por_dia'], '2026-10-01', [
+            'inicioEscala' => '00:00', 'fimEscala' => '00:00', 'jornadaPrevista' => '07:20',
+        ]);
+        runnerAssertSame('07:20', $horasDia['valor'], 'Horas/Dia deveria exibir a jornada prevista do dia.');
+        runnerAssertSame(
+            420,
+            diaSemanaJornadaPrevistaDiaMinutos(['jornadaPrevista' => "<a><i title='Jornada Original: 08:00'></i></a>&nbsp; 07:00"]),
+            'A extracao da jornada prevista deveria ignorar os icones HTML e pegar o valor ajustado.'
+        );
+    }, $summary);
+
+    runnerRunCase('integration', 'escala: facultativo cobre DSR em dia de semana, feriado e paga excedente sempre 100%', function (): void {
+        $dias = [];
+        for ($n = 1; $n <= 7; $n++) {
+            $dias[] = [
+                'esca_nb_numeroDia'       => $n,
+                'esca_tx_horaInicio'      => null,
+                'esca_tx_horaFim'         => null,
+                'esca_tx_intervaloInterno' => null,
+                'esca_tx_ehDsr'           => ($n === 2 ? 'sim' : 'nao'),
+                'esca_nb_percTrabalhado'  => ($n === 2 ? 50 : null),
+                'esca_tx_jornadaPrevista' => ($n === 2 ? null : '08:00'),
+            ];
+        }
+        $motorista = [
+            'enti_nb_id'                         => 0,
+            'enti_tx_matricula'                  => 'TESTE_FACULTATIVO_SEM_CADASTRO',
+            'enti_tx_ocupacao'                   => 'Funcionário',
+            'enti_nb_parametro'                  => 0,
+            'para_tx_tipo'                       => 'escala',
+            'para_tx_jornadaDomingoFacultativo'  => '07:20',
+            'para_tx_percHESemanal'              => '50',
+            'para_tx_percHEEx'                   => '100',
+            'para_tx_maxHESemanalDiario'         => '02:00',
+            'para_tx_tolerancia'                 => '0',
+            'para_tx_adi5322'                    => 'nao',
+            'para_tx_pagarAdicNoturno'           => 'sim',
+            'para_tx_abonarFeriadoEscala'        => 'nao',
+            'para_tx_ignorarCampos'              => '',
+            'esca_tx_dataInicio'                 => '2026-06-01',
+            'esca_nb_periodicidade'              => 7,
+            'diasEscala'                         => $dias,
+        ];
+        $pontos9h = [
+            ['pont_tx_tipo' => '1', 'pont_tx_data' => '2026-06-02 08:00:00'],
+            ['pont_tx_tipo' => '2', 'pont_tx_data' => '2026-06-02 17:00:00'],
+        ];
+        $pontos5h = [
+            ['pont_tx_tipo' => '1', 'pont_tx_data' => '2026-06-02 08:00:00'],
+            ['pont_tx_tipo' => '2', 'pont_tx_data' => '2026-06-02 13:00:00'],
+        ];
+
+        /* Dia 2 do ciclo = terça-feira 02/06/2026, marcado DSR com % se trab. 50%. */
+        $r9 = diaDetalhePonto($motorista, '2026-06-02', $pontos9h);
+        runnerAssertContains('07:20', strip_tags(strval($r9['jornadaPrevista'])), 'A prevista do DSR facultativo deveria ser 07:20.');
+        runnerAssertSame('01:40', strip_tags(strval($r9['he100'])), 'Acima do facultativo o excedente deveria ir a 100% (01:40).');
+        runnerAssertSame('00:00', strip_tags(strval($r9['he50'])), 'Com facultativo o excedente nao pode ir para a faixa de 50%.');
+        runnerAssertSame('01:40', strip_tags(strval($r9['diffSaldo'])), 'O saldo do dia deveria ser o excedente acima do facultativo.');
+
+        $r5 = diaDetalhePonto($motorista, '2026-06-02', $pontos5h);
+        runnerAssertSame('00:00', strip_tags(strval($r5['he100'])), 'Trabalhar menos que o facultativo nao gera extraordinaria.');
+        runnerAssertSame('00:00', strip_tags(strval($r5['he50'])), 'Trabalhar menos que o facultativo nao gera faixa comum.');
+        runnerAssertSame('00:00', strip_tags(strval($r5['diffSaldo'])), 'Trabalhar menos que o facultativo nao pode gerar saldo negativo.');
+
+        $r0 = diaDetalhePonto($motorista, '2026-06-02', []);
+        runnerAssertSame('00:00', strip_tags(strval($r0['diffSaldo'])), 'DSR facultativo sem batida nao pode gerar falta.');
+        runnerAssertContains('Facultativo', strval($r0['jornadaPrevista']), 'Sem batida o espelho deveria indicar dia facultativo.');
+
+        /* Sem o facultativo o % se trab. 50% do DSR volta a mandar. */
+        $semFacultativo = $motorista;
+        $semFacultativo['para_tx_jornadaDomingoFacultativo'] = '';
+        $rSem = diaDetalhePonto($semFacultativo, '2026-06-02', $pontos9h);
+        runnerAssertSame('00:00', strip_tags(strval($rSem['he100'])), 'Sem facultativo o DSR a 50% nao deveria pagar 100%.');
+        runnerAssertSame('09:00', strip_tags(strval($rSem['he50'])), 'Sem facultativo o DSR a 50% deveria pagar as horas na faixa comum.');
+
+        /* Domingo 07/06/2026 e dia 7 do ciclo, escalado normalmente (nao DSR): o facultativo nao se aplica. */
+        $pontosDomingo = [
+            ['pont_tx_tipo' => '1', 'pont_tx_data' => '2026-06-07 08:00:00'],
+            ['pont_tx_tipo' => '2', 'pont_tx_data' => '2026-06-07 17:00:00'],
+        ];
+        $rDomingo = diaDetalhePonto($motorista, '2026-06-07', $pontosDomingo);
+        runnerAssertSame('00:00', strip_tags(strval($rDomingo['he100'])), 'Domingo escalado como dia normal nao deveria usar o facultativo.');
+        runnerAssertSame('01:00', strip_tags(strval($rDomingo['he50'])), 'Domingo escalado normal deveria seguir a faixa comum no excedente.');
+
+        /* Feriado em dia escalado: com abonarFeriadoEscala=sim o facultativo vale. */
+        $feriado = runnerFetchOne("SELECT feri_tx_data FROM feriado WHERE feri_tx_status = 'ativo' AND feri_tx_data >= '2026-01-01' ORDER BY feri_tx_data ASC LIMIT 1");
+        if (!empty($feriado['feri_tx_data'])) {
+            $dataFeriado = substr(strval($feriado['feri_tx_data']), 0, 10);
+            $motoristaFeriado = $motorista;
+            $motoristaFeriado['esca_tx_dataInicio'] = $dataFeriado;
+            $motoristaFeriado['abonarFeriadoEscala'] = 'sim';
+            $motoristaFeriado['para_tx_abonarFeriadoEscala'] = 'sim';
+            $motoristaFeriado['diasEscala'] = [[
+                'esca_nb_numeroDia' => 1,
+                'esca_tx_horaInicio' => null, 'esca_tx_horaFim' => null, 'esca_tx_intervaloInterno' => null,
+                'esca_tx_ehDsr' => 'nao', 'esca_nb_percTrabalhado' => null, 'esca_tx_jornadaPrevista' => '08:00',
+            ]];
+            $pf = [
+                ['pont_tx_tipo' => '1', 'pont_tx_data' => $dataFeriado . ' 08:00:00'],
+                ['pont_tx_tipo' => '2', 'pont_tx_data' => $dataFeriado . ' 17:00:00'],
+            ];
+            $rFer = diaDetalhePonto($motoristaFeriado, $dataFeriado, $pf);
+            runnerAssertSame('01:40', strip_tags(strval($rFer['he100'])), 'Feriado com abonar sim e facultativo deveria pagar o excedente a 100%.');
+            runnerAssertSame('00:00', strip_tags(strval($rFer['he50'])), 'Feriado facultativo nao deveria ir para a faixa comum.');
+
+            $motoristaFeriadoSemAbono = $motoristaFeriado;
+            $motoristaFeriadoSemAbono['para_tx_abonarFeriadoEscala'] = 'nao';
+            $rFerSemAbono = diaDetalhePonto($motoristaFeriadoSemAbono, $dataFeriado, $pf);
+            runnerAssertSame('00:00', strip_tags(strval($rFerSemAbono['he100'])), 'Feriado em dia escalado com CCT regime proprio nao deveria usar facultativo.');
+            runnerAssertSame('01:00', strip_tags(strval($rFerSemAbono['he50'])), 'Feriado ignorado na escala deveria seguir dia normal (excedente na faixa comum).');
+        }
+
+        /* Aviso no resumo quando facultativo + % se trab. de faixa comum. */
+        $paramResumo = [
+            'para_tx_tipo'                      => 'escala',
+            'para_tx_percHEEx'                  => '100',
+            'para_tx_jornadaDomingoFacultativo' => '07:20',
+        ];
+        $resumo = parametroResumoJornada($paramResumo, $dias, 7);
+        $textoAvisos = implode(' | ', $resumo['avisos']);
+        runnerAssertContains('sempre a 100%', $textoAvisos, 'O resumo deveria avisar que o facultativo paga o excedente sempre a 100%.');
+        runnerAssertContains('Dia 2 (50%)', $textoAvisos, 'O aviso deveria citar o dia e o percentual em conflito.');
+        runnerAssertSame('07:20', $resumo['facultativo'], 'O resumo deveria informar o valor do facultativo.');
+
+        $paramSemFac = $paramResumo;
+        $paramSemFac['para_tx_jornadaDomingoFacultativo'] = '';
+        $resumoSemFac = parametroResumoJornada($paramSemFac, $dias, 7);
+        runnerAssertTrue(strpos(implode(' | ', $resumoSemFac['avisos']), 'sempre a 100%') === false, 'Sem facultativo nao deveria haver aviso de conflito.');
+    }, $summary);
+
+    runnerRunCase('integration', 'escala: painel normal e escala inteligente seguem o mesmo fluxo para motoristas', function (): void {
+        global $appDir;
+
+        $painel = runnerReadFile($appDir . '/paineis/escala_parametro.php');
+        runnerAssertContains('diaSemanaExibicaoEscalaDia(', $painel, 'O painel de escalas deixou de usar a regra unica de exibicao.');
+        runnerAssertContains('COALESCE(NULLIF(entidade.enti_nb_parametro, 0), empresa.empr_nb_parametro)', $painel, 'O painel deveria considerar o parametro herdado da empresa.');
+
+        $jornadaEscala = runnerReadFile($appDir . '/paineis/jornada_escala.php');
+        runnerAssertContains('diaSemanaExibicaoEscalaDia(', $jornadaEscala, 'O popup de escala deveria usar a mesma regra de exibicao.');
+
+        $jornada = runnerReadFile($appDir . '/paineis/jornada.php');
+        runnerAssertContains('item.ehDsr', $jornada, 'A coluna Escala de Jornada Aberta deveria exibir DSR.');
+        runnerAssertContains('item.jornadaDia', $jornada, 'A coluna Escala de Jornada Aberta deveria usar a jornada prevista como fallback.');
+
+        $integracao = runnerReadFile($appDir . '/escala_inteligente/lib/integracao.php');
+        runnerAssertContains('$funcionariosElegiveis = $funcionarios;', $integracao, 'A Escala Inteligente voltou a excluir motoristas dos elegiveis.');
+        runnerAssertContains('motoristas_incluidos', $integracao, 'O resumo da Escala Inteligente deveria contar motoristas incluidos.');
+
+        $render = runnerReadFile($appDir . '/escala_inteligente/lib/render.php');
+        runnerAssertContains('motoristas_incluidos', $render, 'A grade mensal da Escala Inteligente deveria mostrar motoristas incluidos.');
+
+        $cenario = runnerReadFile($appDir . '/escala_inteligente/cenario.php');
+        runnerAssertTrue(strpos($cenario, 'exceto motoristas') === false, 'O texto da Escala Inteligente ainda exclui motoristas.');
+    }, $summary);
+
     /* ── Daqui para baixo precisa de funcionario com escala ───────────── */
 
     $alvo = runnerFetchOne(
@@ -2045,16 +2379,23 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
     /* Snapshot da escala inteira, tirado uma vez e devolvido uma vez. */
     $snapshot = runnerFetchAll(
         "SELECT esca_nb_numeroDia, esca_tx_horaInicio, esca_tx_horaFim, esca_tx_intervaloInterno,
-                esca_tx_ehDsr, esca_nb_percTrabalhado
+                esca_tx_ehDsr, esca_nb_percTrabalhado, esca_tx_jornadaPrevista
             FROM escala_dia WHERE esca_nb_escala = {$idEscala} ORDER BY esca_nb_numeroDia"
     );
 
     $devolverSnapshot = function () use ($idEscala, $snapshot): void {
+        $sqlValor = function ($v): string {
+            return $v === null ? 'NULL' : "'" . str_replace("'", "''", strval($v)) . "'";
+        };
         foreach ($snapshot as $linha) {
             $p = $linha['esca_nb_percTrabalhado'];
             query(
-                "UPDATE escala_dia SET esca_tx_ehDsr = '" . ($linha['esca_tx_ehDsr'] === 'sim' ? 'sim' : 'nao') . "',"
+                "UPDATE escala_dia SET esca_tx_horaInicio = " . $sqlValor($linha['esca_tx_horaInicio'])
+                . ", esca_tx_horaFim = " . $sqlValor($linha['esca_tx_horaFim'])
+                . ", esca_tx_intervaloInterno = " . $sqlValor($linha['esca_tx_intervaloInterno'])
+                . ", esca_tx_ehDsr = '" . ($linha['esca_tx_ehDsr'] === 'sim' ? 'sim' : 'nao') . "',"
                 . " esca_nb_percTrabalhado = " . ($p === null ? 'NULL' : intval($p))
+                . ", esca_tx_jornadaPrevista = " . $sqlValor($linha['esca_tx_jornadaPrevista'])
                 . " WHERE esca_nb_escala = {$idEscala} AND esca_nb_numeroDia = " . intval($linha['esca_nb_numeroDia'])
             );
         }
@@ -2213,7 +2554,10 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
             $comJornada = runnerFetchOne(
                 "SELECT esca_nb_numeroDia FROM escala_dia
                     WHERE esca_nb_escala = {$idEscala}
-                      AND esca_tx_horaInicio IS NOT NULL AND esca_tx_horaInicio <> '00:00'
+                      AND (
+                        (esca_tx_horaInicio IS NOT NULL AND esca_tx_horaInicio <> '00:00' AND esca_tx_horaInicio <> '00:00:00')
+                        OR (esca_tx_jornadaPrevista IS NOT NULL AND esca_tx_jornadaPrevista <> '' AND esca_tx_jornadaPrevista <> '00:00')
+                      )
                     ORDER BY esca_nb_numeroDia ASC LIMIT 1"
             );
 
@@ -2249,6 +2593,20 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
             );
             /* Nao devolve nada aqui: o snapshot do inicio cobre tudo. */
         }, $summary);
+
+        runnerRunCase('integration', 'escala: jornada prevista propria sem horario fixo vale no calculo', function () use ($idEscala, $diaDoCiclo, $motoristaDe, $dataFolga): void {
+            query(
+                "UPDATE escala_dia SET esca_tx_horaInicio = NULL, esca_tx_horaFim = NULL, esca_tx_intervaloInterno = NULL,"
+                . " esca_tx_ehDsr = 'nao', esca_nb_percTrabalhado = NULL, esca_tx_jornadaPrevista = '06:30'"
+                . " WHERE esca_nb_escala = {$idEscala} AND esca_nb_numeroDia = " . intval($diaDoCiclo)
+            );
+            $r = diaDetalhePonto($motoristaDe(), $dataFolga);
+            $prevista = trim(strip_tags(strval($r['jornadaPrevista'] ?? '')));
+            runnerAssertSame('06:30', $prevista, 'A jornada prevista deveria vir de esca_tx_jornadaPrevista.');
+            runnerAssertSame('00:00', $r['inicioEscala'] ?? '', 'Dia sem horario fixo nao pode inventar inicio de escala.');
+            runnerAssertSame('00:00', $r['fimEscala'] ?? '', 'Dia sem horario fixo nao pode inventar fim de escala.');
+            /* Nao devolve nada aqui: o snapshot do inicio cobre tudo. */
+        }, $summary);
     } finally {
         $devolverSnapshot();
         $limparPonto();
@@ -2257,7 +2615,7 @@ function runnerEscalaDsrCalculoTests(array &$summary): void
     runnerRunCase('integration', 'escala: teste devolveu a escala e limpou o ponto', function () use ($idEscala, $snapshot, $matricula, $dataFolga): void {
         $atual = runnerFetchAll(
             "SELECT esca_nb_numeroDia, esca_tx_horaInicio, esca_tx_horaFim, esca_tx_intervaloInterno,
-                    esca_tx_ehDsr, esca_nb_percTrabalhado
+                    esca_tx_ehDsr, esca_nb_percTrabalhado, esca_tx_jornadaPrevista
                 FROM escala_dia WHERE esca_nb_escala = {$idEscala} ORDER BY esca_nb_numeroDia"
         );
         runnerAssertSame(
@@ -3212,8 +3570,8 @@ function runnerDsrViradaTests(array &$summary): void
 
         runnerAssertContains('&& !$abonarFeriadoEscala);', $fonte,
             'A checkbox parou de desligar o rebaixamento do feriado escalado.');
-        runnerAssertContains('$ehDomingoFeriadoFacultativo = false;', $fonte,
-            'Sumiu o rebaixamento do feriado escalado -- se foi de proposito, este teste e que esta velho.');
+        runnerAssertContains('|| (!empty($stringFeriado) && !$ignorarFeriadoEscala)', $fonte,
+            'Sumiu a condicao de feriado aplicavel para o facultativo na escala.');
 
         /* A faixa sai da jornada prevista LIMPA. Comparar o campo de tela, que
            leva icone de abono grudado na frente, dava falso justamente no dia

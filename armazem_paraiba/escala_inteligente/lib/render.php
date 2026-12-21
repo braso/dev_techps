@@ -388,8 +388,8 @@ if (!function_exists('esci_render_escala_mensal')) {
             . '<div><span>Fictícios</span><strong>' . intval($resumo["ficticios"] ?? 0) . '</strong></div>'
             . '<div><span>Horas previstas</span><strong>' . esci_e(esci_min_para_hhmm($resumo["horas_min"] ?? 0)) . '</strong></div>'
             . '<div><span>Folgas quinzenais</span><strong>' . intval($resumo["ajustes_quinzenais"] ?? 0) . '</strong></div>';
-        if (intval($resumo["motoristas_ignorados"] ?? 0) > 0) {
-            $html .= '<div><span>Motoristas ignorados</span><strong>' . intval($resumo["motoristas_ignorados"]) . '</strong></div>';
+        if (intval($resumo["motoristas_incluidos"] ?? 0) > 0) {
+            $html .= '<div><span>Motoristas incluídos</span><strong>' . intval($resumo["motoristas_incluidos"]) . '</strong></div>';
         }
         $html .= '</div>';
 
@@ -547,7 +547,7 @@ if (!function_exists('esci_render_escala_mensal')) {
         if ($modoCadastro) {
             $html .= '<p class="esci-monthly-note"><i class="fa fa-info-circle"></i> '
                 . 'Modo <strong>todo o cadastro em 5x2</strong>: entram todos os funcionários ativos, '
-                . 'de todos os setores, exceto motoristas. A quantidade não é aumentada nem reduzida e '
+                . 'de todos os setores, incluindo motoristas. A quantidade não é aumentada nem reduzida e '
                 . 'não são criados fictícios. O horário de cada pessoa respeita o funcionamento da operação; '
                 . 'dias fechados são folga e horários fora da janela são ajustados mantendo duração e intervalo. '
                 . 'A coluna <strong>FQ</strong> mantém a folga quinzenal de domingo para funcionárias (<strong>CLT art. 386</strong>).</p>';

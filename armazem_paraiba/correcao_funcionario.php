@@ -28,6 +28,7 @@
 		exit;
 	}
 
+	require_once __DIR__ . "/funcoes_dia_semana.php";
 	include "conecta.php";
 
 	// Tabela de auditoria das correções de cadastro (criada sob demanda, pois o
@@ -577,6 +578,29 @@
 			$aux[strval($parametro["para_nb_id"])] = $parametro["para_tx_nome"];
 		}
 
+		$resumoEscalaCorrecao = "";
+		if(!empty($a_mod["enti_nb_parametro"])){
+			$paramCorrecao = mysqli_fetch_assoc(query(
+				"SELECT parametro.*, escala.esca_nb_id FROM parametro
+					LEFT JOIN escala ON escala.esca_nb_parametro = parametro.para_nb_id
+					WHERE parametro.para_nb_id = ?
+					LIMIT 1",
+				"i",
+				[intval($a_mod["enti_nb_parametro"])]
+			));
+			if(!empty($paramCorrecao) && ($paramCorrecao["para_tx_tipo"] ?? "") === "escala"){
+				$diasCorrecao = [];
+				if(!empty($paramCorrecao["esca_nb_id"])){
+					$diasCorrecao = mysqli_fetch_all(query(
+						"SELECT * FROM escala_dia WHERE esca_nb_escala = ? ORDER BY esca_nb_numeroDia ASC",
+						"i",
+						[intval($paramCorrecao["esca_nb_id"])]
+					), MYSQLI_ASSOC);
+				}
+				$resumoEscalaCorrecao = parametroResumoEscalaHtml($paramCorrecao, $diasCorrecao);
+			}
+		}
+
 		$cJornada = [
 			combo("Parâmetros da Jornada", "parametro", ($a_mod["enti_nb_parametro"]?? ""), 6, $aux, "onchange='carregarParametro()'"),
 			"<div name='divJornada' style='margin: 15px; width: fit-content; overflow: hidden;'>"
@@ -584,6 +608,7 @@
 				.campo_hora("Dias Úteis (Hr/dia)*", "jornadaSemanal", ($a_mod["enti_tx_jornadaSemanal"]?? ""), 2)
 				.campo_hora("Sábado*", "jornadaSabado", ($a_mod["enti_tx_jornadaSabado"]?? ""), 2)
 			."</div>",
+			"<div name='divResumoEscala' id='divResumoEscala' class='col-sm-12 margin-bottom-5' style='display:".($resumoEscalaCorrecao !== "" ? "block" : "none").";'>".$resumoEscalaCorrecao."</div>",
 			campo("H.E. Semanal (%)*", "percHESemanal", ($a_mod["enti_tx_percHESemanal"]?? ""), 2, "MASCARA_NUMERO"),
 			campo("H.E. Extraordinária (%)*", "percHEEx", ($a_mod["enti_tx_percHEEx"]?? ""), 2, "MASCARA_NUMERO")
 		];
@@ -623,6 +648,12 @@
 		echo campo_hidden("id", $id);
 		echo campo_hidden("HTTP_REFERER", $_POST["HTTP_REFERER"] ?? ($_SERVER["HTTP_REFERER"] ?? ""));
 		echo "<script>
+			function atualizarResumoEscala(html){
+				var div = document.getElementById('divResumoEscala');
+				if(!div){ return; }
+				div.innerHTML = html || '';
+				div.style.display = (html ? 'block' : 'none');
+			}
 			document.contex_form.onsubmit = function(e){
 				var acao = (e.submitter && e.submitter.value) || '';
 				if (acao !== 'corrigirFuncionario') { return true; }
@@ -688,11 +719,29 @@
 			exit;
 		}
 
+		$diasParametro = [];
+		$resumoEscalaHtml = "";
+		if(($parametro["para_tx_tipo"] ?? "") === "escala"){
+			if(!empty($parametro["esca_nb_id"])){
+				$diasParametro = mysqli_fetch_all(query(
+					"SELECT * FROM escala_dia WHERE esca_nb_escala = ? ORDER BY esca_nb_numeroDia ASC",
+					"i",
+					[intval($parametro["esca_nb_id"])]
+				), MYSQLI_ASSOC);
+			}
+			$resumoEscalaHtml = parametroResumoEscalaHtml($parametro, $diasParametro);
+		}
+		$parametro["diasEscala"] = $diasParametro;
+		$parametro["resumoEscalaHtml"] = $resumoEscalaHtml;
+
 		echo
 			"<script type='text/javascript'>
 				var parametroCarregado = ".json_encode($parametro).";
 
 				parent.document.getElementsByName('divJornada')[0].style.display	= ((parametroCarregado.para_tx_tipo == 'escala')? 'none': 'block');
+				if(typeof parent.atualizarResumoEscala === 'function'){
+					parent.atualizarResumoEscala(parametroCarregado.resumoEscalaHtml || '');
+				}
 				parent.document.contex_form.jornadaSemanal.value					= parametroCarregado.para_tx_jornadaSemanal;
 				parent.document.contex_form.jornadaSabado.value					= parametroCarregado.para_tx_jornadaSabado;
 				parent.document.contex_form.percHESemanal.value					= parametroCarregado.para_tx_percHESemanal;

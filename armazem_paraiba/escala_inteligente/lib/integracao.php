@@ -64,8 +64,9 @@ if (!function_exists('esci_sexo_feminino')) {
 
 if (!function_exists('esci_funcionario_motorista')) {
     /**
-     * O modo "todo o cadastro" ainda não gera escala para motoristas.
-     * Considera a ocupação Motorista e cargos que começam com "Motorista".
+     * Identifica se o funcionário é motorista (ocupação Motorista ou cargo que
+     * começa com "Motorista"). Usado apenas para estatística/resumo: os
+     * motoristas participam do mesmo fluxo de escala dos demais funcionários.
      */
     function esci_funcionario_motorista(array $funcionario): bool
     {
@@ -355,13 +356,14 @@ if (!function_exists('esci_integracao_resumo')) {
             }
         }
 
-        $funcionariosElegiveis = [];
+        /* Motoristas seguem o mesmo fluxo dos demais: ficam elegíveis ao modo
+           de cadastro e entram na integração quando o cargo/ocupação combina.
+           A contagem de motoristas permanece apenas informativa. */
+        $funcionariosElegiveis = $funcionarios;
         $totalMotoristas = 0;
         foreach ($funcionarios as $funcionario) {
             if (esci_funcionario_motorista($funcionario)) {
                 $totalMotoristas++;
-            } else {
-                $funcionariosElegiveis[] = $funcionario;
             }
         }
 
@@ -668,6 +670,12 @@ if (!function_exists('esci_escala_cadastro_trabalha_no_dia')) {
             if (intval($linha["esca_nb_numeroDia"] ?? 0) !== $diaCiclo) {
                 continue;
             }
+            // Jornada definida sem horário fixo (esca_tx_jornadaPrevista):
+            // o dia é trabalhado quando a jornada prevista é maior que zero.
+            $jornadaPrevista = trim(strval($linha["esca_tx_jornadaPrevista"] ?? ""));
+            if ($jornadaPrevista !== "") {
+                return substr($jornadaPrevista, 0, 5) !== "00:00" && substr($jornadaPrevista, 0, 4) !== "0:00";
+            }
             $horaInicio = trim(strval($linha["esca_tx_horaInicio"] ?? ""));
             $horaFim = trim(strval($linha["esca_tx_horaFim"] ?? ""));
             return $horaInicio !== ""
@@ -777,6 +785,17 @@ if (!function_exists('esci_horario_base_5x2')) {
         } else {
             $jornada = esci_time_to_min($funcionario["enti_tx_jornadaSemanal"] ?? "", 0);
             if ($jornada <= 0) {
+                foreach (($funcionario["_escala_dias"] ?? []) as $diaEscala) {
+                    $jornadaDiaEscala = trim(strval($diaEscala["esca_tx_jornadaPrevista"] ?? ""));
+                    if ($jornadaDiaEscala !== "" && $jornadaDiaEscala !== "00:00") {
+                        $jornada = esci_time_to_min($jornadaDiaEscala, 0);
+                        if ($jornada > 0) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if ($jornada <= 0) {
                 $jornada = 480;
             }
             $ajustou8h24 = $forcar8h24;
@@ -861,7 +880,7 @@ if (!function_exists('esci_off_dias_preferidos')) {
     {
         $escala = $funcionario["_escala"] ?? null;
         $horario = $funcionario["_horario"] ?? null;
-        if (!$escala || !$horario) {
+        if (!$escala || empty($funcionario["_escala_dias"] ?? [])) {
             // Jornada administrativa/por dia: 5x2 clássico, sábado e domingo.
             return [0, 6];
         }
@@ -1295,8 +1314,8 @@ if (!function_exists('esci_montar_escala_mensal')) {
 if (!function_exists('esci_montar_escala_cadastro_mensal')) {
     /**
      * Modo "todo o cadastro": usa todos os funcionários ativos da empresa,
-     * exceto motoristas, e converte cada um para 5x2. Não cria fictícios e não
-     * altera a quantidade de pessoas: usa exatamente quem está cadastrado.
+     * inclusive motoristas, e converte cada um para 5x2. Não cria fictícios e
+     * não altera a quantidade de pessoas: usa exatamente quem está cadastrado.
      */
     function esci_montar_escala_cadastro_mensal(
         array $cenario,
@@ -1320,13 +1339,11 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
         }
         $todos = $resumoIntegracao["funcionarios"] ?? $funcionarios;
         $motoristas = 0;
-        $elegiveis = [];
+        $elegiveis = $todos;
         foreach ($todos as $funcionario) {
             if (esci_funcionario_motorista($funcionario)) {
                 $motoristas++;
-                continue;
             }
-            $elegiveis[] = $funcionario;
         }
 
         $grupos = [];
@@ -1485,7 +1502,7 @@ if (!function_exists('esci_montar_escala_cadastro_mensal')) {
 
         $mensal = esci_montar_escala_mensal($cenario, $funcoes, [], $mes, false, $todos, $slots, $operacao);
         $mensal["modo"] = "cadastro";
-        $mensal["resumo"]["motoristas_ignorados"] = $motoristas;
+        $mensal["resumo"]["motoristas_incluidos"] = $motoristas;
         $mensal["resumo"]["elegiveis"] = count($elegiveis);
         return $mensal;
     }

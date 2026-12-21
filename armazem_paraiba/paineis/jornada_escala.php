@@ -32,12 +32,16 @@
                 empresa.empr_nb_parametro,
                 operacao.oper_tx_nome,
                 grupos_documentos.grup_tx_nome,
-                sbgrupos_documentos.sbgr_tx_nome
+                sbgrupos_documentos.sbgr_tx_nome,
+                parametro.para_nb_id,
+                parametro.para_tx_tipo,
+                parametro.para_tx_turno
          FROM entidade
          LEFT JOIN empresa ON entidade.enti_nb_empresa = empresa.empr_nb_id
          LEFT JOIN operacao ON oper_nb_id = entidade.enti_tx_tipoOperacao
          LEFT JOIN grupos_documentos ON grup_nb_id = entidade.enti_setor_id
          LEFT JOIN sbgrupos_documentos ON sbgr_nb_id = entidade.enti_subSetor_id
+         LEFT JOIN parametro ON parametro.para_nb_id = COALESCE(NULLIF(entidade.enti_nb_parametro, 0), empresa.empr_nb_parametro)
          JOIN user ON user.user_nb_entidade = entidade.enti_nb_id
          WHERE entidade.enti_tx_status = 'ativo'
            AND entidade.enti_nb_empresa = ".$empresa."
@@ -70,16 +74,16 @@
     for ($data = clone $periodoInicio; $data <= $periodoFim; $data->modify("+1 day")) {
         $dataStr = $data->format("Y-m-d");
         $diaPonto = diaDetalhePonto($motorista, $dataStr);
-        $inicioEscala = $diaPonto["inicioEscala"] ?? "";
-        $fimEscala = $diaPonto["fimEscala"] ?? "";
-        $inicio = (!empty($inicioEscala) && $inicioEscala !== "00:00" && $inicioEscala !== "00:00:00") ? substr($inicioEscala, 0, 5) : "--:--";
-        $fim = (!empty($fimEscala) && $fimEscala !== "00:00" && $fimEscala !== "00:00:00") ? substr($fimEscala, 0, 5) : "--:--";
-        $valor = ($inicio === "--:--" && $fim === "--:--") ? "----" : $inicio." - ".$fim;
+        $exibicao = diaSemanaExibicaoEscalaDia($motorista, $dataStr, $diaPonto);
 
         $resultado[] = [
             "data" => $data->format("d/m/Y"),
             "diaSemana" => $diasSemana[(int)$data->format("w")],
-            "escala" => $valor
+            "escala" => $exibicao["valor"],
+            "jornadaPrevista" => $exibicao["jornada"],
+            "ehDsr" => $exibicao["eh_dsr"],
+            "inicioEscala" => $exibicao["inicio"],
+            "fimEscala" => $exibicao["fim"]
         ];
     }
 
