@@ -39,6 +39,57 @@ if (!function_exists('tabelaExiste')) {
 	// require ficasse depois do conecta a funcao nao existiria na hora em que a
 	// acao do espelho roda.
 	require_once __DIR__."/funcoes_dia_semana.php";
+
+	/* Helpers da regra de faltas: precisam existir ANTES do conecta.php, que
+	   executa a acao do POST durante o include e pode chamar cadastrar()/
+	   pegarSaldo*(), que usam estas funcoes. */
+	if (!function_exists("parametroFaltaConfig")) {
+		/**
+		 * Le as flags da regra de faltas nao justificadas do parametro.
+		 * Ausente = padrao: regra desligada, saldo sim, negativa sim, perdao nao.
+		 */
+		function parametroFaltaConfig(array $motorista): array {
+			return [
+				"ativa" => (($motorista["para_tx_descFaltas"] ?? "") === "sim"),
+				"negativa" => (($motorista["para_tx_faltaNegativa"] ?? "sim") !== "nao"),
+				"descontaSaldo" => (($motorista["para_tx_faltaDescontaSaldo"] ?? "sim") !== "nao"),
+				"perdoar" => (($motorista["para_tx_perdoarFaltas"] ?? "nao") === "sim"),
+			];
+		}
+	}
+
+	if (!function_exists("diaDetalheEhFaltaNaoJustificada")) {
+		/** Dia de jornada prevista sem batida de inicio (e sem abono/facultativo). */
+		function diaDetalheEhFaltaNaoJustificada(array $dia): bool {
+			return strpos((string)($dia["inicioJornada"] ?? ""), "Batida início de jornada não registrada!") !== false;
+		}
+	}
+
+	if (!function_exists("diaDetalheHorasFaltaNaoJustificada")) {
+		/**
+		 * Jornada prevista limpa (hh:mm) do dia de falta. O espelho devolve o
+		 * campo com HTML quando ha abono/ferias grudado na frente; aqui fica so
+		 * o horario final, sem depender de operarHorarios() sobre texto sujo.
+		 */
+		function diaDetalheHorasFaltaNaoJustificada(array $dia): string {
+			if (!diaDetalheEhFaltaNaoJustificada($dia)) {
+				return "00:00";
+			}
+			$texto = html_entity_decode(strip_tags((string)($dia["jornadaPrevista"] ?? "")), ENT_QUOTES | ENT_HTML5, "UTF-8");
+			$texto = trim(preg_replace('/\x{00A0}/u', ' ', $texto));
+			if ($texto === "") {
+				return "00:00";
+			}
+			if (preg_match('/^\d{1,10}:\d{2}$/', $texto)) {
+				return $texto;
+			}
+			if (preg_match('/(\d{1,10}:\d{2})\s*$/', $texto, $m)) {
+				return $m[1];
+			}
+			return "00:00";
+		}
+	}
+
 	if(!defined('NO_CONNECTION')){
 		include_once __DIR__."/conecta.php";
 	}
@@ -933,7 +984,16 @@ if (!function_exists('tabelaExiste')) {
 					$aRetorno["diaSemana"] .= $iconeFeriado;
 				}
 
-				$ehDomingoFeriadoFacultativo = (!empty($motorista["para_tx_jornadaDomingoFacultativo"]) && (date("w", strtotime($data)) == "0" || !empty($stringFeriado)));
+				/* Horas/Dia: domingo ou feriado são facultativos quando o campo está
+				   preenchido. Na Escala o mesmo campo vale para os dias do ciclo
+				   marcados como DSR (qualquer dia da semana) e para feriados
+				   aplicáveis; a condição final da Escala é montada abaixo, depois
+				   de resolver a escala do dia e o tratamento de feriado. */
+				$ehDomingoFeriadoFacultativo = (
+					($motorista["para_tx_tipo"] ?? "") === "horas_por_dia"
+					&& !empty($motorista["para_tx_jornadaDomingoFacultativo"])
+					&& (date("w", strtotime($data)) == "0" || !empty($stringFeriado))
+				);
 			//}
 
 			$temTabelaUserAbono = tabelaExiste('user');
@@ -1024,11 +1084,10 @@ if (!function_exists('tabelaExiste')) {
 			$aRetorno["inicioEscala"] = $horaInicio;
 			$aRetorno["fimEscala"] = $horaFim;
 
-			$jornadaPrevistaOriginal = operarHorarios([$horaFim, $horaInicio], "-");
-				if($jornadaPrevistaOriginal[0] == "-"){
-					$jornadaPrevistaOriginal = operarHorarios([$jornadaPrevistaOriginal, "24:00"], "+");
-				}
-				$jornadaPrevistaOriginal = operarHorarios([$jornadaPrevistaOriginal, $intervalo], "-");
+			/* escalaDiaJornadaPrevista() usa esca_tx_jornadaPrevista quando
+			   preenchida (jornada sem horário fixo) e, quando vazia, mantém
+			   fim − início − intervalo. */
+			$jornadaPrevistaOriginal = escalaDiaJornadaPrevista($diaEscala ?? []);
 			}
 
 			//MODIFICACAO: Escala em dia de feriado deve considerar jornada normal
@@ -1036,8 +1095,23 @@ if (!function_exists('tabelaExiste')) {
 			$abonarFeriadoEscala = (!empty($motorista["para_tx_abonarFeriadoEscala"]) && $motorista["para_tx_abonarFeriadoEscala"] === "sim");
 			$ignorarFeriadoEscala = ($motorista["para_tx_tipo"] == "escala" && $jornadaPrevistaOriginal != "00:00" && !$abonarFeriadoEscala);
 
-			if($ignorarFeriadoEscala){
-				$ehDomingoFeriadoFacultativo = false;
+			/* Escala: o DSR/Feriado (facultativo) vale quando o dia do ciclo
+			   está marcado como DSR sem jornada própria, ou quando é feriado
+			   que não foi ignorado (feriado em folga/DSR ou feriado em dia
+			   escalado com abonarFeriadoEscala = sim). Feriado em dia escalado
+			   com a CCT tratando a escala como regime próprio continua sendo
+			   dia normal. Sunday escalado como dia de trabalho também é normal. */
+			if (($motorista["para_tx_tipo"] ?? "") === "escala") {
+				$ehDsrEscalaDia = !empty($diaEscala) && (($diaEscala["esca_tx_ehDsr"] ?? "nao") === "sim");
+				$ehDomingoFeriadoFacultativo = (
+					empty($ferias)
+					&& empty($trocaTurnoDia)
+					&& !empty($motorista["para_tx_jornadaDomingoFacultativo"])
+					&& (
+						($ehDsrEscalaDia && $jornadaPrevistaOriginal == "00:00")
+						|| (!empty($stringFeriado) && !$ignorarFeriadoEscala)
+					)
+				);
 			}
 
 			$jornadaPrevista = calcularJornadaPrevista($jornadaPrevistaOriginal, (!empty($stringFeriado) && !$ignorarFeriadoEscala), ($abonos["abon_tx_abono"]?? null));
@@ -1512,7 +1586,10 @@ if (!function_exists('tabelaExiste')) {
 					   Aqui he50 é sempre 00:00, porque o dia não tem jornada
 					   prevista. A soma é para não depender disso. */
 					$cfgDiaSemana = parametroDiaSemana($motorista, $data);
-					if($aRetorno["he100"] != "00:00" && diaSemanaFaixaComum($motorista, $cfgDiaSemana["perc"])){
+					/* Em dia facultativo o excedente é sempre 100% (extraordinária),
+					   mesmo que o DSR tenha "% se trab." de faixa comum (ex.: 50%);
+					   o cadastro do parâmetro mostra aviso ao gestor para esse caso. */
+					if($aRetorno["he100"] != "00:00" && !$ehDomingoFeriadoFacultativo && diaSemanaFaixaComum($motorista, $cfgDiaSemana["perc"])){
 						$aRetorno["he50"] = operarHorarios([$aRetorno["he50"], $aRetorno["he100"]], "+");
 						$aRetorno["he100"] = "00:00";
 					}

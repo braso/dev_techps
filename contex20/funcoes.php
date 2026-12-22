@@ -223,10 +223,17 @@ if(function_exists("index")){
 		}
 
 		// Campos que passaram a existir depois; ausente significa 00:00.
-		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado", "limite_banco", "pago_banco"] as $campo){
+		foreach(["desconto_manual", "desconto_faltas_nao_justificadas", "saldo_perdoado", "limite_banco", "pago_banco",
+			"faltas_apuradas", "faltas_abatidas_he50", "faltas_abatidas_saldo", "faltas_saldo_negativo",
+			"faltas_absorvidas", "faltas_perdoadas"] as $campo){
 			if(!isset($resumo[$campo]) || $resumo[$campo] === ""){
 				$resumo[$campo] = "00:00";
 			}
+		}
+		// Endosso antigo nao tinha o campo novo de faltas apuradas: o valor que
+		// existia era o proprio desconto de faltas gravado.
+		if($resumo["faltas_apuradas"] === "00:00" && $resumo["desconto_faltas_nao_justificadas"] !== "00:00"){
+			$resumo["faltas_apuradas"] = $resumo["desconto_faltas_nao_justificadas"];
 		}
 		if(!isset($resumo["regra_pagamento"])){
 			$resumo["regra_pagamento"] = "";

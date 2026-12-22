@@ -29,6 +29,8 @@
  */
 
 // ── Helpers definidos primeiro ────────────────────────────────────────────────
+require_once __DIR__ . '/../funcoes_dia_semana.php';
+
 function jsonOk(array $data): void {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(
@@ -599,6 +601,25 @@ function rotaFuncionario($conn): void {
     $row = mysqli_fetch_assoc($res);
     if (!$row) {
         jsonError(404, 'Funcionário não encontrado.');
+    }
+
+    if (($row['parametro_tipo'] ?? '') === 'escala' && intval($row['parametro_id'] ?? 0) > 0) {
+        $resEscalaApi = mysqli_query($conn, "SELECT * FROM escala WHERE esca_nb_parametro = " . intval($row['parametro_id']) . " LIMIT 1");
+        $escalaApi = $resEscalaApi ? mysqli_fetch_assoc($resEscalaApi) : null;
+        $diasEscalaApi = [];
+        if (!empty($escalaApi)) {
+            $resDiasApi = mysqli_query($conn, "SELECT * FROM escala_dia WHERE esca_nb_escala = " . intval($escalaApi['esca_nb_id']) . " ORDER BY esca_nb_numeroDia ASC");
+            if ($resDiasApi) {
+                while ($diaApi = mysqli_fetch_assoc($resDiasApi)) {
+                    $diasEscalaApi[] = $diaApi;
+                }
+            }
+        }
+        $resumoApi = parametroResumoJornada(['para_tx_tipo' => 'escala'], $diasEscalaApi, intval($escalaApi['esca_nb_periodicidade'] ?? 0));
+        $row['parametro_resumo_jornada'] = $resumoApi['resumo'] ?? '';
+        $row['parametro_carga_semanal']  = $resumoApi['carga_semanal'] ?? '';
+        $row['parametro_dsr_ciclo']      = $resumoApi['dsr'] ?? 0;
+        $row['parametro_dias_escala']    = $diasEscalaApi;
     }
 
     $row['cpf']          = formatarCpf($row['cpf'] ?? '');

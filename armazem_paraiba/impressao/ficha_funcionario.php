@@ -127,18 +127,25 @@ if (!empty($empresa)) {
     $parametroEmpresa = carregar("parametro", obterDado($empresa, 'empr_nb_parametro'));
 
     if ($parametroEmpresa) {
+        if(($parametroEmpresa["para_tx_tipo"] ?? "") === "escala"){
+            $isPadronizado = (
+                obterDado($motorista, "enti_nb_parametro") == obterDado($parametroEmpresa, "para_nb_id") &&
+                obterDado($motorista, "enti_tx_percHESemanal") == obterDado($parametroEmpresa, "para_tx_percHESemanal") &&
+                obterDado($motorista, "enti_tx_percHEEx") == obterDado($parametroEmpresa, "para_tx_percHEEx")
+            );
+        }else{
+            $isPadronizado = (
 
-        $isPadronizado = (
+                obterDado($motorista, "enti_tx_jornadaSemanal") == obterDado($parametroEmpresa, "para_tx_jornadaSemanal") &&
 
-            obterDado($motorista, "enti_tx_jornadaSemanal") == obterDado($parametroEmpresa, "para_tx_jornadaSemanal") &&
+                obterDado($motorista, "enti_tx_jornadaSabado") == obterDado($parametroEmpresa, "para_tx_jornadaSabado") &&
 
-            obterDado($motorista, "enti_tx_jornadaSabado") == obterDado($parametroEmpresa, "para_tx_jornadaSabado") &&
+                obterDado($motorista, "enti_tx_percHESemanal") == obterDado($parametroEmpresa, "para_tx_percHESemanal") &&
 
-            obterDado($motorista, "enti_tx_percHESemanal") == obterDado($parametroEmpresa, "para_tx_percHESemanal") &&
+                obterDado($motorista, "enti_tx_percHEEx") == obterDado($parametroEmpresa, "para_tx_percHEEx")
 
-            obterDado($motorista, "enti_tx_percHEEx") == obterDado($parametroEmpresa, "para_tx_percHEEx")
-
-        );
+            );
+        }
 
         $padronizado = $isPadronizado ? "Sim" : "Não";
     }
@@ -405,11 +412,32 @@ $pdf->AddPage();
 // --- SEÇÃO: CONVENÇÃO SINDICAL - JORNADA PADRÃO DO FUNCIONÁRIO ---
 desenharTituloSecao($pdf, 'Jornada Padrão do Funcionário');
 desenharLinhaDeCamposFlex($pdf, [['label' => 'Parâmetros da Jornada:', 'value' => $parametroJornada["para_tx_nome"], 'larguraLabel' => 40, 'larguraValor' => 140, 'multiLine' => true]]);
-desenharLinhaDeCamposFlex($pdf, [
-    ['label' => 'Dias Úteis (Hr/dia):', 'value' => $parametroJornada["para_tx_jornadaSemanal"], 'larguraLabel' => 45, 'larguraValor' => 13],
-    ['label' => 'Jornada Sábado:', 'value' => $parametroJornada["para_tx_jornadaSabado"] ?? '', 'larguraLabel' => 30, 'larguraValor' => 13],
-    ['label' => 'Convenção Padrão:', 'value' => $padronizado, 'larguraLabel' => 35, 'larguraValor' => 40],
-]);
+if(($parametroJornada["para_tx_tipo"] ?? "") === "escala"){
+    $escalaFicha = mysqli_fetch_assoc(query(
+        "SELECT * FROM escala WHERE esca_nb_parametro = ".intval($parametroJornada["para_nb_id"] ?? 0)." LIMIT 1"
+    ));
+    $diasFicha = !empty($escalaFicha) ? mysqli_fetch_all(query(
+        "SELECT * FROM escala_dia WHERE esca_nb_escala = ".intval($escalaFicha["esca_nb_id"])." ORDER BY esca_nb_numeroDia ASC"
+    ), MYSQLI_ASSOC) : [];
+    $resumoFicha = parametroResumoJornada($parametroJornada, $diasFicha, intval($escalaFicha["esca_nb_periodicidade"] ?? 0));
+    desenharLinhaDeCamposFlex($pdf, [
+        ['label' => 'Regime:', 'value' => 'Escala', 'larguraLabel' => 18, 'larguraValor' => 30],
+        ['label' => 'Convenção Padrão:', 'value' => $padronizado, 'larguraLabel' => 35, 'larguraValor' => 25],
+        ['label' => 'Jornada:', 'value' => $resumoFicha["resumo"] ?? '', 'larguraLabel' => 20, 'larguraValor' => 108, 'multiLine' => true],
+    ]);
+    $detalheFicha = escalaResumoDiasTexto($diasFicha, intval($escalaFicha["esca_nb_periodicidade"] ?? 0));
+    if($detalheFicha !== ""){
+        desenharLinhaDeCamposFlex($pdf, [
+            ['label' => 'Dias do ciclo:', 'value' => $detalheFicha, 'larguraLabel' => 25, 'larguraValor' => 155, 'multiLine' => true],
+        ]);
+    }
+}else{
+    desenharLinhaDeCamposFlex($pdf, [
+        ['label' => 'Dias Úteis (Hr/dia):', 'value' => $parametroJornada["para_tx_jornadaSemanal"], 'larguraLabel' => 45, 'larguraValor' => 13],
+        ['label' => 'Jornada Sábado:', 'value' => $parametroJornada["para_tx_jornadaSabado"] ?? '', 'larguraLabel' => 30, 'larguraValor' => 13],
+        ['label' => 'Convenção Padrão:', 'value' => $padronizado, 'larguraLabel' => 35, 'larguraValor' => 40],
+    ]);
+}
 desenharLinhaDeCamposFlex($pdf, [
     ['label' => 'H.E. Semanal (%):', 'value' => $parametroJornada["para_tx_percHESemanal"] ?? '', 'larguraLabel' => 30, 'larguraValor' => 54],
     ['label' => 'H.E. Extraordinária (%):', 'value' => $parametroJornada["para_tx_percHEEx"] ?? '', 'larguraLabel' => 40, 'larguraValor' => 54],

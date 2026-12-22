@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . "/../funcoes_dia_semana.php";
+
 // Wrapper seguro para query; evita quebrar o fluxo em erro de banco.
 function tt_query($sql, $types = '', $vars = array()) {
     try {
@@ -582,7 +584,7 @@ function tt_jornadaEntidadeDia($idEntidade, $data) {
         }
 
         $dia = tt_fetch_assoc_safe(tt_query(
-            "SELECT esca_tx_horaInicio, esca_tx_horaFim, esca_tx_intervaloInterno
+            "SELECT esca_tx_horaInicio, esca_tx_horaFim, esca_tx_intervaloInterno, esca_tx_jornadaPrevista
              FROM escala_dia
              WHERE esca_nb_escala = ? AND esca_nb_numeroDia = ?
              LIMIT 1",
@@ -591,24 +593,16 @@ function tt_jornadaEntidadeDia($idEntidade, $data) {
         ));
 
         if (!empty($dia)) {
-            $inicio = trim(strval(tt_val($dia, 'esca_tx_horaInicio', '')));
-            $fim = trim(strval(tt_val($dia, 'esca_tx_horaFim', '')));
-            $intervalo = trim(strval(tt_val($dia, 'esca_tx_intervaloInterno', '')));
+            $inicio = diaSemanaNormalizarHora(tt_val($dia, 'esca_tx_horaInicio', ''));
+            $fim = diaSemanaNormalizarHora(tt_val($dia, 'esca_tx_horaFim', ''));
+            $intervalo = diaSemanaNormalizarHora(tt_val($dia, 'esca_tx_intervaloInterno', ''));
 
-            $inicio = ($inicio !== '') ? substr($inicio, 0, 5) : '00:00';
-            $fim = ($fim !== '') ? substr($fim, 0, 5) : '00:00';
-            $intervalo = ($intervalo !== '') ? substr($intervalo, 0, 5) : '00:00';
-
-            $jornada = operarHorarios(array($fim, $inicio), '-');
-            if ($jornada !== '' && $jornada[0] === '-') {
-                $jornada = operarHorarios(array($jornada, '24:00'), '+');
-            }
-            $jornada = operarHorarios(array($jornada, $intervalo), '-');
-
-            $resultado['inicio'] = $inicio;
-            $resultado['fim'] = $fim;
-            $resultado['intervalo'] = $intervalo;
-            $resultado['jornada'] = $jornada;
+            $resultado['inicio'] = ($inicio !== '') ? $inicio : '00:00';
+            $resultado['fim'] = ($fim !== '') ? $fim : '00:00';
+            $resultado['intervalo'] = ($intervalo !== '') ? $intervalo : '00:00';
+            /* Usa esca_tx_jornadaPrevista quando preenchida (jornada sem
+               horário fixo) e mantém fim − início − intervalo quando não. */
+            $resultado['jornada'] = escalaDiaJornadaPrevista($dia);
         }
     } elseif ($tipo === 'horas_por_dia') {
         $diaSemana = date('w', strtotime($data));

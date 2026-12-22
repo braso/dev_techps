@@ -514,6 +514,13 @@
     // alerta de não conformidade (independente do tempo de almoço). Quando ligada, o
     // sistema apenas registra o almoço no espelho, sem alerta. Padrão: nao (fluxo normal).
     bancoGarantirColuna($conn, "parametro", "para_tx_almocoSemAlerta", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
+    // Migração da tabela parametro: regra de faltas nao justificadas.
+    // A falta abate das horas 50% a receber; a sobra pode abater o saldo de horas
+    // (padrao sim), virar saldo negativo (padrao sim) ou ser absorvida; perdao (padrao nao)
+    // ignora a falta por completo.
+    bancoGarantirColuna($conn, "parametro", "para_tx_faltaNegativa", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
+    bancoGarantirColuna($conn, "parametro", "para_tx_faltaDescontaSaldo", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
+    bancoGarantirColuna($conn, "parametro", "para_tx_perdoarFaltas", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
     // Criação da tabela feriado_funcionario se não existir
     bancoCriarTabela($conn, "CREATE TABLE IF NOT EXISTS feriado_funcionario (
         fefi_nb_id INT AUTO_INCREMENT PRIMARY KEY,

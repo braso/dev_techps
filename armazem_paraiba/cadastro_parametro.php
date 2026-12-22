@@ -79,6 +79,7 @@
 			campo("Inicio", "horaInicio", "", 1, "MASCARA_HORA", "maxlength='4'"),
 			campo("Fim", "horaFim", "", 1, "MASCARA_HORA", "maxlength='4'"),
 			campo("Intervalos", "intervaloInterno", "", 1, "MASCARA_HORA", "maxlength='4'"),
+			campo("Jornada (Hr/dia)", "jornadaDia", "", 1, "MASCARA_HORA", "maxlength='5' title='Jornada prevista do dia. Preenchida, dispensa Início/Fim (jornada sem horário fixo).'"),
 		];
 
 		echo 
@@ -86,6 +87,7 @@
 				camposHora = ".json_encode($camposHora).";
 				camposDsrEscala = ".json_encode(camposDsrEscalaDia($a_mod?? [])).";
 				diasEscala = ".json_encode($a_mod["diasEscala"]?? []).";
+				dataReferenciaLimite = ".json_encode(date("Y-m-d")).";
 
 				semana = ['(Dom)', '(Seg)', '(Ter)', '(Qua)', '(Qui)', '(Sex)', '(Sab)'];
 
@@ -122,7 +124,7 @@
 						var linha = document.createElement('div');
 						linha.className = 'linhaDiaEscala';
 						linha.id = 'linhaDiaEscala_'+i;
-						linha.innerHTML = '<div class=\"labelDiaEscala\">Dia '+i+'<div class=\"diaSemana\"></div></div>'+camposHora[0] + camposHora[1] + camposHora[2]
+						linha.innerHTML = '<div class=\"labelDiaEscala\">Dia '+i+'<div class=\"diaSemana\"></div></div>'+camposHora[0] + camposHora[1] + camposHora[2] + camposHora[3]
 							+ camposDsrEscala.replace(/__N__/g, i);
 
 						/* appendChild, e nao innerHTML +=: o += reserializa o
@@ -136,14 +138,17 @@
 
 					linhasDiaEscala = document.getElementsByClassName('linhaDiaEscala');
 					for(i = 1; i <= linhasDiaEscala.length; i++){
-						linhasDiaEscala[i-1].getElementsByTagName('input')[0].name = 'horaInicio_'+i;
-						linhasDiaEscala[i-1].getElementsByTagName('input')[1].name = 'horaFim_'+i;
-						linhasDiaEscala[i-1].getElementsByTagName('input')[2].name = 'intervaloInterno_'+i;
+						var inputsLinha = linhasDiaEscala[i-1].getElementsByTagName('input');
+						inputsLinha[0].name = 'horaInicio_'+i;
+						inputsLinha[1].name = 'horaFim_'+i;
+						inputsLinha[2].name = 'intervaloInterno_'+i;
+						inputsLinha[3].name = 'jornadaDia_'+i;
 
 						if(diasEscala[i-1] != undefined){
-							linhasDiaEscala[i-1].getElementsByTagName('input')[0].value = diasEscala[i-1].esca_tx_horaInicio ?? diasEscala[i-1][0] ?? '';
-							linhasDiaEscala[i-1].getElementsByTagName('input')[1].value = diasEscala[i-1].esca_tx_horaFim ?? diasEscala[i-1][1] ?? '';
-							linhasDiaEscala[i-1].getElementsByTagName('input')[2].value = diasEscala[i-1].esca_tx_intervaloInterno ?? diasEscala[i-1][2] ?? '';
+							inputsLinha[0].value = diasEscala[i-1].esca_tx_horaInicio ?? diasEscala[i-1][0] ?? '';
+							inputsLinha[1].value = diasEscala[i-1].esca_tx_horaFim ?? diasEscala[i-1][1] ?? '';
+							inputsLinha[2].value = diasEscala[i-1].esca_tx_intervaloInterno ?? diasEscala[i-1][2] ?? '';
+							inputsLinha[3].value = diasEscala[i-1].esca_tx_jornadaPrevista ?? diasEscala[i-1][5] ?? '';
 
 							/* O name do DSR ja sai numerado do PHP, por isso ele
 							   nao entra na renomeacao acima. Aqui so volta o que
@@ -159,7 +164,150 @@
 							}
 						}
 					}
+					atualizarResumoJornadaVivo();
 				}
+
+				function escResumoHtml(v){
+					return String(v == null ? '' : v).replace(/[&<>']/g, function(c){
+						return {'&':'&amp;','<':'&lt;','>':'&gt;',\"'\":'&#39;'}[c] || c;
+					});
+				}
+				function minutosResumoHora(h){
+					if(!h || !/^[0-9]{1,2}:[0-9]{2}$/.test(h)){ return 0; }
+					var p = h.split(':');
+					return parseInt(p[0], 10) * 60 + parseInt(p[1], 10);
+				}
+				function formatarResumoMinutos(m){
+					m = Math.max(0, Math.round(m));
+					var h = Math.floor(m / 60), mm = m % 60;
+					return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm;
+				}
+				function atualizarResumoJornadaVivo(){
+					var div = document.getElementById('divResumoJornada');
+					if(!div){ return; }
+					var tipoEl = document.querySelector('input[name=tipo]:checked');
+					var tipo = tipoEl ? tipoEl.value : '';
+					var elFac = document.getElementsByName('jornadaDomingoFacultativo')[0];
+					var facultativoVal = elFac ? (elFac.value || '') : '';
+					var elPercEx = document.getElementsByName('percHEEx')[0];
+					var percExValor = (elPercEx && parseInt(elPercEx.value, 10) > 0) ? parseInt(elPercEx.value, 10) : 100;
+					var conflitosFacultativo = [];
+					var limite = 42 * 60;
+					if(typeof dataReferenciaLimite !== 'undefined'){
+						if(dataReferenciaLimite >= '2027-12-16'){ limite = 40 * 60; }
+						else if(dataReferenciaLimite >= '2026-12-16'){ limite = 42 * 60; }
+						else { limite = 44 * 60; }
+					}
+					var texto = '', obs = '', avisos = [];
+					if(tipo === 'escala'){
+						var linhas = document.getElementsByClassName('linhaDiaEscala');
+						var per = parseInt(document.getElementById('periodicidade').value || linhas.length || 1, 10) || 1;
+						var trabalho = 0, dsr = 0, total = 0;
+						var acima8 = [], acima824 = [];
+						for(var idx = 0; idx < linhas.length; idx++){
+							var linha = linhas[idx];
+							var num = idx + 1;
+							var elIni = linha.querySelector('[name=horaInicio_' + num + ']');
+							var elFim = linha.querySelector('[name=horaFim_' + num + ']');
+							var elInt = linha.querySelector('[name=intervaloInterno_' + num + ']');
+							var elJor = linha.querySelector('[name=jornadaDia_' + num + ']');
+							var dsrEl = linha.querySelector('input[type=checkbox]');
+							var selPerc = linha.querySelector('select');
+							var percDia = selPerc ? selPerc.value : '';
+							var horaInicio = elIni ? elIni.value : '';
+							var horaFim = elFim ? elFim.value : '';
+							var intervalo = elInt ? elInt.value : '';
+							var jornada = elJor ? elJor.value : '';
+							var ehDsr = !!(dsrEl && dsrEl.checked);
+							if(percDia !== '' && parseInt(percDia, 10) > 0 && parseInt(percDia, 10) < percExValor){
+								conflitosFacultativo.push('Dia ' + num + ' (' + parseInt(percDia, 10) + '%)');
+							}
+							var jm = 0;
+							if(/^[0-9]{1,2}:[0-9]{2}$/.test(jornada)){ jm = minutosResumoHora(jornada); }
+							else if(horaInicio || horaFim){
+								jm = minutosResumoHora(horaFim) - minutosResumoHora(horaInicio);
+								if(jm < 0){ jm += 1440; }
+								jm -= minutosResumoHora(intervalo);
+							}
+							if(jm < 0){ jm = 0; }
+							if(jm > 0){ trabalho++; total += jm; }
+							if(ehDsr){ dsr++; }
+							if(ehDsr && jm > 0){ avisos.push('Dia ' + num + ': marcado como DSR mas tem jornada prevista de ' + formatarResumoMinutos(jm) + '.'); }
+							else if(!ehDsr && jm <= 0){ avisos.push('Dia ' + num + ': sem jornada prevista e sem marca de DSR.'); }
+							if(jm > 504){ acima824.push('Dia ' + num + ' (' + formatarResumoMinutos(jm) + ')'); }
+							else if(jm > 480){ acima8.push('Dia ' + num + ' (' + formatarResumoMinutos(jm) + ')'); }
+						}
+						if(linhas.length === 0){
+							texto = 'Escala sem dias configurados.';
+						}else{
+							var cargaMin = Math.round(total * 7 / per);
+							texto = 'Escala de ' + per + ' dia(s): ' + trabalho + ' dia(s) de trabalho, ' + dsr + ' DSR — carga média de ' + formatarResumoMinutos(cargaMin) + ' por semana.';
+							if(linhas.length < per){ avisos.push('O ciclo tem ' + per + ' dia(s), mas apenas ' + linhas.length + ' dia(s) estão preenchidos.'); }
+							if(acima824.length){
+								avisos.push(acima824.join(', ') + ': jornada acima de 08:24/dia (limite de 8h/dia; a distribuição de 8h24 exige CCT/acordo que distribua a jornada semanal).');
+							}else if(acima8.length){
+								avisos.push(acima8.join(', ') + ': jornada acima de 08:00/dia (8h24/dia exige CCT/acordo que distribua a jornada semanal).');
+							}
+							if(cargaMin > limite){
+								avisos.push('Carga semanal média de ' + formatarResumoMinutos(cargaMin) + ' acima do limite vigente de ' + formatarResumoMinutos(limite) + ' por semana (EC 141/2026: 42h de 16/12/2026 a 15/12/2027 e 40h a partir de 16/12/2027).');
+							}
+							if(dsr * 7 < 2 * per){
+								avisos.push('A escala tem ' + dsr + ' DSR em ' + per + ' dia(s) (média de ' + (dsr * 7 / per).toFixed(2).replace('.', ',') + ' por semana). A regra geral exige 2 dias de repouso semanal; a CCT pode prever regime compensatório com média de 2 dias no mês.');
+							}
+						}
+					}else if(tipo === 'horas_por_dia'){
+						var elSem = document.getElementsByName('jornadaSemanal')[0];
+						var elSab = document.getElementsByName('jornadaSabado')[0];
+						var semanal = elSem ? (elSem.value || '00:00') : '00:00';
+						var sabado = elSab ? (elSab.value || '00:00') : '00:00';
+						var sm = minutosResumoHora(semanal), sb = minutosResumoHora(sabado);
+						var cargaH = 5 * sm + sb;
+						texto = 'Horas/Dia: 5 dia(s) de ' + semanal + ' + sábado de ' + sabado + ' — carga semanal de ' + formatarResumoMinutos(cargaH) + '.';
+						obs = 'O regime Horas/Dia não define dias de DSR nem rodízio; para 5x2 (fixo ou rotativo) use o tipo Escala.';
+						if(sm > 504 || sb > 504){
+							avisos.push('Jornada diária acima de 08:24 (limite de 8h/dia; a distribuição de 8h24 exige CCT/acordo).');
+						}else if(sm > 480 || sb > 480){
+							avisos.push('Jornada diária acima de 08:00 (8h24/dia exige CCT/acordo que distribua a jornada semanal).');
+						}
+						if(cargaH > limite){
+							avisos.push('Carga semanal de ' + formatarResumoMinutos(cargaH) + ' acima do limite vigente de ' + formatarResumoMinutos(limite) + ' por semana (EC 141/2026: 42h de 16/12/2026 a 15/12/2027 e 40h a partir de 16/12/2027).');
+						}
+					}
+					var avisoFacultativo = '';
+					if(tipo === 'escala' && facultativoVal !== '' && facultativoVal !== '00:00' && conflitosFacultativo.length > 0){
+						avisoFacultativo = 'Atenção: o DSR/Feriado (facultativo) está preenchido (' + facultativoVal + '). O excedente nos dias de DSR/feriado será pago sempre a 100%, mesmo com % se trab. configurado (' + conflitosFacultativo.join(', ') + ').';
+						avisos.push(avisoFacultativo);
+					}
+					var divAvisoFac = document.getElementById('avisoFacultativoDsr');
+					if(divAvisoFac){
+						divAvisoFac.textContent = avisoFacultativo;
+						divAvisoFac.style.display = avisoFacultativo ? 'block' : 'none';
+					}
+					var html = '';
+					if(texto || obs || avisos.length || facultativoVal !== ''){
+						html += '<div class=\"parametro-resumo-jornada\" style=\"padding:8px 10px; background:#f5f8fa; border:1px solid #d9e2ec; border-radius:4px; font-size:12px; line-height:1.5;\">';
+						if(texto){ html += '<div><strong>Resumo:</strong> ' + escResumoHtml(texto) + '</div>'; }
+						if(facultativoVal !== ''){ html += '<div><strong>DSR/Feriado (facultativo):</strong> ' + escResumoHtml(facultativoVal) + '</div>'; }
+						if(obs){ html += '<div style=\"color:#555; margin-top:2px;\">' + escResumoHtml(obs) + '</div>'; }
+						if(avisos.length){
+							html += '<ul style=\"margin:6px 0 0 18px; padding:0; color:#8a6d3b;\">';
+							for(var a = 0; a < avisos.length; a++){ html += '<li>' + escResumoHtml(avisos[a]) + '</li>'; }
+							html += '</ul>';
+						}
+						html += '</div>';
+					}
+					div.innerHTML = html;
+				}
+				document.addEventListener('input', function(e){
+					if(e.target && /^(jornadaDia_|horaInicio_|horaFim_|intervaloInterno_|percDia_|dsrDia_|jornadaSemanal|jornadaSabado|jornadaDomingoFacultativo|percHEEx)/.test(e.target.name || '')){
+						atualizarResumoJornadaVivo();
+					}
+				});
+				document.addEventListener('change', function(e){
+					if(e.target && /^(jornadaDia_|horaInicio_|horaFim_|intervaloInterno_|percDia_|dsrDia_|jornadaSemanal|jornadaSabado|jornadaDomingoFacultativo|percHEEx)/.test(e.target.name || '')){
+						atualizarResumoJornadaVivo();
+					}
+				});
 
 				function camposEscala(campoSelecionado){
 					tipo = (campoSelecionado == 'escala')+(campoSelecionado == 'horas_por_dia')*2;
@@ -182,6 +330,7 @@
 					if(divFeriado){
 						divFeriado.style.display = (tipo == 1) ? 'block' : 'none';
 					}
+					atualizarResumoJornadaVivo();
 				}
 
 				".(empty($a_mod["para_tx_tipo"])? "camposEscala('horas_por_dia')": "camposEscala('{$a_mod["para_tx_tipo"]}')").";
@@ -239,6 +388,20 @@
 					});
 				}
 
+				// Flags da regra de faltas: as três opções dependentes só ficam
+				// editáveis quando a regra geral (descFaltas) está em Sim.
+				function atualizarCamposFaltas(){
+					var bloco = document.getElementById('faltasDependentes');
+					if(!bloco) return;
+					var marcado = document.querySelector('input[name=descFaltas]:checked');
+					var habilitar = !!(marcado && marcado.value === 'sim');
+					bloco.style.opacity = habilitar ? '1' : '0.55';
+					bloco.setAttribute('aria-disabled', habilitar ? 'false' : 'true');
+					bloco.querySelectorAll('input[type=radio]').forEach(function(el){
+						el.disabled = !habilitar;
+					});
+				}
+
 				// Lembrete de jornada: as opções acompanham o Acordo Sindical.
 				// Com acordo: 10:00 a 11:30 (limite de 12:00). Sem acordo: 09:00 e 09:30 (limite de 10:00).
 				function opcoesLembreteJornada(){
@@ -280,6 +443,11 @@
 					if(selPre){ selPre.addEventListener('change', atualizarCamposAcordo); }
 					atualizarCamposAcordo();
 					atualizarLembreteJornada();
+
+					Array.prototype.forEach.call(document.getElementsByName('descFaltas'), function(el){
+						el.addEventListener('change', atualizarCamposFaltas);
+					});
+					atualizarCamposFaltas();
 				})();
 	</script>"
 		;
@@ -581,6 +749,7 @@
 						"esca_tx_intervaloInterno" 	=> !empty($_POST["diasEscala"][$f][2])? $_POST["diasEscala"][$f][2]: NULL,
 						"esca_tx_ehDsr" 			=> (($_POST["diasEscala"][$f][3]?? "nao") == "sim")? "sim": "nao",
 						"esca_nb_percTrabalhado" 	=> ($_POST["diasEscala"][$f][4]?? NULL) !== NULL? intval($_POST["diasEscala"][$f][4]): NULL,
+						"esca_tx_jornadaPrevista" 	=> (diaSemanaNormalizarHora($_POST["diasEscala"][$f][5] ?? "") ?: NULL),
 					];
 					
 					$idDia = inserir("escala_dia", array_keys($diaEscala), array_values($diaEscala));
@@ -611,6 +780,7 @@
 					"esca_tx_intervaloInterno" => !empty($_POST["diasEscala"][$f][2])? $_POST["diasEscala"][$f][2]: NULL,
 					"esca_tx_ehDsr" => (($_POST["diasEscala"][$f][3]?? "nao") == "sim")? "sim": "nao",
 					"esca_nb_percTrabalhado" => ($_POST["diasEscala"][$f][4]?? NULL) !== NULL? intval($_POST["diasEscala"][$f][4]): NULL,
+					"esca_tx_jornadaPrevista" => (diaSemanaNormalizarHora($_POST["diasEscala"][$f][5] ?? "") ?: NULL),
 				];
 
 				atualizar("escala_dia", array_keys($diaEscala), array_values($diaEscala), $diasEscala[$f]["esca_nb_id"]);
@@ -628,6 +798,7 @@
 					"esca_tx_intervaloInterno" => !empty($dia[2])? $dia[2]: NULL,
 					"esca_tx_ehDsr" => (($dia[3]?? "nao") == "sim")? "sim": "nao",
 					"esca_nb_percTrabalhado" => ($dia[4]?? NULL) !== NULL? intval($dia[4]): NULL,
+					"esca_tx_jornadaPrevista" => (diaSemanaNormalizarHora($dia[5] ?? "") ?: NULL),
 				];
 				inserir("escala_dia", array_keys($diaEscala), array_values($diaEscala));
 			}
@@ -653,6 +824,7 @@
 					$diasEscala[] = [
 						$diaEscala["esca_tx_horaInicio"], $diaEscala["esca_tx_horaFim"], $diaEscala["esca_tx_intervaloInterno"],
 						$diaEscala["esca_tx_ehDsr"]?? "nao", $diaEscala["esca_nb_percTrabalhado"]?? NULL,
+						$diaEscala["esca_tx_jornadaPrevista"]?? NULL,
 					];
 				}
 				$a_mod = array_merge($a_mod, $escalaExistente);
@@ -706,8 +878,11 @@
 					for($f = 1; $f <= intval($_POST["periodicidade"]); $f++){
 						/* [3] e [4] sao o DSR do quadrado. Percentual em branco
 						   fica NULL de proposito: NULL quer dizer "mantem a
-						   regra padrao", enquanto 0 seria um percentual. */
+						   regra padrao", enquanto 0 seria um percentual.
+						   [5] e a jornada prevista do dia (HH:MM): preenchida,
+						   dispensa os horarios e cobre a jornada sem horario fixo. */
 						$percDia = trim(strval($_POST["percDia_".$f]?? ""));
+						$jornadaDia = diaSemanaNormalizarHora($_POST["jornadaDia_".$f] ?? "");
 
 						$diasEscala[] = [
 							$_POST["horaInicio_".$f],
@@ -715,6 +890,7 @@
 							$_POST["intervaloInterno_".$f],
 							!empty($_POST["dsrDia_".$f])? "sim": "nao",
 							$percDia !== ""? intval($percDia): NULL,
+							$jornadaDia !== ""? $jornadaDia: NULL,
 						];
 					}
 					$_POST["diasEscala"] = $diasEscala;
@@ -790,7 +966,7 @@
 			"para_tx_nome" 						=> $_POST["nome"],
 			"para_tx_jornadaSemanal" 			=> $_POST["jornadaSemanal"],
 			"para_tx_jornadaSabado" 			=> $_POST["jornadaSabado"],
-			"para_tx_jornadaDomingoFacultativo" => (!empty($_POST["jornadaDomingoFacultativo"])? $_POST["jornadaDomingoFacultativo"]: null),
+			"para_tx_jornadaDomingoFacultativo" => (diaSemanaNormalizarHora($_POST["jornadaDomingoFacultativo"] ?? "") ?: null),
 			"para_tx_percHESemanal" 			=> $_POST["percHESemanal"],
 			"para_tx_percHEEx" 					=> $_POST["percHEEx"],
 			"para_tx_maxHESemanalDiario" 		=> $_POST["maxHESemanalDiario"],
@@ -825,6 +1001,20 @@
 			"para_tx_almocoSemAlerta"			=> (($_POST["almocoSemAlerta"] ?? "nao") === "sim")? "sim": "nao",
 		];
 
+		/* Flags dependentes da regra de faltas: quando a regra geral esta em "nao"
+		   os radios ficam desabilitados na tela e nao vem no POST. Nesse caso nao
+		   sobrescreve o que ja esta gravado (em cadastro novo os defaults do banco
+		   valem); assim desligar e religar a regra nao perde a configuracao. */
+		$regraGeralFaltas = (($_POST["descFaltas"] ?? "") === "sim");
+		$temCamposFaltas = array_key_exists("faltaNegativa", $_POST)
+			|| array_key_exists("faltaDescontaSaldo", $_POST)
+			|| array_key_exists("perdoarFaltas", $_POST);
+		if($regraGeralFaltas || $temCamposFaltas || empty($_POST["id"])){
+			$novoParametro["para_tx_faltaNegativa"] = (($_POST["faltaNegativa"] ?? "sim") === "sim")? "sim": "nao";
+			$novoParametro["para_tx_faltaDescontaSaldo"] = (($_POST["faltaDescontaSaldo"] ?? "sim") === "sim")? "sim": "nao";
+			$novoParametro["para_tx_perdoarFaltas"] = (($_POST["perdoarFaltas"] ?? "nao") === "sim")? "sim": "nao";
+		}
+
 		// Flag do lembrete desligada: preserva o tempo já gravado para quando o gestor
 		// voltar a ligar o lembrete (não altera nenhuma regra enquanto estiver desligada).
 		if(($_POST["lembreteJornada"] ?? "nao") !== "sim"){
@@ -838,6 +1028,15 @@
 		if(!empty($_POST["banco"]) && $_POST["banco"] == "nao"){
 			unset($novoParametro["para_nb_qDias"]);
 			unset($novoParametro["para_tx_horasLimite"]);
+		}
+
+		/* A Escala não usa a jornada fixa por dia da semana (Dias Úteis/Sábado),
+		   que é só do regime horas_por_dia. O campo DSR/Feriado (facultativo),
+		   porém, vale nos dois regimes: em Horas/Dia para domingo/feriado e em
+		   Escala para os dias marcados como DSR no ciclo e para feriados. */
+		if(($novoParametro["para_tx_tipo"] ?? "") === "escala"){
+			$novoParametro["para_tx_jornadaSemanal"] = NULL;
+			$novoParametro["para_tx_jornadaSabado"] = NULL;
 		}
 
 		if(!empty($_POST["acordo"]) && $_POST["acordo"] == "nao"){
@@ -866,11 +1065,6 @@
 			$novoParametro["para_nb_userAtualiza"] = $_SESSION["user_nb_id"];
 			$novoParametro["para_tx_dataAtualiza"] = date("Y-m-d H:i:s");
 
-			if($novoParametro["para_tx_tipo"] == "escala"){
-				$novoParametro["para_tx_jornadaSemanal"] = NULL;
-				$novoParametro["para_tx_jornadaSabado"] = NULL;
-			}
-
 			atualizar("parametro", array_keys($novoParametro),array_values($novoParametro),$_POST["id"]);
 
 			/* O DSR vai dentro do cadastrarEscala(): ele mora na linha de
@@ -890,15 +1084,20 @@
 			
 			$aParametro = carregar("parametro", $_POST["id"]);
 
+			/* Os percentuais valem para os dois regimes (rótulos do espelho).
+			   As jornadas fixas (semana/sábado) só existem em horas_por_dia:
+			   em escala elas são NULL e não podem sobrescrever a cópia do
+			   funcionário com valor vazio. */
+			$camposSync = ["enti_tx_percHESemanal", "enti_tx_percHEEx"];
+			$valoresSync = [$_POST["percHESemanal"] ?? null, $_POST["percHEEx"] ?? null];
+			if(($novoParametro["para_tx_tipo"] ?? "") === "horas_por_dia"){
+				array_unshift($camposSync, "enti_tx_jornadaSemanal", "enti_tx_jornadaSabado");
+				array_unshift($valoresSync, $_POST["jornadaSemanal"] ?? null, $_POST["jornadaSabado"] ?? null);
+			}
 			foreach($motoristasNoParametro as $motorista){
 				// Se o motorista estava dentro do padrão do parâmetro antes da atualização, atualiza os parâmetros do motorista junto.
 				if($aParametro["para_nb_id"] == $motorista["enti_nb_parametro"]){
-					atualizar(
-						"entidade",
-						["enti_tx_jornadaSemanal", "enti_tx_jornadaSabado", "enti_tx_percHESemanal", "enti_tx_percHEEx"],
-						[$_POST["jornadaSemanal"], $_POST["jornadaSabado"], $_POST["percHESemanal"], $_POST["percHEEx"]],
-						$motorista["enti_nb_id"]
-					);
+					atualizar("entidade", $camposSync, $valoresSync, $motorista["enti_nb_id"]);
 				}
 			}
 			set_status("Registro atualizado com sucesso.");
@@ -982,8 +1181,11 @@
 				["Tipo", 'Escala: os dias vêm de uma grade que repete a cada N dias, e isso libera Periodicidade, Dia 1 e as linhas de horário. Horas/Dia: jornada fixa, informada em Dias Úteis e Sábado.'],
 				["Nome", 'Identifica o parâmetro na lista e na hora de vincular o funcionário.'],
 				["Tolerância de atraso (minutos)", 'Perdoa apenas saldo <b>negativo</b>: se o saldo do dia ficar entre menos a tolerância e zero, vira 00:00. Não corta saldo positivo nenhum.'],
-				["Dias Úteis (Hr/dia) e Sábado", 'Jornada prevista do dia. O saldo do dia é o trabalhado menos essa jornada, então mudar aqui muda todo o cálculo.'],
-				["Domingo/Feriado (facultativo)", 'Preenchido, domingo e feriado passam a ter essa jornada prevista e o dia é tratado como facultativo: o saldo positivo do dia vai <b>todo</b> para a faixa extraordinária. Em branco, feriado tem jornada prevista 00:00.'],
+				["Dias Úteis (Hr/dia) e Sábado", 'Só no tipo Horas/Dia: jornada prevista de segunda a sexta e do sábado. O saldo do dia é o trabalhado menos essa jornada, então mudar aqui muda todo o cálculo.'],
+				["DSR/Feriado (facultativo)", 'Vale nos dois tipos. Em Horas/Dia aplica a domingo e feriado; em Escala aplica aos dias do ciclo marcados como <b>DSR</b> (qualquer dia da semana) e aos feriados aplicáveis. Preenchido, se a pessoa trabalhar nesse dia, as primeiras horas até esse valor contam como jornada normal e <b>só o excedente</b> vai para a faixa extraordinária (100%), mesmo que o dia esteja com % se trab. de 50%; se não trabalhar, nada é previsto.'],
+				["Jornada (Hr/dia) no dia da escala", 'Só no tipo Escala, por dia do ciclo. Preenchida, define a jornada prevista <b>sem exigir</b> Início/Fim (caso do motorista com jornada variável / sem horário fixo). Vazia, a jornada sai de Início/Fim/Intervalo como antes.'],
+				["DSR e % se trab. (dia da escala)", 'Só no tipo Escala, por dia do ciclo. Marcar <b>DSR</b> identifica o descanso semanal (ícone de cama no espelho). Se a pessoa trabalhar no dia, paga a faixa escolhida em <b>% se trab.</b>: 100% (extraordinária, padrão) ou 50% (comum, quando a CCT manda). Quando o DSR/Feriado (facultativo) está preenchido, o excedente nesses dias é sempre 100% e o resumo mostra um alerta se houver dia com 50%.'],
+				["Resumo e avisos de jornada", 'O quadro abaixo calcula a carga semanal média e alerta (sem bloquear) sobre 8h/dia, 8h24/dia com CCT, limite de 42h até 15/12/2027 e 40h depois, e menos de 2 DSR por semana. Também avisa quando o facultativo está preenchido e algum DSR está com % se trab. de faixa comum.'],
 				["Periodicidade (em dias) e Dia 1", 'Só valem para o tipo Escala: o tamanho do ciclo e a data em que o ciclo começa a contar.'],
 				["Turno", 'Usado pela escala inteligente, pelo painel de escala e pela troca de turno. Não altera o cálculo do ponto.'],
 			],
@@ -993,7 +1195,10 @@
 				["Máx. de H.E. Semanal por dia", '<b>Este sim divide as horas.</b> Num dia com jornada prevista e saldo positivo, as horas até esse limite vão para a H.E. Semanal e o que passar vai para a Extraordinária. Exemplo: limite 02:00 com saldo do dia de +03:30 dá 02:00 na semanal e 01:30 na extraordinária. Padrão 02:00.'],
 				["Pagar H.E. Ex. mesmo com Período Neg.", 'Sim: no endosso, a H.E. 100% do período é paga em dinheiro mesmo que o período feche negativo. Não: período negativo não paga nada.'],
 				["Pagar Adicional Noturno", 'Não: o adicional noturno continua sendo calculado, mas é zerado no espelho de ponto. Serve para regra de CCT em troca de turno.'],
-				["Descontar horas por faltas não justificadas?", 'Sim: no endosso, cada dia sem batida de início de jornada é descontado pela <b>jornada prevista inteira</b>, e aquele dia não entra no saldo. Isso também reduz o máximo que pode ser pago.'],
+				["Descontar horas por faltas não justificadas? (regra geral)", 'Liga ou desliga toda a regra de faltas. Com <b>Não (padrão)</b>, nada muda no cálculo atual. Com <b>Sim</b>, cada dia sem batida de início de jornada é uma falta não justificada: o dia sai do saldo do período e a jornada prevista é abatida primeiro das <b>horas 50% a receber</b> (H.E. 50% paga no fechamento + banco sacado no pedido). A H.E. 100% não é tocada. As três opções seguintes só têm efeito com esta em Sim.'],
+				["Abater a sobra das faltas do saldo de horas (banco)?", 'Só vale com a regra geral = Sim. <b>Sim (padrão)</b>: a sobra da falta que não couber nas horas 50% a receber abate do <b>saldo positivo</b> do banco de horas. <b>Não</b>: o banco não é tocado; a sobra é absorvida pela empresa.'],
+				["Se a sobra não couber no saldo de horas, vira saldo negativo?", 'Só vale com a regra geral = Sim. <b>Sim (padrão)</b>: depois de abater as horas 50% a receber e o saldo positivo do banco (se permitido acima), o que sobrar vira <b>saldo negativo</b>. <b>Não</b>: a empresa absorve essa sobra e nada mais é descontado do funcionário.'],
+				["Perdoar horas de faltas não justificadas?", 'Só vale com a regra geral = Sim. <b>Sim</b>: as faltas do período são <b>perdoadas</b> por completo — não abatem as horas 50% a receber, não abatem o banco e não geram saldo negativo. <b>Não (padrão)</b>: a regra normal de desconto vale.'],
 			],
 			"diarias" => [
 				["Café da Manhã, Almoço e Jantar", 'Valores de diária gravados no parâmetro. Hoje são <b>apenas armazenados</b>: nenhum cálculo de ponto ou de endosso lê estes valores.'],
@@ -1053,12 +1258,13 @@
 			}
 			$campos = [
 				"tipo", 
-				"nome", "tolerancia", "jornadaSemanal", "jornadaSabado",
+				"nome", "tolerancia", "jornadaSemanal", "jornadaSabado", "jornadaDomingoFacultativo",
 				"percHESemanal", "percHEEx", "maxHESemanalDiario", "diariasCafe", "diariasAlmoco", "diariasJanta",
 				"acordo", "inicioAcordo", "fimAcordo", "banco", "adi5322", "Obs", "turno",
 				"categoria", "sindicato", "pagarAdicNoturno",
 				"permitirNovaJornadaDiaAnterior", "naoConverterEsperaEmRepouso",
-				"lembreteJornada", "lembreteJornadaTempo"
+				"lembreteJornada", "lembreteJornadaTempo",
+				"descFaltas", "faltaNegativa", "faltaDescontaSaldo", "perdoarFaltas"
 			];
 			foreach($campos as $campo){
 				if(!empty($_POST[$campo])){
@@ -1104,6 +1310,7 @@
 						$diasEscala[] = [
 							$diaEscala["esca_tx_horaInicio"], $diaEscala["esca_tx_horaFim"], $diaEscala["esca_tx_intervaloInterno"],
 							$diaEscala["esca_tx_ehDsr"]?? "nao", $diaEscala["esca_nb_percTrabalhado"]?? NULL,
+							$diaEscala["esca_tx_jornadaPrevista"]?? NULL,
 						];
 					}
 					$a_mod = array_merge($a_mod, $escalaExistente);
@@ -1113,9 +1320,6 @@
 		}
 
 		cabecalho("Cadastro de Parâmetros");
-
-		$aparecerDomingoFacultativo = true;
-		$campoDomingoFacultativo = campo_hora("Domingo/Feriado (facultativo)", "jornadaDomingoFacultativo", ($a_mod["para_tx_jornadaDomingoFacultativo"]?? ""), 2);
 
 		/* Opções do lembrete de jornada. Vazio/qualquer valor diferente de "nao" é
 		   tratado como "sim" porque o combo de Acordo Sindical, quando não tem valor
@@ -1131,6 +1335,33 @@
 		foreach($opcoesLembreteJornada as $tempoLembrete){
 			$opcoesLembreteJornadaHtml .= "<option value='{$tempoLembrete}' ".($tempoLembrete === $lembreteJornadaTempoAtual ? "selected" : "").">{$tempoLembrete}</option>";
 		}
+
+		$resumoJornada = parametroResumoJornada(
+			$a_mod,
+			(!empty($a_mod["diasEscala"]) && is_array($a_mod["diasEscala"])) ? $a_mod["diasEscala"] : [],
+			!empty($a_mod["esca_nb_periodicidade"]) ? intval($a_mod["esca_nb_periodicidade"]) : null
+		);
+
+		$facultativoNormalizado = diaSemanaNormalizarHora($a_mod["para_tx_jornadaDomingoFacultativo"] ?? "");
+		$conflitosFacultativo = parametroFacultativoConflitosPercentual(
+			$a_mod,
+			(!empty($a_mod["diasEscala"]) && is_array($a_mod["diasEscala"])) ? $a_mod["diasEscala"] : []
+		);
+		$avisoFacultativoTexto = "";
+		if($facultativoNormalizado !== "" && $facultativoNormalizado !== "00:00" && !empty($conflitosFacultativo)){
+			$itensFacultativo = array_map(function(array $c): string {
+				return "Dia ".$c["dia"]." (".$c["perc"]."%)";
+			}, $conflitosFacultativo);
+			$avisoFacultativoTexto = "Atenção: o DSR/Feriado (facultativo) está preenchido (".$facultativoNormalizado."). "
+				."O excedente nos dias de DSR/feriado será pago sempre a 100%, mesmo com % se trab. configurado (".implode(", ", $itensFacultativo).").";
+		}
+		$campoDomingoFacultativo = campo_hora("DSR/Feriado (facultativo)", "jornadaDomingoFacultativo", ($a_mod["para_tx_jornadaDomingoFacultativo"]?? ""), 2)
+			."<div class='col-sm-12 margin-bottom-5' style='margin-top:-8px;'>"
+				."<small class='text-muted' style='display:block; line-height:1.4;'>Preenchido, vale para domingo e feriado no tipo Horas/Dia e para os dias marcados como DSR no ciclo e para feriados no tipo Escala. Se a pessoa trabalhar, as primeiras horas até esse valor contam como jornada normal e só o excedente é hora extra (sempre 100%); se não trabalhar, nada é previsto.</small>"
+				."<div id='avisoFacultativoDsr' class='alert alert-warning' style='display:".($avisoFacultativoTexto !== "" ? "block" : "none")."; margin:6px 0 0; padding:6px 10px;'>"
+					.htmlspecialchars($avisoFacultativoTexto, ENT_QUOTES, "UTF-8")
+				."</div>"
+			."</div>";
 
 		$campos = [
 			[
@@ -1162,8 +1393,8 @@
 					."<div style='font-weight: bold;'>Jornada</div>"
 					.campo_hora("Dias Úteis (Hr/dia)*", "jornadaSemanal", ($a_mod["para_tx_jornadaSemanal"]?? ""), 2)
 					.campo_hora("Sábado*", "jornadaSabado", ($a_mod["para_tx_jornadaSabado"]?? ""), 2)
-					.$campoDomingoFacultativo
 				."</div>",
+				$campoDomingoFacultativo,
 				"<div class='col-sm-4 margin-bottom-5' id='div_lembrete_jornada' style='min-width:0;'>
 					<input type='hidden' name='lembreteJornada' value='nao'>
 					<label style='font-weight:normal; margin-top:22px; display:flex; align-items:center; gap:6px; cursor:pointer;'>
@@ -1194,7 +1425,10 @@
 						<option value='D' ".((isset($a_mod['para_tx_turno']) && $a_mod['para_tx_turno'] == 'D') ? 'selected' : '').">Diurno - D</option>
 					</select>
 				</div>",
-				"<div id='divHorasEscala' class='col-sm-2 margin-bottom-5 campo-fit-content'></div>"
+				"<div id='divHorasEscala' class='col-sm-2 margin-bottom-5 campo-fit-content'></div>",
+				"<div class='col-sm-12 margin-bottom-5' id='divResumoJornada'>"
+					.parametroResumoJornadaHtml($resumoJornada)
+				."</div>"
 			],
 			[
 				campo("Hora Extra Semanal (%)*", "percHESemanal", ($a_mod["para_tx_percHESemanal"]?? ""), 3, "MASCARA_NUMERO", "maxlength='3'"),
@@ -1203,13 +1437,46 @@
 				combo("Pagar H.E. Ex. mesmo com Período Neg.*", "pagarHEExComPerNeg", ($a_mod["para_tx_pagarHEExComPerNeg"]?? "sim"), 3, ["sim" => "Sim", "nao" => "Não"]),
 				combo("Pagar Adicional Noturno*", "pagarAdicNoturno", ($a_mod["para_tx_pagarAdicNoturno"]?? "sim"), 3, ["sim" => "Sim", "nao" => "Não"]),
 				"<div class='col-sm-3 margin-bottom-5 campo-fit-content ".(!empty($_POST["errorFields"]) && in_array("descFaltas", $_POST["errorFields"]))."' style='min-width:fit-content; min-height: 50px;'>
-					<label>Descontar horas por faltas não justificadas?</label><br>
+					<label>Descontar horas por faltas não justificadas? (regra geral)</label><br>
 					<label class='radio-inline'>
 						<input type='radio' name='descFaltas' value='sim' ".((!empty($a_mod["para_tx_descFaltas"]) && $a_mod["para_tx_descFaltas"] == "sim")? "checked": "")."> Sim
 					</label>
 					<label class='radio-inline'>
 						<input type='radio' name='descFaltas' value='nao' ".(empty($a_mod["para_tx_descFaltas"])? "checked": ((!empty($a_mod["para_tx_descFaltas"]) && $a_mod["para_tx_descFaltas"] == "nao")? "checked": ""))."> Não
 					</label>
+					<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4;'>Liga ou desliga toda a regra de faltas. Com Não, nada muda no cálculo atual.</small>
+				</div>",
+				"<div id='faltasDependentes' class='col-sm-12 margin-bottom-5 campo-fit-content' style='border-left:3px solid #3c8dbc; background:#f7fafc; padding:8px 12px 4px 12px; border-radius:4px;'>
+					<div class='small text-muted' style='margin-bottom:6px; font-weight:600;'>Opções da regra de faltas — só têm efeito com a regra geral = Sim</div>
+					<div class='row'>
+						<div class='col-sm-4 margin-bottom-5 campo-fit-content'>
+							<label>Abater a sobra das faltas do saldo de horas (banco)?</label><br>
+							<label class='radio-inline'>
+								<input type='radio' name='faltaDescontaSaldo' value='sim' ".(($a_mod["para_tx_faltaDescontaSaldo"] ?? "sim") == "sim"? "checked": "")."> Sim
+							</label>
+							<label class='radio-inline'>
+								<input type='radio' name='faltaDescontaSaldo' value='nao' ".(($a_mod["para_tx_faltaDescontaSaldo"] ?? "sim") == "nao"? "checked": "")."> Não
+							</label>
+						</div>
+						<div class='col-sm-4 margin-bottom-5 campo-fit-content'>
+							<label>Se a sobra não couber no saldo de horas, vira saldo negativo?</label><br>
+							<label class='radio-inline'>
+								<input type='radio' name='faltaNegativa' value='sim' ".(($a_mod["para_tx_faltaNegativa"] ?? "sim") == "sim"? "checked": "")."> Sim
+							</label>
+							<label class='radio-inline'>
+								<input type='radio' name='faltaNegativa' value='nao' ".(($a_mod["para_tx_faltaNegativa"] ?? "sim") == "nao"? "checked": "")."> Não
+							</label>
+						</div>
+						<div class='col-sm-4 margin-bottom-5 campo-fit-content'>
+							<label>Perdoar horas de faltas não justificadas?</label><br>
+							<label class='radio-inline'>
+								<input type='radio' name='perdoarFaltas' value='sim' ".(($a_mod["para_tx_perdoarFaltas"] ?? "nao") == "sim"? "checked": "")."> Sim
+							</label>
+							<label class='radio-inline'>
+								<input type='radio' name='perdoarFaltas' value='nao' ".(($a_mod["para_tx_perdoarFaltas"] ?? "nao") == "nao"? "checked": "")."> Não
+							</label>
+						</div>
+					</div>
 				</div>"
 			],
 			[

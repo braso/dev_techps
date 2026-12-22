@@ -299,7 +299,7 @@ if (!function_exists('esci_ensure_schema')) {
                     $conn,
                     "esci_cenario",
                     "esci_tx_gerarCadastro",
-                    "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = gerar escala 5x2 com todo o cadastro, exceto motoristas'"
+                    "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = gerar escala 5x2 com todo o cadastro, incluindo motoristas'"
                 );
             }
 

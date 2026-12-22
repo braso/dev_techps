@@ -46,7 +46,7 @@ diversos segmentos. Ele é uma ferramenta de apoio à decisão: **não altera**
 7. Na aba **Escala mensal**, confere a grade do mês com nomes reais (se a
    integração estiver ligada), férias, abonos, domingos, feriados e impressão.
    Também pode ligar o modo **Todo o cadastro em 5x2**, que não precisa de
-   proposta e usa todos os setores (exceto motoristas).
+   proposta e usa todos os setores (incluindo motoristas).
 
 O botão **Criar exemplo 24h** monta um cenário completo para demonstração,
 com base 42h e acordo ilustrativo para 8h24.
@@ -80,7 +80,7 @@ mutuamente exclusivos para a escala mensal.
 ### Modo 1: Todo o cadastro em 5x2
 
 - Usa **todos os funcionários ativos da empresa**, de todos os setores.
-- **Motoristas ficam de fora** nesta fase.
+- **Motoristas entram no mesmo fluxo** dos demais funcionários (jornada prevista/turno do cadastro ou padrão 5x2).
 - **Não cria fictícios** e **não aumenta nem diminui** a quantidade de pessoas:
   usa exatamente quem está cadastrado.
 - Adapta cada pessoa para **5x2** (5 dias de trabalho e 2 folgas por semana).

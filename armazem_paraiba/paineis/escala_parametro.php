@@ -175,9 +175,10 @@ function index() {
                 parametro.para_tx_nome AS text,
                 '' AS props
             FROM parametro
-            JOIN entidade ON entidade.enti_nb_parametro = parametro.para_nb_id
+            JOIN entidade ON entidade.enti_tx_status = 'ativo'
+            LEFT JOIN empresa ON empresa.empr_nb_id = entidade.enti_nb_empresa
             WHERE parametro.para_tx_status = 'ativo'
-              AND entidade.enti_tx_status = 'ativo'
+              AND COALESCE(NULLIF(entidade.enti_nb_parametro, 0), empresa.empr_nb_parametro) = parametro.para_nb_id
               ORDER BY parametro.para_tx_nome ASC",
             "col-sm-3 margin-bottom-5 campo-fit-content",
             "form-control input-sm campo-fit-content",
@@ -567,7 +568,7 @@ function index() {
         }
         $filtroParametro = "";
         if (!empty($_POST["busca_parametro"])) {
-            $filtroParametro = " AND entidade.enti_nb_parametro = ".intval($_POST["busca_parametro"]);
+            $filtroParametro = " AND COALESCE(NULLIF(entidade.enti_nb_parametro, 0), empresa.empr_nb_parametro) = ".intval($_POST["busca_parametro"]);
         }
         $filtroSetor = "";
         if (!empty($_POST["busca_setor"])) {
@@ -589,14 +590,16 @@ function index() {
                     operacao.oper_tx_nome,
                     grupos_documentos.grup_tx_nome,
                     sbgrupos_documentos.sbgr_tx_nome,
+                    parametro.para_nb_id,
                     parametro.para_tx_nome,
+                    parametro.para_tx_tipo,
                     parametro.para_tx_turno
              FROM entidade
              LEFT JOIN empresa ON entidade.enti_nb_empresa = empresa.empr_nb_id
              LEFT JOIN operacao ON oper_nb_id = entidade.enti_tx_tipoOperacao
              LEFT JOIN grupos_documentos ON grup_nb_id = entidade.enti_setor_id
              LEFT JOIN sbgrupos_documentos ON sbgr_nb_id = entidade.enti_subSetor_id
-             LEFT JOIN parametro ON parametro.para_nb_id = entidade.enti_nb_parametro
+             LEFT JOIN parametro ON parametro.para_nb_id = COALESCE(NULLIF(entidade.enti_nb_parametro, 0), empresa.empr_nb_parametro)
              JOIN user ON user.user_nb_entidade = entidade.enti_nb_id
              WHERE entidade.enti_tx_status = 'ativo'
                AND user.user_tx_status = 'ativo'
@@ -806,27 +809,17 @@ function index() {
             for ($data = clone $periodoInicio; $data <= $periodoFim; $data->modify("+1 day")) {
                 $dataStr = $data->format("Y-m-d");
                 $diaPonto = diaDetalhePonto($motorista, $dataStr);
-                $inicioEscala = $diaPonto["inicioEscala"] ?? "";
-                $fimEscala = $diaPonto["fimEscala"] ?? "";
+                $exibicao = diaSemanaExibicaoEscalaDia($motorista, $dataStr, $diaPonto);
+                $valor = $exibicao["valor"];
+                $tooltipEscala = $exibicao["tooltip"];
+                $jornadaMinDia = $exibicao["jornada_min"];
+                $ehDsrDia = $exibicao["eh_dsr"];
+                $temHorarioFixoDia = ($exibicao["inicio"] !== "" && $exibicao["fim"] !== "");
+                $trabalhaDia = (!$ehDsrDia && ($temHorarioFixoDia || $jornadaMinDia > 0));
 
-                $inicio = (!empty($inicioEscala) && $inicioEscala !== "00:00" && $inicioEscala !== "00:00:00") ? substr($inicioEscala, 0, 5) : "--:--";
-                $fim = (!empty($fimEscala) && $fimEscala !== "00:00" && $fimEscala !== "00:00:00") ? substr($fimEscala, 0, 5) : "--:--";
-                
-                $valor = ($inicio === "--:--" && $fim === "--:--") ? "----" : $inicio . " - " . $fim;
-
-                if ($visualizacao == "sintetica") {
-                    // Se for sintética, exibe a sigla do turno ou "----" se não tiver horário
-                    if ($valor !== "----") {
-                        $valor = !empty($motorista["para_tx_turno"]) ? $motorista["para_tx_turno"] : "----";
-                        
-                        // Captura o primeiro horário válido para exibir na coluna Escala
-                        if (empty($horarioEscala)) {
-                            $horarioEscala = $inicio . " " . $fim;
-                        }
-                    } else {
-                        $valor = "----";
-                    }
-                }
+                // O total previsto usa a jornada prevista do dia (cobre jornada
+                // variável, feriado, abono e férias), não só fim - início.
+                $totalPrevistoMinutos += $jornadaMinDia;
 
                 // Férias: identifica o dia no grid (e no PDF)
                 $deFerias = false;
@@ -851,6 +844,7 @@ function index() {
 
                 if ($deFerias) {
                     $valor = "FÉRIAS";
+                    $tooltipEscala = "";
                 } elseif (!empty($abonoDia)) {
                     $detalheAbono = [];
                     if (!empty($abonoDia["abon_tx_abono"])) {
@@ -864,22 +858,34 @@ function index() {
                     } else {
                         $valor = "ABONO";
                     }
-                }
-
-                // Lógica de destaque movida para JS/CSS para preencher a célula inteira
-
-                if ($inicio !== "--:--" && $fim !== "--:--") {
-                    $hInicio = DateTime::createFromFormat('H:i', $inicio);
-                    $hFim = DateTime::createFromFormat('H:i', $fim);
-                    
-                    if ($hInicio && $hFim) {
-                        if ($hFim < $hInicio) {
-                            $hFim->modify('+1 day');
+                    $tooltipEscala = "";
+                } elseif ($visualizacao == "sintetica") {
+                    if ($ehDsrDia && $jornadaMinDia <= 0) {
+                        $valor = "DSR";
+                    } elseif ($trabalhaDia) {
+                        // Exibe a sigla do turno ou a jornada prevista (jornada sem horário fixo)
+                        $turnoSintetico = trim(strval($motorista["para_tx_turno"] ?? ""));
+                        if ($turnoSintetico !== "") {
+                            $valor = $turnoSintetico;
+                        } elseif ($exibicao["jornada"] !== "00:00") {
+                            $valor = $exibicao["jornada"];
+                        } else {
+                            $valor = "----";
                         }
-                        $diff = $hInicio->diff($hFim);
-                        $minutos = ($diff->h * 60) + $diff->i;
-                        $totalPrevistoMinutos += $minutos;
+                        if (empty($horarioEscala) && $valor !== "----") {
+                            if ($temHorarioFixoDia) {
+                                $horarioEscala = $exibicao["inicio"] . " " . $exibicao["fim"];
+                            } else {
+                                $horarioEscala = $exibicao["jornada"];
+                            }
+                        }
+                    } else {
+                        $valor = "----";
                     }
+                    $tooltipEscala = "";
+                } elseif ($tooltipEscala !== "" && $valor !== "----") {
+                    $valor = "<span title='".htmlspecialchars($tooltipEscala, ENT_QUOTES, "UTF-8")."' style='cursor:help;'>"
+                        . htmlspecialchars($valor, ENT_QUOTES, "UTF-8") . "</span>";
                 }
 
                 $key = "dia_" . $data->format("d");

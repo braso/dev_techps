@@ -216,8 +216,25 @@
 		if($motorista["para_tx_tipo"] == "horas_por_dia"){
 			$mensagemParametro .= " Semanal (".$motorista["enti_tx_jornadaSemanal"]."), Sábado (".$motorista["enti_tx_jornadaSabado"].")";
 		}elseif(($motorista["para_tx_tipo"] == "escala")){
-			$escala = mysqli_fetch_assoc(query("SELECT * FROM escala WHERE esca_nb_parametro = {$motorista["enti_nb_parametro"]}"));
-			$mensagemParametro .= "<br>Dia 1: ".(new DateTime($escala["esca_tx_dataInicio"]))->format("d/m/Y");
+			$escala = mysqli_fetch_assoc(query("SELECT * FROM escala WHERE esca_nb_parametro = ".intval($motorista["enti_nb_parametro"])));
+			if(!empty($escala)){
+				$mensagemParametro .= "<br>Dia 1: ".(new DateTime($escala["esca_tx_dataInicio"]))->format("d/m/Y");
+				$diasEscalaMensagem = mysqli_fetch_all(query(
+					"SELECT * FROM escala_dia WHERE esca_nb_escala = ".intval($escala["esca_nb_id"])." ORDER BY esca_nb_numeroDia ASC"
+				), MYSQLI_ASSOC);
+				$resumoEscalaMensagem = parametroResumoJornada(
+					array_merge($motorista, ["para_tx_tipo" => "escala"]),
+					$diasEscalaMensagem,
+					intval($escala["esca_nb_periodicidade"] ?? 0)
+				);
+				if(!empty($resumoEscalaMensagem["resumo"])){
+					$mensagemParametro .= "<br>".htmlspecialchars(strval($resumoEscalaMensagem["resumo"]), ENT_QUOTES, "UTF-8");
+				}
+				$detalheDiasMensagem = escalaResumoDiasTexto($diasEscalaMensagem, intval($escala["esca_nb_periodicidade"] ?? 0));
+				if($detalheDiasMensagem !== ""){
+					$mensagemParametro .= "<br><small>".htmlspecialchars($detalheDiasMensagem, ENT_QUOTES, "UTF-8")."</small>";
+				}
+			}
 		}
 
 		if(!empty($motorista["empr_nb_parametro"])){
@@ -953,10 +970,22 @@ JS;
 
 				
 				// Loop for para percorrer as datas
+				$configFalta = parametroFaltaConfig($motorista);
 				$descFaltasNaoJustificadas = "00:00";
 				$qtdDiasNaoJustificados = 0;
 				for ($date = $startDate; $date <= $endDate; $date->modify("+1 day")){
 					$aDetalhado = diaDetalhePonto($motorista, $date->format("Y-m-d"));
+
+					/* Falta nao justificada: o dia nao entra no saldo do periodo
+					   (o desconto e aplicado no fechamento, so sobre horas 50% e
+					   banco), mas prevista/efetiva e o aviso continuam na linha. */
+					if(diaDetalheEhFaltaNaoJustificada($aDetalhado)){
+						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($aDetalhado)], "+");
+						$qtdDiasNaoJustificados++;
+						if($configFalta["ativa"]){
+							$aDetalhado["diffSaldo"] = "00:00";
+						}
+					}
 
 					// INICIO Lógica de Tolerância
 					if(!empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
@@ -1010,7 +1039,19 @@ JS;
 					   nova na tabela e no total — todo consumidor transforma esse
 					   array em linha e remove inicioEscala/fimEscala à mão. */
 					if(function_exists("parametroDiaSemana")){
-						$cfgDiaSemana = parametroDiaSemana($motorista, $date->format("Y-m-d"));
+						/* O motorista do espelho pode herdar o parâmetro da
+						   empresa (enti_nb_parametro vazio): para o DSR e o
+						   percentual, usa o parâmetro efetivo. */
+						$motoristaCfgDiaSemana = $motorista;
+						if(empty($motoristaCfgDiaSemana["para_tx_tipo"]) && !empty($motoristaCfgDiaSemana["empr_nb_parametro"])){
+							$parametroEmpresaDsr = mysqli_fetch_assoc(query(
+								"SELECT * FROM parametro WHERE para_nb_id = ".intval($motoristaCfgDiaSemana["empr_nb_parametro"])." LIMIT 1"
+							));
+							if(!empty($parametroEmpresaDsr)){
+								$motoristaCfgDiaSemana = array_merge($motoristaCfgDiaSemana, $parametroEmpresaDsr);
+							}
+						}
+						$cfgDiaSemana = parametroDiaSemana($motoristaCfgDiaSemana, $date->format("Y-m-d"));
 						if(!empty($cfgDiaSemana["ehDsr"])){
 							$tituloDsr = "Descanso semanal remunerado";
 							if($cfgDiaSemana["perc"] !== null){
@@ -1061,11 +1102,6 @@ JS;
 						$filtered['diffSaldo'] = $row['diffSaldo'] ?? '';
 						$row = $filtered;
 					}
-					if(strpos($row["inicioJornada"], "Batida início de jornada não registrada!") !== false){
-						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $row["jornadaPrevista"]], "+");
-						$qtdDiasNaoJustificados++;
-					}
-
 					$rows[] = $row;
 				}
 
@@ -1118,7 +1154,11 @@ JS;
 							</tbody>
 						</table>
 						<div style='font-weight: 600;'>
-							".(($motorista["para_tx_descFaltas"] == "sim" && $descFaltasNaoJustificadas != "00:00")? "Serão descontadas {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas não justificadas.":"")."
+							".(($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00")
+								? ($configFalta["perdoar"]
+									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — perdoadas pela configuração."
+									: "Serão descontadas {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas não justificadas (horas 50% a receber e saldo de horas).")
+								: "")."
 						</div>
 					</div>"
 				;

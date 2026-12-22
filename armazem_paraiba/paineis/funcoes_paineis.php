@@ -916,16 +916,22 @@ function criar_relatorio_jornada() {
 			$campos = !empty(array_filter([$jornada, $descanso, $espera, $refeicao, $repouso]));
 			if ($campos) {
 				$parametro = mysqli_fetch_all(query(
-					"SELECT para_tx_jornadaSemanal, para_tx_jornadaSabado, para_tx_maxHESemanalDiario, para_tx_adi5322, para_tx_tolerancia"
+					"SELECT para_tx_maxHESemanalDiario, para_tx_adi5322, para_tx_tolerancia"
 						. " FROM `parametro`"
 						. " WHERE para_nb_id = ".$motorista["enti_nb_parametro"]
 				), MYSQLI_ASSOC);
 
-				if (date("l", strtotime($dia["data"])) == "Saturday") {
-					$jornadaDia = $parametro[0]["para_tx_jornadaSabado"];
-				} else {
-					$jornadaDia = $parametro[0]["para_tx_jornadaSemanal"];
+				/* A jornada do dia vem do diaDetalhePonto(), que já cobre
+				   horas_por_dia, escala, DSR, feriado/abono e o novo
+				   esca_tx_jornadaPrevista. Antes aqui só se olhava o dia da
+				   semana, errando escala/DSR e dias sem horário fixo. */
+				$dataIsoDia = "";
+				$dtDiaPonto = DateTime::createFromFormat("d/m/Y", strval($dia["data"] ?? ""));
+				if ($dtDiaPonto) {
+					$dataIsoDia = $dtDiaPonto->format("Y-m-d");
 				}
+				$exibicaoDia = diaSemanaExibicaoEscalaDia($motorista, $dataIsoDia, $dia);
+				$jornadaDia = $exibicaoDia["jornada"] !== "" ? $exibicaoDia["jornada"] : "00:00";
 
 				$horaLimpa = preg_replace("/<strong>.*?<\/strong>/", "",  $dia["inicioJornada"]);
 				$horaLimpa = preg_replace("/[^0-9:]/", " ", $horaLimpa);
@@ -957,6 +963,7 @@ function criar_relatorio_jornada() {
 					"data" => $dia["data"],
 					"diaSemana" => $diaSemana,
 					"jornadaDia" => $jornadaDia,
+					"ehDsr" => !empty($exibicaoDia["eh_dsr"]),
 					"inicioEscala" => $dia["inicioEscala"],
 					"fimEscala" => $dia["fimEscala"],
 					"atraso" => $atraso,
