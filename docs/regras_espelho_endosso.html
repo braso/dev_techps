@@ -365,8 +365,9 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
       pedido. Pedido <b>00:00</b> zera só a H.E. 50% + banco; a H.E. 100% continua sendo paga.
     </p>
     <p>
-      O período disponível para a H.E. 50% é o saldo do período menos a H.E. 100% e as faltas. O
-      banco completa a diferença, limitado ao saldo positivo. A tela tem dois atalhos:
+      O período disponível para a H.E. 50% é o saldo do período menos a H.E. 100%; as faltas não
+      justificadas são abatidas das horas 50% a receber conforme a regra configurada no parâmetro.
+      O banco completa a diferença, limitado ao saldo positivo. A tela tem dois atalhos:
       <b>Inserir somente o saldo do período</b>, que preenche apenas a H.E. 50% disponível no
       período (sem banco), e <b>Inserir todo o saldo possível</b>, que preenche
       <b>banco + período − H.E. 100%</b>.
@@ -479,11 +480,24 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
       registra a divergência.
     </p>
     <p>
-      <b>Desconto por faltas não justificadas.</b> A especificação lista o parâmetro mas não diz o
-      que ele deve fazer. Ele era exibido em cinco telas &mdash; o espelho chega a dizer "Serão
-      descontadas X" &mdash; e nenhum cálculo o retirava do saldo. Seguindo o que o próprio sistema
-      promete na tela, ele agora desconta de verdade. Se a intenção era outra, é este o ponto a
-      revisar.
+      <b>Desconto por faltas não justificadas.</b> A regra foi definida em 21/12/2026: quando
+      o parâmetro está ligado, o dia de falta sai do saldo do período e a falta é aplicada
+      depois, <b>sempre em relação às horas 50%</b>, nunca à H.E. 100%. Ela abate primeiro das
+      horas 50% a receber (<code>pago50 + pagoBanco</code>); a sobra abate do saldo positivo
+      do banco se <code>para_tx_faltaDescontaSaldo</code> = sim e vira saldo negativo se
+      <code>para_tx_faltaNegativa</code> = sim (senão é absorvida). Com
+      <code>para_tx_perdoarFaltas</code> = sim a falta é ignorada por completo. O valor
+      efetivamente descontado e a quebra (apurado, abatido em 50%, abatido no saldo, negativo,
+      absorvido e perdoado) ficam gravados no endosso.
+    </p>
+    <p>
+      Na tela de parâmetros, <code>para_tx_descFaltas</code> aparece como
+      <b>Descontar horas por faltas não justificadas? (regra geral)</b> e liga/desliga toda a
+      regra. As três flags dependentes só ficam editáveis com ela em Sim e ficam agrupadas em
+      um bloco próprio; a primeira delas é
+      <b>Abater a sobra das faltas do saldo de horas (banco)?</b> — ela não é um segundo
+      desconto da falta: só decide se a sobra, depois de esgotadas as horas 50% a receber,
+      consome o saldo positivo do banco.
     </p>
     <p>
       <b>O que a especificação não cobre.</b> Ela é sobre a ordem de pagamento. ADI 5322, escala,
@@ -729,8 +743,24 @@ he50 = saldo − he100;</code></pre>
     <code>descanso</code>, <code>repouso</code>, <code>refeicao</code>, <code>mdc</code>.
     <em>Qualquer valor aqui muda a regra do ADI 5322 — ver P08.</em></dd>
     <dt>para_tx_descFaltas</dt>
-    <dd>Com <code>sim</code>, todo dia sem batida de início de jornada soma a jornada
-    prevista ao desconto por falta não justificada do endosso.</dd>
+    <dd>Chave-mestra “Descontar horas por faltas não justificadas? (regra geral)”. Com
+    <code>sim</code>, cada dia sem batida de início de jornada é uma falta não justificada:
+    o dia sai do saldo do período e a jornada prevista é abatida das horas 50% a receber do
+    endosso, conforme as três flags dependentes abaixo (que só ficam editáveis com ela em
+    <code>sim</code>). A H.E. 100% não é tocada.</dd>
+    <dt>para_tx_faltaNegativa</dt>
+    <dd>“Se a sobra não couber no saldo de horas, vira saldo negativo?”. Padrão <code>sim</code>.
+    Depois de abater as horas 50% a receber e o saldo positivo do banco (se permitido), o que
+    sobrar vira saldo negativo. Com <code>nao</code>, a empresa absorve a sobra e nada mais é
+    descontado do funcionário.</dd>
+    <dt>para_tx_faltaDescontaSaldo</dt>
+    <dd>“Abater a sobra das faltas do saldo de horas (banco)?”. Padrão <code>sim</code>. A sobra
+    da falta que não couber nas horas 50% a receber abate do saldo positivo do banco de horas.
+    Com <code>nao</code>, o banco não é tocado (nem positivo, nem negativo) e a sobra é absorvida.</dd>
+    <dt>para_tx_perdoarFaltas</dt>
+    <dd>“Perdoar horas de faltas não justificadas?”. Padrão <code>nao</code>. Com
+    <code>sim</code>, as faltas do período são perdoadas: não abatem horas 50% a receber, não
+    abatem o banco e não geram saldo negativo.</dd>
   </dl>
 
   <h3>Mandam no endosso</h3>

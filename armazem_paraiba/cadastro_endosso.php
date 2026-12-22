@@ -236,12 +236,13 @@
 			 LIMIT 1;"
 		));
 
+		$configFalta = parametroFaltaConfig($motorista);
 		$descFaltasNaoJustificadas = "00:00";
 		$saldoRestante = "00:00";
 		for($dia = new DateTime($_POST["data_de"]); $dia <= new DateTime($_POST["data_ate"]); $dia->add(DateInterval::createFromDateString("1 day"))){
 			$row = diaDetalhePonto($motorista, $dia->format("Y-m-d"));
-			if($motorista["para_tx_descFaltas"] == "sim" && strpos($row["inicioJornada"], "Batida início de jornada não registrada!")){
-				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $row["jornadaPrevista"]], "+");
+			if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
 			}else{
 				$saldoRestante = operarHorarios([$saldoRestante, $row["diffSaldo"]], "+");
 			}
@@ -253,8 +254,12 @@
 			$_POST["horas_a_descontar"] = "00:00";
 		}
 
-		if($motorista["para_tx_descFaltas"] == "sim" && $descFaltasNaoJustificadas != "00:00"){
-			set_status("Além desse, há um período de {$descFaltasNaoJustificadas} que já será descontado por faltas não justificadas.");
+		if($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00"){
+			if($configFalta["perdoar"]){
+				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} em faltas não justificadas que será perdoado pela configuração.");
+			}else{
+				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} que já será descontado por faltas não justificadas.");
+			}
 		}
 
 		index();
@@ -327,6 +332,7 @@
 		$rows = [];
 
 
+		$configFalta = parametroFaltaConfig($motorista);
 		$descFaltasNaoJustificadas = "00:00";
 
 		for(
@@ -335,8 +341,11 @@
 			$date = date_add($date, DateInterval::createFromDateString("1 day"))
 		){
 			$row = diaDetalhePonto($motorista, $date->format("Y-m-d"));
-			if($motorista["para_tx_descFaltas"] == "sim" && strpos($row["inicioJornada"], "Batida início de jornada não registrada!")){
-				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $row["jornadaPrevista"]], "+");
+			if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
+				/* O dia de falta nao entra no saldo do periodo: o desconto e
+				   aplicado depois pelo nucleo, so sobre as horas 50% e o banco. */
+				$row["diffSaldo"] = "00:00";
 			}
 
 			$rows[] = $row;
@@ -360,6 +369,9 @@
 			"regimeBancoHoras"          => (($motorista["para_tx_banco"] ?? "") === "sim"),
 			"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
+			"faltaNegativa"             => $configFalta["negativa"],
+			"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
+			"perdoarFaltas"             => $configFalta["perdoar"],
 			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 
@@ -375,8 +387,7 @@
 		   automatica. Ex.: banco 143:14, periodo 26:15 e HE 100% 21:07 ->
 		   143:14 + (26:15 - 21:07) = 148:22. */
 		$restantePeriodo = endossoMinutos($previa["saldoPeriodo"])
-			- endossoMinutos($previa["pago100"])
-			- endossoMinutos($descFaltasNaoJustificadas);
+			- endossoMinutos($previa["pago100"]);
 		$periodoHE50Disponivel = min(
 			endossoMinutos($totalResumo["he50"]),
 			max(0, $restantePeriodo)
@@ -389,16 +400,24 @@
 			? $periodoHE50Disponivel
 			: $periodoHE50Disponivel + $bancoDisponivel;
 		$_POST["extraPago"] = endossoHoras($maximoPagavel);
+		$avisoFaltas = "";
+		if($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00"){
+			$avisoFaltas = $configFalta["perdoar"]
+				? " Faltas não justificadas: {$descFaltasNaoJustificadas} apuradas e perdoadas pelo parâmetro."
+				: " Faltas não justificadas: {$descFaltasNaoJustificadas} serão abatidas das horas 50% a receber.";
+		}
 		if($somentePeriodo){
 			set_status(
 				"Somente o período: H.E. 50% disponível = {$_POST["extraPago"]}."
 				." A H.E. 100% de {$previa["pago100"]} é paga à parte; o banco não será usado."
+				.$avisoFaltas
 			);
 		}else{
 			set_status(
 				"Pela ordem automática, a H.E. 100% é sempre paga: {$previa["pago100"]}"
 				." (H.E. 50% automática: {$previa["pago50"]})."
 				." O máximo de H.E. 50% + banco que pode ser pago é: {$_POST["extraPago"]}"
+				.$avisoFaltas
 			);
 		}
 
@@ -413,6 +432,9 @@
 			"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
 			"pagamentoSolicitado"       => $_POST["extraPago"],
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
+			"faltaNegativa"             => $configFalta["negativa"],
+			"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
+			"perdoarFaltas"             => $configFalta["perdoar"],
 			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 		if(endossoMinutos($previaPedido["pagoBanco"]) > 0){
@@ -528,6 +550,7 @@ function cadastrar(){
 				continue;
 			}
 
+			$configFalta = parametroFaltaConfig($motorista);
 			$descFaltasNaoJustificadas = "00:00";
 			//Pegar dados dos dias{
 				$rows = [];
@@ -544,8 +567,11 @@ function cadastrar(){
 					if(isset($row["inicioEscala"])) unset($row["inicioEscala"]);
 					if(isset($row["fimEscala"])) unset($row["fimEscala"]);
 
-					if($motorista["para_tx_descFaltas"] == "sim" && strpos($row["inicioJornada"], "Batida início de jornada não registrada!")){
-						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $row["jornadaPrevista"]], "+");
+					if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
+						/* O dia de falta nao entra no saldo do periodo; o desconto
+						   e aplicado pelo nucleo so sobre as horas 50% e o banco. */
+						$row["diffSaldo"] = "00:00";
 					}
 					if(is_int(strpos($row[0], "Ajuste de Ponto"))){
 						$row[0] = str_replace("Ajuste de Ponto", "Ajuste de Ponto(endossado)", $row[0]);
@@ -631,11 +657,20 @@ function cadastrar(){
 				"descontoSolicitado"        => $descontarAtrasos ? ($_POST["horas_a_descontar"] ?? "") : "",
 				"zerarSaldoNegativo"        => (($_POST["zerarSaldoNegativo"] ?? "nao") === "sim"),
 				"descontoFaltas"            => $descFaltasNaoJustificadas,
+				"faltaNegativa"             => $configFalta["negativa"],
+				"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
+				"perdoarFaltas"             => $configFalta["perdoar"],
 				"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 			]);
 
 			$totalResumo["desconto_manual"] = $pagamento["descontoManual"];
 			$totalResumo["desconto_faltas_nao_justificadas"] = $pagamento["descontoFaltas"];
+			$totalResumo["faltas_apuradas"] = $pagamento["faltasApuradas"];
+			$totalResumo["faltas_abatidas_he50"] = $pagamento["faltasAbatidasHe50"];
+			$totalResumo["faltas_abatidas_saldo"] = $pagamento["faltasAbatidasSaldo"];
+			$totalResumo["faltas_saldo_negativo"] = $pagamento["faltasSaldoNegativo"];
+			$totalResumo["faltas_absorvidas"] = $pagamento["faltasAbsorvidas"];
+			$totalResumo["faltas_perdoadas"] = $pagamento["faltasPerdoadas"];
 			$totalResumo["saldoAnterior"]   = $pagamento["saldoAnterior"];
 			/* O periodo gravado e o periodo real do funcionario. Antes aqui se
 			   gravava o que sobrava depois do pagamento, e o campo chamado
@@ -852,7 +887,7 @@ function legendaEndosso(): string{
 		["De / Ate", "Periodo que esta sendo fechado. Obrigatorio e no maximo <b>um mes</b>. Nao pode <u>incluir o dia de hoje nem data futura</u>: a tela recusa o fechamento, porque o dia corrente ainda pode receber batida."],
 		["Status", "Filtra a <b>lista de endossos ja gravados</b> (a tabela abaixo) entre ativos e excluidos. Nao tem efeito nenhum sobre o endosso novo."],
 		["Pagar Horas Extras", "<b>Nao</b> (padrao) deixa valer a <b>ordem automatica</b>: periodo negativo nao paga nada; periodo positivo paga a HE 100% ate o limite do saldo do periodo, e a HE 50% so quando o parametro <u>nao</u> usa regime de banco de horas. <b>Sim</b> libera o campo ao lado para definir <u>quanto</u> pagar de <b>HE 50% + banco</b>. A <b>HE 100% nao entra nesse valor</b>: ela e paga sempre pela ordem automatica, antes e por fora do pedido. Com pedido, a HE 50% do periodo e consumida primeiro e a diferenca sai do banco, limitada ao saldo positivo. Isso vale <u>so</u> com pedido na tela: na ordem automatica, com banco de horas, a HE 50% continua indo para o banco."],
-		["Máx. de HE Semanal a pagar", "Quanto pagar de <b>HE 50% + banco</b> (hh:mm). A <b>H.E. 100% fica fora deste campo</b>: ela e paga automaticamente, mesmo que o campo fique em 00:00. O periodo disponivel para a HE 50% e o saldo do periodo menos a HE 100% e as faltas; o banco completa a diferenca, limitado ao saldo positivo. <b>Em branco</b> o sistema usa a ordem automatica; <b>00:00 digitado nao e o mesmo que em branco</b>: e um pedido de zero de HE 50% + banco (a HE 100% continua sendo paga). Há dois atalhos: <b>Inserir somente o saldo do período</b> preenche apenas a HE 50% disponível no período, sem banco; <b>Inserir todo o saldo possível</b> preenche banco + período - HE 100%. Ex.: periodo 26:15 com HE 100% 21:07 e banco 143:14 -> todo o saldo = 148:22; somente o período = 05:08. Pedindo 60:00, paga 05:08 do periodo e 54:52 do banco, e a HE 100% de 21:07 e paga a parte (total 81:07, final 88:22). Com o parametro <i>Pagar H.E. Ex. mesmo com Periodo Neg.</i> = Sim, a HE 100% continua pagavel mesmo sem saldo positivo, e as horas pagas entram no banco como negativo. A tela avisa quanto saiu do banco."],
+		["Máx. de HE Semanal a pagar", "Quanto pagar de <b>HE 50% + banco</b> (hh:mm). A <b>H.E. 100% fica fora deste campo</b>: ela e paga automaticamente, mesmo que o campo fique em 00:00. O periodo disponivel para a HE 50% e o saldo do periodo menos a HE 100%; as faltas nao justificadas sao abatidas das horas 50% a receber conforme a regra configurada no parametro; o banco completa a diferenca, limitado ao saldo positivo. <b>Em branco</b> o sistema usa a ordem automatica; <b>00:00 digitado nao e o mesmo que em branco</b>: e um pedido de zero de HE 50% + banco (a HE 100% continua sendo paga). Há dois atalhos: <b>Inserir somente o saldo do período</b> preenche apenas a HE 50% disponível no período, sem banco; <b>Inserir todo o saldo possível</b> preenche banco + período - HE 100%. Ex.: periodo 26:15 com HE 100% 21:07 e banco 143:14 -> todo o saldo = 148:22; somente o período = 05:08. Pedindo 60:00, paga 05:08 do periodo e 54:52 do banco, e a HE 100% de 21:07 e paga a parte (total 81:07, final 88:22). Com o parametro <i>Pagar H.E. Ex. mesmo com Periodo Neg.</i> = Sim, a HE 100% continua pagavel mesmo sem saldo positivo, e as horas pagas entram no banco como negativo. A tela avisa quanto saiu do banco."],
 		["Descontar atrasos?", "<b>Sim</b> libera \"Horas a descontar\". E <b>cobranca do funcionario</b>: entra no resumo como desconto e reduz o saldo final."],
 		["Horas a descontar", "Quanto descontar (hh:mm). O sinal e ignorado, o valor sempre subtrai. O link soma o periodo dia a dia e, se fechar negativo, preenche com esse valor."],
 		["Zerar saldos negativos?", "<b>Sim</b>: quem terminar com o <b>saldo final</b> (acumulado) negativo sai com 00:00 e comeca o proximo periodo do zero. A empresa absorve, <u>nao</u> e desconto e nao vai para a folha. Zera so o saldo final, nao o saldo do periodo. O valor absorvido fica gravado no endosso em <code>saldo_perdoado</code>, para conferencia depois. Vale para todos os funcionarios da gravacao e volta para <b>Nao</b> a cada vez que a tela abre."],

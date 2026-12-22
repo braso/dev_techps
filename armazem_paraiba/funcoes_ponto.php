@@ -39,6 +39,57 @@ if (!function_exists('tabelaExiste')) {
 	// require ficasse depois do conecta a funcao nao existiria na hora em que a
 	// acao do espelho roda.
 	require_once __DIR__."/funcoes_dia_semana.php";
+
+	/* Helpers da regra de faltas: precisam existir ANTES do conecta.php, que
+	   executa a acao do POST durante o include e pode chamar cadastrar()/
+	   pegarSaldo*(), que usam estas funcoes. */
+	if (!function_exists("parametroFaltaConfig")) {
+		/**
+		 * Le as flags da regra de faltas nao justificadas do parametro.
+		 * Ausente = padrao: regra desligada, saldo sim, negativa sim, perdao nao.
+		 */
+		function parametroFaltaConfig(array $motorista): array {
+			return [
+				"ativa" => (($motorista["para_tx_descFaltas"] ?? "") === "sim"),
+				"negativa" => (($motorista["para_tx_faltaNegativa"] ?? "sim") !== "nao"),
+				"descontaSaldo" => (($motorista["para_tx_faltaDescontaSaldo"] ?? "sim") !== "nao"),
+				"perdoar" => (($motorista["para_tx_perdoarFaltas"] ?? "nao") === "sim"),
+			];
+		}
+	}
+
+	if (!function_exists("diaDetalheEhFaltaNaoJustificada")) {
+		/** Dia de jornada prevista sem batida de inicio (e sem abono/facultativo). */
+		function diaDetalheEhFaltaNaoJustificada(array $dia): bool {
+			return strpos((string)($dia["inicioJornada"] ?? ""), "Batida início de jornada não registrada!") !== false;
+		}
+	}
+
+	if (!function_exists("diaDetalheHorasFaltaNaoJustificada")) {
+		/**
+		 * Jornada prevista limpa (hh:mm) do dia de falta. O espelho devolve o
+		 * campo com HTML quando ha abono/ferias grudado na frente; aqui fica so
+		 * o horario final, sem depender de operarHorarios() sobre texto sujo.
+		 */
+		function diaDetalheHorasFaltaNaoJustificada(array $dia): string {
+			if (!diaDetalheEhFaltaNaoJustificada($dia)) {
+				return "00:00";
+			}
+			$texto = html_entity_decode(strip_tags((string)($dia["jornadaPrevista"] ?? "")), ENT_QUOTES | ENT_HTML5, "UTF-8");
+			$texto = trim(preg_replace('/\x{00A0}/u', ' ', $texto));
+			if ($texto === "") {
+				return "00:00";
+			}
+			if (preg_match('/^\d{1,10}:\d{2}$/', $texto)) {
+				return $texto;
+			}
+			if (preg_match('/(\d{1,10}:\d{2})\s*$/', $texto, $m)) {
+				return $m[1];
+			}
+			return "00:00";
+		}
+	}
+
 	if(!defined('NO_CONNECTION')){
 		include_once __DIR__."/conecta.php";
 	}

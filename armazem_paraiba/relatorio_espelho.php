@@ -354,6 +354,114 @@
                 </tr>
                 <tr>
                     <td class="bordered">
+                        Faltas não justificadas apuradas:
+                    </td>
+                    <td class="bordered">
+                        <center><?=$totalResumo["faltas_apuradas"]?></center>
+                    </td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td class="bordered">
+                        Faltas abatidas das horas 50% a receber:
+                    </td>
+                    <td class="bordered">
+                        <center><?=$totalResumo["faltas_abatidas_he50"]?></center>
+                    </td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td class="bordered">
+                        Faltas abatidas do saldo de horas:
+                    </td>
+                    <td class="bordered">
+                        <center><?=$totalResumo["faltas_abatidas_saldo"]?></center>
+                    </td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td class="bordered">
+                        Faltas convertidas em saldo negativo:
+                    </td>
+                    <td class="bordered">
+                        <center><?=$totalResumo["faltas_saldo_negativo"]?></center>
+                    </td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td class="bordered">
+                        Faltas absorvidas pela empresa:
+                    </td>
+                    <td class="bordered">
+                        <center><?=$totalResumo["faltas_absorvidas"]?></center>
+                    </td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td class="bordered">
+                        Faltas perdoadas:
+                    </td>
+                    <td class="bordered">
+                        <center><?=$totalResumo["faltas_perdoadas"]?></center>
+                    </td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td class="bordered">
                         Saldo Final (após pagamentos):
                     </td>
                     <td class="bordered">

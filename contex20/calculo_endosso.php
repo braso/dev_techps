@@ -39,10 +39,24 @@
  *    O valor digitado e a quantidade de HE 50% + banco a pagar. A HE 100%
  *    fica FORA do campo: ela e paga antes, pela ordem automatica, e nao pode
  *    ser limitada nem anulada pelo pedido. O periodo disponivel para a
- *    HE 50% e o saldo do periodo menos a HE 100% e as faltas; o banco cobre o
- *    restante, limitado ao saldo positivo. Ex.: periodo 26:15 com HE 100%
- *    21:07 e banco 143:14 -> disponivel do pedido 148:22; pedido de 60:00
- *    paga 05:08 do periodo e 54:52 do banco.
+ *    HE 50% e o saldo do periodo menos a HE 100%; o banco cobre o restante,
+ *    limitado ao saldo positivo. Ex.: periodo 26:15 com HE 100% 21:07 e banco
+ *    143:14 -> disponivel do pedido 148:22; pedido de 60:00 paga 05:08 do
+ *    periodo e 54:52 do banco.
+ *
+ * 6. Desconto por faltas nao justificadas
+ *    A falta nunca altera a HE 100%. O fechamento e calculado primeiro sem a
+ *    falta (o dia de falta nao entra no saldo do periodo) e so depois a falta
+ *    e aplicada:
+ *      6.1 Abate das horas 50% a receber (pago50 + pagoBanco), reduzindo o
+ *          pagamento; o que foi abatido nao permanece como credito.
+ *      6.2 A sobra, se houver, abate do saldo positivo quando faltaDescontaSaldo
+ *          estiver ligada.
+ *      6.3 O que ainda restar vira saldo negativo quando faltaNegativa estiver
+ *          ligada; senao e absorvido pela empresa.
+ *      6.4 Com perdoarFaltas ligada, a falta e ignorada por completo: nao
+ *          abate pagamento, nao abate saldo e nao gera negativo.
+ *    Sem regime de banco de horas nada atravessa o fechamento, como hoje.
  *
  * ---------------------------------------------------------------------------
  * PENDENCIAS - pontos em que a especificacao nao fecha
@@ -69,14 +83,15 @@
  *     horas. Chave: ENDOSSO_SEM_BANCO_ZERA_SEMPRE. Esta e a pendencia de maior
  *     efeito em dinheiro: ligada, perdoa debito de quem nao tem banco.
  *
- * P4. O desconto por faltas nao justificadas entra como? Hoje ele apenas
- *     reduz o teto de pagamento. A especificacao cita o parametro mas nao
- *     detalha. Mantido o comportamento atual para nao inventar mudanca.
+ * P4. (Resolvido) O desconto por faltas nao justificadas passou a ter regra
+ *     propria (item 6 acima) com as flags faltaDescontaSaldo, faltaNegativa e
+ *     perdoarFaltas. A falta nao entra no saldo do periodo e nunca toca a
+ *     HE 100%.
  */
 
 if (!defined("ENDOSSO_REGRA_VERSAO")) {
 	/** Gravada em cada endosso, para que o passado nao seja reinterpretado. */
-	define("ENDOSSO_REGRA_VERSAO", "2026-12-04.5");
+	define("ENDOSSO_REGRA_VERSAO", "2026-12-21.1");
 
 	/** Ver PENDENCIA P1. */
 	define("ENDOSSO_ORDEM_AUTOMATICA_SEMPRE", true);
@@ -165,7 +180,10 @@ if (!function_exists("endossoOrdemPagamento")) {
 	 *   pagamentoSolicitado         string hh:mm ou "" - tela, "Pagar HE = Sim"
 	 *   descontoSolicitado          string hh:mm ou "" - tela, "Descontar atrasos"
 	 *   zerarSaldoNegativo          bool   tela
-	 *   descontoFaltas              string hh:mm, faltas nao justificadas
+	 *   descontoFaltas              string hh:mm, faltas nao justificadas apuradas
+	 *   faltaDescontaSaldo          bool   default true  - sobra abate saldo positivo
+	 *   faltaNegativa               bool   default true  - sobra restante vira negativo
+	 *   perdoarFaltas               bool   default false - ignora a falta por completo
 	 *   limiteBancoHoras            string para_tx_horasLimite (horas inteiras ou hh:mm)
 	 *
 	 * @return array Saida, toda em hh:mm salvo onde dito:
@@ -173,7 +191,9 @@ if (!function_exists("endossoOrdemPagamento")) {
 	 *   saldoAnterior, saldoPeriodo (preservado, nunca reescrito), saldoBruto
 	 *   saldoFinal
 	 *   pagoBanco (saque do saldo acumulado, so com pedido na tela)
-		 *   descontoManual, descontoFaltas, perdoado
+	 *   descontoManual, descontoFaltas (efetivo), perdoado
+	 *   faltasApuradas, faltasAbatidasHe50, faltasAbatidasSaldo,
+	 *   faltasSaldoNegativo, faltasAbsorvidas, faltasPerdoadas
 	 *   tetoAplicado, origemTeto (string), regra (string), trilha (array)
 	 */
 	function endossoOrdemPagamento(array $e): array {
@@ -186,6 +206,11 @@ if (!function_exists("endossoOrdemPagamento")) {
 		$zerarNegativo = !empty($e["zerarSaldoNegativo"]);
 		$limiteBanco   = endossoLimiteBancoMinutos($e["limiteBancoHoras"] ?? "");
 		$descontoFaltas = max(0, endossoMinutos($e["descontoFaltas"] ?? "00:00"));
+		/* Flags da regra de faltas. Ausentes valem o padrao (saldo sim,
+		   negativa sim, perdao nao), para chamadas antigas do nucleo. */
+		$faltaDescontaSaldo = array_key_exists("faltaDescontaSaldo", $e) ? !empty($e["faltaDescontaSaldo"]) : true;
+		$faltaNegativa = array_key_exists("faltaNegativa", $e) ? !empty($e["faltaNegativa"]) : true;
+		$perdoarFaltas = !empty($e["perdoarFaltas"]);
 
 		$temPedido = isset($e["pagamentoSolicitado"]) && trim((string)$e["pagamentoSolicitado"]) !== "";
 		$pedido = $temPedido ? max(0, endossoMinutos($e["pagamentoSolicitado"])) : 0;
@@ -223,12 +248,12 @@ if (!function_exists("endossoOrdemPagamento")) {
 			   pela ordem automatica.
 
 			   O periodo disponivel para a HE 50% e o que sobra do saldo do
-			   periodo depois da HE 100% e das faltas. O banco entra apenas na
+			   periodo depois da HE 100%. O banco entra apenas na
 			   parte positiva e absorve eventual resto negativo do periodo.
 			   Ex.: periodo 26:15, HE 100% 21:07 -> sobram 05:08 para HE 50%;
 			   banco 143:14 -> disponivel para o pedido = 148:22. Pedido de
 			   60:00 paga 05:08 do periodo e 54:52 do banco. */
-			$restantePeriodo = $saldoPeriodo - $pago100 - $descontoFaltas;
+			$restantePeriodo = $saldoPeriodo - $pago100;
 			$periodoHE50Disponivel = min($he50, max(0, $restantePeriodo));
 			$bancoDisponivel = max(0, $saldoAnterior + min(0, $restantePeriodo));
 			$disponivel = $periodoHE50Disponivel + $bancoDisponivel;
@@ -285,28 +310,86 @@ if (!function_exists("endossoOrdemPagamento")) {
 			}
 		}
 
-		$totalPago = $pago100 + $pago50 + $pagoBanco;
+		$totalPagoBase = $pago100 + $pago50 + $pagoBanco;
 
 		/* ── Regra 4: descontos e saldo final ─────────────────────────────
-		   Os descontos saem do saldo antes do fechamento. O desconto por faltas
-		   nao justificadas so era exibido: o espelho diz "Serao descontadas X",
-		   o endosso imprime o valor na coluna de descontos e a tela de cadastro
-		   avisa que "ja sera descontado" - mas nenhum calculo o retirava do
-		   saldo. Agora retira, junto com o desconto manual de atrasos. */
-		$saldoFinal = $saldoBruto - $totalPago;
+		   O fechamento base acima nao conhece a falta (o dia de falta nao
+		   entra no saldo do periodo). O desconto manual de atrasos continua
+		   saindo do saldo como sempre. A falta e aplicada depois, uma unica
+		   vez, pelas regras do item 6: nunca toca a HE 100%. */
+		$saldoFinal = $saldoBruto - $totalPagoBase;
 		$trilha[] = "Saldo final = bruto " . endossoHoras($saldoBruto)
-			. " - pago " . endossoHoras($totalPago) . " = " . endossoHoras($saldoFinal);
+			. " - pago " . endossoHoras($totalPagoBase) . " = " . endossoHoras($saldoFinal);
 
 		if ($descontoManual > 0) {
 			$saldoFinal -= $descontoManual;
 			$trilha[] = "Desconto de atrasos " . endossoHoras($descontoManual)
 				. " -> " . endossoHoras($saldoFinal);
 		}
-		if ($descontoFaltas > 0) {
-			$saldoFinal -= $descontoFaltas;
-			$trilha[] = "Desconto por faltas nao justificadas " . endossoHoras($descontoFaltas)
-				. " -> " . endossoHoras($saldoFinal);
+
+		$faltasApuradas = $descontoFaltas;
+		$faltasAbatidasHe50 = 0;
+		$faltasAbatidasSaldo = 0;
+		$faltasSaldoNegativo = 0;
+		$faltasAbsorvidas = 0;
+		$faltasPerdoadas = 0;
+		$descontoFaltasEfetivo = 0;
+
+		if ($faltasApuradas > 0) {
+			if ($perdoarFaltas) {
+				$faltasPerdoadas = $faltasApuradas;
+				$trilha[] = "Faltas N.J. perdoadas por parametro: " . endossoHoras($faltasApuradas)
+					. " (nao abatem pagamento nem saldo)";
+			} else {
+				$disponivel50 = $pago50 + $pagoBanco;
+				$faltasAbatidasHe50 = min($faltasApuradas, $disponivel50);
+				if ($faltasAbatidasHe50 > 0) {
+					$reduzir = $faltasAbatidasHe50;
+					$reduzido50 = min($pago50, $reduzir);
+					$pago50 -= $reduzido50;
+					$reduzir -= $reduzido50;
+					$pagoBanco = max(0, $pagoBanco - $reduzir);
+					$trilha[] = "Faltas N.J. abatidas das horas 50% a receber: "
+						. endossoHoras($faltasAbatidasHe50)
+						. " (pago 50% " . endossoHoras($pago50)
+						. ", pago banco " . endossoHoras($pagoBanco) . ")";
+				}
+
+				$sobraFalta = $faltasApuradas - $faltasAbatidasHe50;
+				if ($sobraFalta > 0) {
+					if (!$faltaDescontaSaldo) {
+						$faltasAbsorvidas = $sobraFalta;
+						$trilha[] = "Faltas N.J.: sobra " . endossoHoras($sobraFalta)
+							. " absorvida (parametro nao desconta do saldo de horas)";
+					} else {
+						$saldoPositivo = max(0, $saldoFinal);
+						$faltasAbatidasSaldo = min($sobraFalta, $saldoPositivo);
+						$restanteFalta = $sobraFalta - $faltasAbatidasSaldo;
+						if ($faltaNegativa) {
+							$faltasSaldoNegativo = $restanteFalta;
+							$saldoFinal -= $sobraFalta;
+							$trilha[] = "Faltas N.J.: sobra " . endossoHoras($sobraFalta)
+								. " abate saldo positivo " . endossoHoras($faltasAbatidasSaldo)
+								. " e vira saldo negativo " . endossoHoras($faltasSaldoNegativo)
+								. " -> " . endossoHoras($saldoFinal);
+						} else {
+							$faltasAbsorvidas = $restanteFalta;
+							$saldoFinal -= $faltasAbatidasSaldo;
+							$trilha[] = "Faltas N.J.: sobra " . endossoHoras($sobraFalta)
+								. " abate saldo positivo " . endossoHoras($faltasAbatidasSaldo)
+								. "; restante " . endossoHoras($faltasAbsorvidas)
+								. " absorvido -> " . endossoHoras($saldoFinal);
+						}
+					}
+				}
+
+				$descontoFaltasEfetivo = $faltasAbatidasHe50 + $faltasAbatidasSaldo + $faltasSaldoNegativo;
+				$trilha[] = "Desconto efetivo por faltas N.J. " . endossoHoras($descontoFaltasEfetivo)
+					. " (apuradas " . endossoHoras($faltasApuradas) . ")";
+			}
 		}
+
+		$totalPago = $pago100 + $pago50 + $pagoBanco;
 
 		/* Sem regime de banco de horas nada atravessa o fechamento: o que nao
 		   foi pago nao vira credito, e o que foi descontado se resolve na folha
@@ -354,7 +437,13 @@ if (!function_exists("endossoOrdemPagamento")) {
 			"saldoBruto"     => endossoHoras($saldoBruto),
 			"saldoFinal"     => endossoHoras($saldoFinal),
 			"descontoManual" => endossoHoras($descontoManual),
-			"descontoFaltas" => endossoHoras($descontoFaltas),
+			"descontoFaltas" => endossoHoras($descontoFaltasEfetivo),
+			"faltasApuradas" => endossoHoras($faltasApuradas),
+			"faltasAbatidasHe50" => endossoHoras($faltasAbatidasHe50),
+			"faltasAbatidasSaldo" => endossoHoras($faltasAbatidasSaldo),
+			"faltasSaldoNegativo" => endossoHoras($faltasSaldoNegativo),
+			"faltasAbsorvidas" => endossoHoras($faltasAbsorvidas),
+			"faltasPerdoadas" => endossoHoras($faltasPerdoadas),
 			"perdoado"       => endossoHoras($perdoado),
 			"limiteBanco"        => ($limiteBanco === null ? "" : endossoHoras($limiteBanco)),
 			"excedeuLimiteBanco" => $excedeuLimiteBanco,

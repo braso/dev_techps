@@ -970,10 +970,22 @@ JS;
 
 				
 				// Loop for para percorrer as datas
+				$configFalta = parametroFaltaConfig($motorista);
 				$descFaltasNaoJustificadas = "00:00";
 				$qtdDiasNaoJustificados = 0;
 				for ($date = $startDate; $date <= $endDate; $date->modify("+1 day")){
 					$aDetalhado = diaDetalhePonto($motorista, $date->format("Y-m-d"));
+
+					/* Falta nao justificada: o dia nao entra no saldo do periodo
+					   (o desconto e aplicado no fechamento, so sobre horas 50% e
+					   banco), mas prevista/efetiva e o aviso continuam na linha. */
+					if(diaDetalheEhFaltaNaoJustificada($aDetalhado)){
+						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($aDetalhado)], "+");
+						$qtdDiasNaoJustificados++;
+						if($configFalta["ativa"]){
+							$aDetalhado["diffSaldo"] = "00:00";
+						}
+					}
 
 					// INICIO Lógica de Tolerância
 					if(!empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
@@ -1090,11 +1102,6 @@ JS;
 						$filtered['diffSaldo'] = $row['diffSaldo'] ?? '';
 						$row = $filtered;
 					}
-					if(strpos($row["inicioJornada"], "Batida início de jornada não registrada!") !== false){
-						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $row["jornadaPrevista"]], "+");
-						$qtdDiasNaoJustificados++;
-					}
-
 					$rows[] = $row;
 				}
 
@@ -1147,7 +1154,11 @@ JS;
 							</tbody>
 						</table>
 						<div style='font-weight: 600;'>
-							".(($motorista["para_tx_descFaltas"] == "sim" && $descFaltasNaoJustificadas != "00:00")? "Serão descontadas {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas não justificadas.":"")."
+							".(($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00")
+								? ($configFalta["perdoar"]
+									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — perdoadas pela configuração."
+									: "Serão descontadas {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas não justificadas (horas 50% a receber e saldo de horas).")
+								: "")."
 						</div>
 					</div>"
 				;

@@ -680,6 +680,210 @@ function runnerEspelhoRegrasTests(array &$summary): void
         runnerAssertSame("00:00", $r["saldoFinal"], 'Sem banco de horas, o saldo final e sempre 00:00.');
     }, $summary);
 
+    runnerRunCase('desconto-faltas', 'WALDENIA: 27h de falta entram uma unica vez e fecham em -29:33', function (): void {
+        /* Caso real: anterior 01:02, periodo base -03:35 (sem os dias de falta),
+           bruto -02:33, sem HE 50%/100% a receber. A falta de 27:00 nao tem
+           horas 50% para abater nem saldo positivo; vira saldo negativo uma vez. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "01:02",
+            "saldoPeriodo"     => "-03:35",
+            "he50"             => "00:00",
+            "he100"            => "00:00",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "27:00",
+        ]);
+        runnerAssertSame("00:00",  $r["pago50"], 'Sem HE 50% a receber.');
+        runnerAssertSame("00:00",  $r["pago100"], 'HE 100% intocada.');
+        runnerAssertSame("00:00",  $r["totalPago"], 'Nada pago.');
+        runnerAssertSame("-02:33", $r["saldoBruto"], 'Bruto = 01:02 - 03:35.');
+        runnerAssertSame("-29:33", $r["saldoFinal"], 'Falta de 27h descontada uma unica vez. Trilha: ' . implode(' | ', $r["trilha"]));
+        runnerAssertSame("27:00",  $r["descontoFaltas"], 'Desconto efetivo sai gravado.');
+        runnerAssertSame("27:00",  $r["faltasApuradas"], 'Horas apuradas saem gravadas.');
+        runnerAssertSame("00:00",  $r["faltasAbatidasHe50"], 'Nao havia horas 50% a receber.');
+        runnerAssertSame("00:00",  $r["faltasAbatidasSaldo"], 'Nao havia saldo positivo.');
+        runnerAssertSame("27:00",  $r["faltasSaldoNegativo"], 'A sobra virou saldo negativo.');
+        runnerAssertSame("00:00",  $r["faltasAbsorvidas"], 'Nada absorvido com a flag padrao.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'WALDENIA com faltaNegativa=Nao: sobra absorvida e final -02:33', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "01:02",
+            "saldoPeriodo"     => "-03:35",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "27:00",
+            "faltaNegativa"    => false,
+        ]);
+        runnerAssertSame("-02:33", $r["saldoFinal"], 'Sem negativo, a falta nao derruba o saldo.');
+        runnerAssertSame("00:00",  $r["descontoFaltas"], 'Nada efetivamente descontado.');
+        runnerAssertSame("00:00",  $r["faltasSaldoNegativo"], 'Nao pode gerar negativo.');
+        runnerAssertSame("27:00",  $r["faltasAbsorvidas"], 'A empresa absorve a sobra.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'WALDENIA com faltaDescontaSaldo=Nao: banco intocado', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "01:02",
+            "saldoPeriodo"     => "-03:35",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "27:00",
+            "faltaDescontaSaldo" => false,
+        ]);
+        runnerAssertSame("-02:33", $r["saldoFinal"], 'Sem tocar no banco, o saldo fica o base.');
+        runnerAssertSame("00:00",  $r["descontoFaltas"], 'Nada descontado.');
+        runnerAssertSame("27:00",  $r["faltasAbsorvidas"], 'Sobra absorvida.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'WALDENIA com perdoarFaltas: falta ignorada por completo', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "01:02",
+            "saldoPeriodo"     => "-03:35",
+            "he50"             => "12:00",
+            "regimeBancoHoras" => false,
+            "descontoFaltas"   => "27:00",
+            "perdoarFaltas"    => true,
+        ]);
+        runnerAssertSame("00:00",  $r["descontoFaltas"], 'Perdao nao desconta nada.');
+        runnerAssertSame("27:00",  $r["faltasPerdoadas"], 'As horas ficam registradas como perdoadas.');
+        runnerAssertSame("00:00",  $r["faltasAbsorvidas"], 'Perdao nao e absorcao.');
+        runnerAssertSame("00:00",  $r["saldoFinal"], 'Sem banco o final e 00:00.');
+        runnerAssertSame("00:00",  $r["pago50"], 'Periodo base negativo nao paga HE 50%.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'saldo positivo cobre a sobra e nunca gera negativo', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "40:00",
+            "saldoPeriodo"     => "-03:35",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "27:00",
+        ]);
+        runnerAssertSame("09:25", $r["saldoFinal"], '40:00 - 03:35 - 27:00 = 09:25.');
+        runnerAssertSame("27:00", $r["faltasAbatidasSaldo"], 'A sobra sai do saldo positivo.');
+        runnerAssertSame("00:00", $r["faltasSaldoNegativo"], 'Nao sobra nada para ficar negativo.');
+        runnerAssertSame("27:00", $r["descontoFaltas"], 'Desconto efetivo.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'falta abate primeiro das horas 50% a receber', function (): void {
+        /* Sem banco, periodo +12:00 e HE 50% 12:00: o pagamento base seria 12:00.
+           A falta de 08:00 abate do pagamento: paga 04:00. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "00:00",
+            "saldoPeriodo"     => "12:00",
+            "he50"             => "12:00",
+            "he100"            => "00:00",
+            "regimeBancoHoras" => false,
+            "descontoFaltas"   => "08:00",
+        ]);
+        runnerAssertSame("04:00", $r["pago50"], 'Paga 12:00 - 08:00 = 04:00.');
+        runnerAssertSame("04:00", $r["totalPago"], 'Total pago acompanha.');
+        runnerAssertSame("08:00", $r["faltasAbatidasHe50"], 'Falta abatida das horas 50%.');
+        runnerAssertSame("08:00", $r["descontoFaltas"], 'Desconto efetivo.');
+        runnerAssertSame("00:00", $r["saldoFinal"], 'Sem banco fecha em 00:00.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'pedido manual tambem sofre o abatimento das horas 50%', function (): void {
+        /* Banco, periodo +12:00, HE 50% 12:00, pedido 10:00. Base pagaria 10:00
+           do periodo. A falta de 08:00 reduz o pagamento para 02:00; o saldo
+           fica o mesmo do fechamento base (02:00). */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"      => "00:00",
+            "saldoPeriodo"       => "12:00",
+            "he50"               => "12:00",
+            "he100"              => "00:00",
+            "regimeBancoHoras"   => true,
+            "pagamentoSolicitado" => "10:00",
+            "descontoFaltas"     => "08:00",
+        ]);
+        runnerAssertSame("02:00", $r["pago50"], 'Pedido de 10:00 menos 08:00 de falta.');
+        runnerAssertSame("00:00", $r["pagoBanco"], 'Nao precisou sacar banco.');
+        runnerAssertSame("02:00", $r["totalPago"], 'Total pago = 02:00.');
+        runnerAssertSame("02:00", $r["saldoFinal"], 'Saldo base 12:00 - 10:00 = 02:00.');
+        runnerAssertSame("08:00", $r["faltasAbatidasHe50"], 'Abatimento registrado.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'abatimento nao mexe na HE 100%', function (): void {
+        /* HE 100% e paga pela ordem automatica e nao entra no abatimento. */
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "00:00",
+            "saldoPeriodo"     => "06:00",
+            "he100"            => "08:00",
+            "he50"             => "00:00",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "04:00",
+        ]);
+        runnerAssertSame("06:00", $r["pago100"], 'HE 100% paga o que o periodo base permite.');
+        runnerAssertSame("-04:00", $r["saldoFinal"], 'Falta de 04:00 vira saldo negativo.');
+        runnerAssertSame("04:00", $r["faltasSaldoNegativo"], 'Registro da sobra negativa.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'faltaNegativa=Nao respeita o saldo positivo disponivel', function (): void {
+        $r = endossoOrdemPagamento([
+            "saldoAnterior"    => "04:00",
+            "saldoPeriodo"     => "00:00",
+            "regimeBancoHoras" => true,
+            "descontoFaltas"   => "08:00",
+            "faltaNegativa"    => false,
+        ]);
+        runnerAssertSame("00:00", $r["saldoFinal"], 'Abate os 04:00 e nao passa disso.');
+        runnerAssertSame("04:00", $r["faltasAbatidasSaldo"], 'Abatido do saldo positivo.');
+        runnerAssertSame("04:00", $r["faltasAbsorvidas"], 'O restante fica absorvido.');
+        runnerAssertSame("04:00", $r["descontoFaltas"], 'Desconto efetivo = 04:00.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'helper le a jornada prevista limpa e as flags com seus padroes', function (): void {
+        $configPadrao = parametroFaltaConfig(["para_tx_descFaltas" => "sim"]);
+        runnerAssertSame(true,  $configPadrao["ativa"], 'Chave-mestra ligada.');
+        runnerAssertSame(true,  $configPadrao["negativa"], 'Padrao da negativa e sim.');
+        runnerAssertSame(true,  $configPadrao["descontaSaldo"], 'Padrao de descontar do saldo e sim.');
+        runnerAssertSame(false, $configPadrao["perdoar"], 'Padrao de perdao e nao.');
+
+        $diaOk = [
+            "inicioJornada" => "<a><i title='Batida início de jornada não registrada!'></i></a>",
+            "jornadaPrevista" => "08:00",
+        ];
+        runnerAssertSame("08:00", diaDetalheHorasFaltaNaoJustificada($diaOk), 'Jornada prevista simples.');
+
+        $diaHtml = [
+            "inicioJornada" => "Batida início de jornada não registrada!",
+            "jornadaPrevista" => "<a><i title='Jornada Original: 08:00\nAbono: 04:00' class='fa fa-info-circle'></i></a>&nbsp; 04:00",
+        ];
+        runnerAssertSame("04:00", diaDetalheHorasFaltaNaoJustificada($diaHtml),
+            'O HTML do abono nao pode zerar/contaminar a hora da falta.');
+        runnerAssertSame("00:00", diaDetalheHorasFaltaNaoJustificada(["inicioJornada" => "08:00", "jornadaPrevista" => "08:00"]),
+            'Dia sem o aviso de falta nao gera horas de falta.');
+    }, $summary);
+
+    runnerRunCase('desconto-faltas', 'flags de faltas existem no parametro e no cadastro', function () use ($appDir): void {
+        $parametro = runnerReadFile($appDir . '/cadastro_parametro.php');
+        $conecta = runnerReadFile($appDir . '/conecta.php');
+        $endosso = runnerReadFile($appDir . '/cadastro_endosso.php');
+        foreach (['faltaNegativa', 'faltaDescontaSaldo', 'perdoarFaltas'] as $flag) {
+            runnerAssertContains("name='{$flag}'", $parametro, "A flag {$flag} tem de aparecer no cadastro de parametro.");
+            runnerAssertContains("para_tx_{$flag}", $parametro, "A flag {$flag} tem de ser gravada no parametro.");
+        }
+        $rotulos = [
+            'Descontar horas por faltas não justificadas? (regra geral)',
+            'Abater a sobra das faltas do saldo de horas (banco)?',
+            'Se a sobra não couber no saldo de horas, vira saldo negativo?',
+            'Perdoar horas de faltas não justificadas?',
+        ];
+        foreach ($rotulos as $rotulo) {
+            runnerAssertTrue(
+                substr_count($parametro, $rotulo) >= 2,
+                "O rotulo \"{$rotulo}\" tem de aparecer na tela E na legenda, escrito igual."
+            );
+        }
+        runnerAssertContains("id='faltasDependentes'", $parametro, 'As flags dependentes precisam ficar no bloco hierarquico.');
+        runnerAssertContains('function atualizarCamposFaltas', $parametro, 'A funcao que desabilita as flags dependentes sumiu.');
+        runnerAssertContains("addEventListener('change', atualizarCamposFaltas)", $parametro,
+            'A troca da regra geral tem de atualizar as flags dependentes.');
+        runnerAssertContains('$regraGeralFaltas', $parametro, 'O salvamento precisa saber se a regra geral esta ligada.');
+        runnerAssertContains('$temCamposFaltas', $parametro, 'O salvamento precisa preservar as flags quando desabilitadas.');
+        runnerAssertContains('para_tx_faltaNegativa', $conecta, 'Coluna da flag de negativa ausente na migracao.');
+        runnerAssertContains('para_tx_faltaDescontaSaldo', $conecta, 'Coluna da flag de saldo ausente na migracao.');
+        runnerAssertContains('para_tx_perdoarFaltas', $conecta, 'Coluna da flag de perdao ausente na migracao.');
+        runnerAssertContains('parametroFaltaConfig($motorista)', $endosso, 'O endosso tem de ler as flags pelo helper unico.');
+        runnerAssertContains('diaDetalheHorasFaltaNaoJustificada', $endosso, 'O endosso tem de usar o helper de horas da falta.');
+    }, $summary);
+
     /* ── Leitura de endosso antigo ─────────────────────────────────────── */
 
     runnerRunCase('endosso-formato', 'a leitura de endosso antigo nao depende da lista exata de chaves', function (): void {
