@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cadastro de Funcionário &mdash; campos, regras e o que uma API precisa cumprir</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#15181d; --muted:#5a6472; --line:#dfe3e9;
+  --accent:#1f5fa8; --accent-soft:#e8f0fa;
+  --crit:#b3261e; --crit-bg:#fdecea; --crit-line:#f3b8b2;
+  --warn:#9a6200; --warn-bg:#fff6e5; --warn-line:#f0d08a;
+  --ok:#1b6b3a; --ok-bg:#e8f5ec; --ok-line:#a8d5b9;
+  --info:#1f5fa8; --info-bg:#e8f0fa; --info-line:#aecbe8;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1216; --panel:#161b22; --ink:#e6e9ee; --muted:#9aa5b4; --line:#2a313b;
+    --accent:#6fa8e0; --accent-soft:#17283a;
+    --crit:#ff8a80; --crit-bg:#2a1512; --crit-line:#5c2a24;
+    --warn:#ffcc66; --warn-bg:#2a2210; --warn-line:#5c4a1e;
+    --ok:#7fd8a0; --ok-bg:#112418; --ok-line:#275c3c;
+    --info:#8fc2f0; --info-bg:#12212f; --info-line:#2b4a6b;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth; scroll-padding-top:1rem}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;
+  max-width:1500px;margin:0 auto;padding:24px}
+@media(max-width:1000px){.wrap{grid-template-columns:1fr;gap:12px}}
+
+/* navegacao */
+nav{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+@media(max-width:1000px){nav{position:static;max-height:none}}
+nav h2{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  margin:0 0 10px}
+nav a{display:block;padding:5px 9px;border-radius:7px;color:var(--ink);text-decoration:none;
+  font-size:13.5px;border-left:2px solid transparent}
+nav a:hover{background:var(--accent-soft);border-left-color:var(--accent)}
+nav a.sub{padding-left:22px;font-size:12.5px;color:var(--muted)}
+
+main{min-width:0}
+header.hero{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:26px 28px;margin-bottom:22px}
+header.hero h1{margin:0 0 8px;font-size:26px;letter-spacing:-.015em}
+header.hero p{margin:0 0 12px;color:var(--muted);max-width:76ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.meta span{font-size:12px;background:var(--bg);border:1px solid var(--line);
+  border-radius:20px;padding:4px 11px;color:var(--muted)}
+
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:22px 26px;margin-bottom:22px}
+section>h2{margin:0 0 4px;font-size:20px;letter-spacing:-.01em;
+  display:flex;align-items:baseline;gap:10px}
+section>h2 .num{font:600 13px/1 var(--mono);color:var(--accent);
+  background:var(--accent-soft);padding:5px 8px;border-radius:6px}
+section>.lead{color:var(--muted);margin:0 0 18px;max-width:80ch}
+h3{margin:26px 0 8px;font-size:16px;letter-spacing:-.005em}
+h3:first-of-type{margin-top:14px}
+h4{margin:18px 0 6px;font-size:14px;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.06em}
+p{max-width:84ch}
+
+code{font:13px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);
+  padding:1px 5px;border-radius:4px;white-space:nowrap}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;
+  padding:13px 15px;overflow:auto;margin:10px 0}
+pre code{background:none;border:0;padding:0;white-space:pre}
+.src{font:11.5px var(--mono);color:var(--muted);display:block;margin-bottom:5px}
+
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--bg);font-weight:600;font-size:12px;text-transform:uppercase;
+  letter-spacing:.04em;color:var(--muted);position:sticky;top:0;z-index:1}
+td.n{font-family:var(--mono);white-space:nowrap;text-align:right}
+tbody tr:hover{background:var(--accent-soft)}
+.scroll{overflow:auto;max-height:620px;border:1px solid var(--line);border-radius:9px}
+.scroll table{margin:0;border:0}
+.scroll th,.scroll td{border-left:0;border-top:0}
+
+.badge{display:inline-block;font:600 10.5px/1.5 var(--mono);padding:2px 7px;
+  border-radius:5px;white-space:nowrap;letter-spacing:.03em}
+.b-crit{background:var(--crit-bg);color:var(--crit);border:1px solid var(--crit-line)}
+.b-warn{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-line)}
+.b-ok{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok-line)}
+.b-info{background:var(--info-bg);color:var(--info);border:1px solid var(--info-line)}
+
+.box{border-radius:10px;padding:14px 17px;margin:14px 0;border:1px solid}
+.box>strong:first-child{display:block;margin-bottom:5px}
+.box p{margin:6px 0}
+.box :last-child{margin-bottom:0}
+.x-crit{background:var(--crit-bg);border-color:var(--crit-line)}
+.x-warn{background:var(--warn-bg);border-color:var(--warn-line)}
+.x-ok{background:var(--ok-bg);border-color:var(--ok-line)}
+.x-info{background:var(--info-bg);border-color:var(--info-line)}
+
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0}
+ol.steps>li{counter-increment:s;position:relative;padding:9px 0 9px 44px;
+  border-bottom:1px solid var(--line)}
+ol.steps>li:last-child{border-bottom:0}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:9px;
+  width:27px;height:27px;border-radius:50%;background:var(--accent-soft);
+  color:var(--accent);font:600 12px/27px var(--mono);text-align:center}
+ol.steps>li.bug::before{background:var(--crit-bg);color:var(--crit)}
+ol.steps>li.bug{background:var(--crit-bg);border-radius:8px;padding-left:44px;
+  padding-right:12px;border-bottom-color:transparent}
+
+.prec{list-style:none;padding:0;margin:12px 0;counter-reset:p}
+.prec li{counter-increment:p;display:flex;gap:12px;padding:8px 0;
+  border-bottom:1px solid var(--line)}
+.prec li:last-child{border-bottom:0}
+.prec li::before{content:counter(p);flex:0 0 24px;height:24px;border-radius:6px;
+  background:var(--bg);border:1px solid var(--line);
+  font:600 11px/22px var(--mono);text-align:center;color:var(--muted)}
+
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;margin:16px 0}
+.flow .node{flex:1 1 150px;min-width:150px;background:var(--bg);
+  border:1px solid var(--line);border-radius:9px;padding:11px 13px}
+.flow .node b{display:block;font-size:13px;margin-bottom:3px}
+.flow .node span{font-size:11.5px;color:var(--muted);line-height:1.45;display:block}
+.flow .arr{flex:0 0 26px;display:flex;align-items:center;justify-content:center;
+  color:var(--muted);font-size:17px}
+@media(max-width:760px){.flow .arr{transform:rotate(90deg);flex-basis:100%;height:22px}}
+
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.filters label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.filters select,.filters input{font:13px system-ui;padding:5px 8px;border-radius:7px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.filters button{font:13px system-ui;padding:5px 12px;border-radius:7px;cursor:pointer;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.filters button:hover{background:var(--accent-soft)}
+.count{font:12px var(--mono);color:var(--muted);margin-left:auto}
+
+dl.params{margin:12px 0}
+dl.params dt{font:600 13.5px var(--mono);margin-top:14px;color:var(--accent)}
+dl.params dd{margin:3px 0 0;padding-left:0;color:var(--ink);max-width:84ch}
+dl.params dd em{color:var(--muted);font-style:normal;font-size:12.5px;display:block;margin-top:2px}
+
+.prob{border:1px solid var(--line);border-radius:10px;margin:14px 0;overflow:hidden}
+.prob>summary{cursor:pointer;padding:12px 16px;background:var(--bg);
+  display:flex;align-items:center;gap:11px;font-weight:600;list-style:none}
+.prob>summary::-webkit-details-marker{display:none}
+.prob>summary::after{content:"▸";margin-left:auto;color:var(--muted);transition:transform .15s}
+.prob[open]>summary::after{transform:rotate(90deg)}
+.prob>summary:hover{background:var(--accent-soft)}
+.prob .body{padding:4px 18px 16px;border-top:1px solid var(--line)}
+.prob .body table{font-size:13px}
+.pid{font:600 11px var(--mono);color:var(--muted);flex:0 0 auto}
+
+footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px}
+@media print{
+  nav,.filters{display:none}
+  .wrap{grid-template-columns:1fr;max-width:none;padding:0}
+  section,header.hero{break-inside:avoid;border:0;padding:0 0 14px}
+  .scroll{max-height:none;overflow:visible}
+  .prob .body{display:block !important}
+  body{background:#fff;font-size:11pt}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+<h2>Seções</h2>
+<a href="#fluxo">1 &middot; O que o cadastro faz</a>
+<a href="#obrigatorios">2 &middot; O que é obrigatório</a>
+<a href="#campos">3 &middot; Todos os campos</a>
+<a href="#validacoes">4 &middot; As validações</a>
+<a href="#resolvedores">5 &middot; De nome para id</a>
+<a href="#upsert">6 &middot; Criar x atualizar</a>
+<a href="#armadilhas">7 &middot; Armadilhas medidas</a>
+<a href="#contrato">8 &middot; Contrato sugerido</a>
+<h2 style="margin-top:16px">Arquivos</h2>
+<a class="sub" href="#">cadastro_funcionario.php</a>
+<a class="sub" href="#">contex20/funcoes.php</a>
+</nav>
+<main>
+<header class="hero">
+<h1>Cadastro de Funcionário</h1>
+<p>Levantamento dos campos, das regras de obrigatoriedade e das validações do cadastro de
+funcionário, feito para servir de contrato a uma API que vai receber dados de outra empresa
+e cadastrar no sistema, e depois a uma automação em cima dela.</p>
+<p>Tudo aqui foi lido no código e conferido no banco. Onde o código e o banco discordam,
+o documento diz os dois.</p>
+<div class="meta">
+<span>67 campos mapeados</span>
+<span>18 obrigatórios</span>
+<span>10 condicionais</span>
+<span>39 opcionais</span>
+<span>2 tabelas gravadas</span>
+<span>armazem_paraiba/cadastro_funcionario.php</span>
+</div>
+</header>
+<section id="fluxo">
+<h2><span class="num">1</span> O que o cadastro faz, de ponta a ponta</h2>
+<p class="lead">Cadastrar um funcionário não grava uma tabela: grava duas, dentro de uma
+transação. Quem construir a API precisa reproduzir as duas, ou o funcionário entra sem
+conseguir entrar no sistema.</p>
+
+<div class="flow">
+<div class="node"><b>Normaliza</b><span>CPF, RG e documentos ficam só com dígitos; a matrícula perde zeros à esquerda</span></div>
+<div class="arr">&rarr;</div>
+<div class="node"><b>Valida</b><span>obrigatórios, CPF, RG, matrícula e login duplicados</span></div>
+<div class="arr">&rarr;</div>
+<div class="node"><b>START TRANSACTION</b><span>abre a transação</span></div>
+<div class="arr">&rarr;</div>
+<div class="node"><b>INSERT entidade</b><span>o funcionário em si, 67 campos possíveis</span></div>
+<div class="arr">&rarr;</div>
+<div class="node"><b>INSERT user</b><span>o login, com senha = md5 do CPF</span></div>
+<div class="arr">&rarr;</div>
+<div class="node"><b>COMMIT</b><span>qualquer erro no meio faz ROLLBACK</span></div>
+</div>
+
+<h3>A tabela <code>entidade</code></h3>
+<p>É o funcionário. Recebe os 67 campos da seção 3, mais três que o próprio
+sistema preenche e que a API também vai precisar preencher:</p>
+<table>
+<thead><tr><th>Coluna</th><th>Quem preenche</th><th>Valor</th></tr></thead>
+<tbody>
+<tr><td><code>enti_nb_userCadastro</code></td><td>o sistema</td><td>id do usuário logado que cadastrou &mdash; a API precisa de um usuário de serviço para pôr aqui</td></tr>
+<tr><td><code>enti_tx_dataCadastro</code></td><td>o sistema</td><td><code>date("Y-m-d H:i:s")</code></td></tr>
+<tr><td><code>enti_tx_ehPadrao</code></td><td>o sistema</td><td><code>sim</code> se jornada, percentuais e parâmetro forem iguais aos da empresa; senão <code>nao</code></td></tr>
+</tbody>
+</table>
+
+<h3>A tabela <code>user</code></h3>
+<p>É o login. Sem ela a pessoa existe no cadastro e não consegue bater ponto nem acessar nada.
+Repare que ela repete dados da <code>entidade</code> &mdash; nome, CPF, RG, cidade, e-mail,
+telefone e empresa ficam nas duas.</p>
+<table>
+<thead><tr><th>Coluna</th><th>Vem de</th></tr></thead>
+<tbody>
+<tr><td><code>user_tx_nome</code></td><td><code>nome</code></td></tr>
+<tr><td><code>user_tx_nivel</code></td><td><code>ocupacao</code> &mdash; é a ocupação que vira o nível de acesso</td></tr>
+<tr><td><code>user_tx_login</code></td><td><code>login</code>, ou a <b>matrícula</b> se o login vier vazio</td></tr>
+<tr><td><code>user_tx_senha</code></td><td><code>md5(cpf)</code> &mdash; veja a armadilha nº 3</td></tr>
+<tr><td><code>user_tx_status</code></td><td><code>status</code></td></tr>
+<tr><td><code>user_nb_entidade</code></td><td>o id recém-criado na <code>entidade</code></td></tr>
+<tr><td><code>user_tx_nascimento</code>, <code>user_tx_cpf</code>, <code>user_tx_rg</code>, <code>user_nb_cidade</code>, <code>user_tx_email</code>, <code>user_tx_fone</code>, <code>user_nb_empresa</code></td><td>os mesmos valores da entidade</td></tr>
+<tr><td><code>user_nb_userCadastro</code>, <code>user_tx_dataCadastro</code></td><td>o sistema</td></tr>
+</tbody>
+</table>
+<p>Campos vazios ou nulos são <b>removidos</b> do INSERT antes de gravar, em vez de irem como
+string vazia.</p>
+
+<div class="box x-info">
+<strong>O que o cadastro NÃO cria</strong>
+<p>Nenhum perfil de acesso. A linha em <code>usuario_perfil</code> que liga a pessoa a um
+perfil é feita em outra tela (Permissões de Usuário). Então um funcionário recém-criado pela
+API não enxerga nada além do que o nível dele (<code>user_tx_nivel</code> = a ocupação)
+permitir. Se a automação precisa que a pessoa já entre com acesso, isso é um passo a mais.</p>
+</div>
+</section>
+<section id="obrigatorios">
+<h2><span class="num">2</span> O que é obrigatório &mdash; e os dois caminhos discordam</h2>
+<p class="lead">Já existem dois jeitos de cadastrar: a tela e a importação por CSV. Eles não
+exigem a mesma coisa. Antes de escrever a API é preciso escolher qual dos dois ela imita,
+porque a diferença muda quantos registros vão ser recusados.</p>
+
+<h3>Sempre obrigatórios, nos dois caminhos</h3>
+<p><code>nome</code> &middot; <code>cpf</code> &middot; <code>rg</code> &middot;
+<code>nascimento</code> &middot; <code>matricula</code> &middot; <code>email</code> &middot;
+<code>fone1</code> &middot; <code>cep</code> &middot; <code>endereco</code> &middot;
+<code>bairro</code> &middot; <code>cidade</code> &middot; <code>empresa</code> &middot;
+<code>parametro</code> &middot; <code>ocupacao</code> &middot; <code>salario</code> &middot;
+<code>admissao</code> &middot; <code>status</code></p>
+
+<h3>Onde eles divergem</h3>
+<table>
+<thead><tr><th>Campo</th><th>Na tela</th><th>Na importação CSV</th><th>Consequência para a API</th></tr></thead>
+<tbody>
+<tr>
+  <td><code>percHESemanal</code><br><code>percHEEx</code></td>
+  <td><span class="badge b-crit">obrigatório</span></td>
+  <td><span class="badge b-ok">herda do parâmetro</span></td>
+  <td>A empresa de origem provavelmente não manda percentual de hora extra. Herdar do parâmetro, como o CSV faz, é o caminho que não quebra.</td>
+</tr>
+<tr>
+  <td><code>jornadaSemanal</code><br><code>jornadaSabado</code></td>
+  <td><span class="badge b-warn">obrigatório se o parâmetro for <code>horas_por_dia</code></span></td>
+  <td><span class="badge b-ok">herda do parâmetro</span></td>
+  <td>Mesma coisa: dá para preencher sozinho a partir do parâmetro escolhido.</td>
+</tr>
+<tr>
+  <td>CNH (6 campos)</td>
+  <td><span class="badge b-warn">obrigatório só para Motorista</span></td>
+  <td><span class="badge b-info">opcional sempre</span></td>
+  <td>O CSV deixa entrar motorista sem CNH. Se a API imitar o CSV, aceita motorista incompleto; se imitar a tela, recusa.</td>
+</tr>
+<tr>
+  <td><code>cidade</code></td>
+  <td><span class="badge b-crit">obrigatório</span></td>
+  <td><span class="badge b-crit">obrigatório na prática</span></td>
+  <td>No CSV não está na lista de obrigatórios, mas a linha é recusada logo depois se a cidade não for encontrada. Dá no mesmo, com mensagem pior.</td>
+</tr>
+<tr>
+  <td><code>salario</code></td>
+  <td><span class="badge b-warn">dispensado se o perfil esconde salário</span></td>
+  <td><span class="badge b-crit">sempre obrigatório</span></td>
+  <td>Na API não existe &quot;perfil que esconde&quot;: decida se salário é exigido ou não.</td>
+</tr>
+<tr>
+  <td><code>desligamento</code></td>
+  <td><span class="badge b-warn">obrigatório se status = inativo</span></td>
+  <td><span class="badge b-info">opcional</span></td>
+  <td>Se a origem mandar gente já desligada, a API precisa da data junto.</td>
+</tr>
+</tbody>
+</table>
+
+<div class="box x-warn">
+<strong>Recomendação</strong>
+<p>Imitar a <b>importação CSV</b>, não a tela. Ela já foi feita para receber dados de fora,
+já resolve nome&rarr;id, já herda do parâmetro o que a origem não tem como saber, e já faz
+atualização de quem existe. A tela é feita para uma pessoa preenchendo com todos os combos
+na frente &mdash; exigências que não fazem sentido num payload vindo de outro sistema.</p>
+</div>
+</section>
+<section id="campos">
+<h2><span class="num">3</span> Todos os campos</h2>
+<p class="lead">Os 67 campos que o cadastro aceita, com o nome que chega no POST,
+a coluna onde cai, o que o banco aceita e o que o sistema faz com o valor antes de gravar.
+Filtre pela obrigatoriedade ou busque pelo nome.</p>
+
+<div class="filters">
+  <label>Obrigatoriedade
+    <select id="fOb">
+      <option value="">Todas</option>
+      <option value="sim">Só obrigatórios</option>
+      <option value="cond">Só condicionais</option>
+      <option value="nao">Só opcionais</option>
+    </select>
+  </label>
+  <label>Grupo
+    <select id="fG"><option value="">Todos</option></select>
+  </label>
+  <label>Buscar <input id="fQ" type="search" placeholder="cpf, cnh, ctps&hellip;" size="18"></label>
+  <button id="fClear" type="button">Limpar</button>
+  <span class="count" id="fCount"></span>
+</div>
+
+<div class="scroll">
+<table id="tCampos">
+<thead><tr><th>Campo (POST)</th><th>Coluna no banco</th><th>Tipo</th><th>Grupo</th><th>Obrigatório</th><th>Regra / normalização</th></tr></thead>
+<tbody>
+<tr data-ob="sim" data-g="Identificação"><td><code>postMatricula</code></td><td><code>enti_tx_matricula</code></td><td>varchar(11) NOT NULL</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>Chave de negócio. Zeros à esquerda são REMOVIDOS (exceto tenant /comav). Máx. 11 caracteres, conferido antes de gravar.</td></tr>
+<tr data-ob="sim" data-g="Identificação"><td><code>nome</code></td><td><code>enti_tx_nome</code></td><td>varchar(255)</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>Texto livre.</td></tr>
+<tr data-ob="sim" data-g="Identificação"><td><code>cpf</code></td><td><code>enti_tx_cpf</code></td><td>varchar(30)</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>Só dígitos (máscara removida). Passa por validarCPF(). Vira a SENHA inicial do login: md5(cpf).</td></tr>
+<tr data-ob="sim" data-g="Identificação"><td><code>rg</code></td><td><code>enti_tx_rg</code></td><td>varchar(30)</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>Só dígitos. Mínimo 3 dígitos.</td></tr>
+<tr data-ob="sim" data-g="Identificação"><td><code>nascimento</code></td><td><code>enti_tx_nascimento</code></td><td>date</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>AAAA-MM-DD. &quot;&quot;, 0000-00-00 e 0001-01-01 viram NULL.</td></tr>
+<tr data-ob="sim" data-g="Identificação"><td><code>status</code></td><td><code>enti_tx_status</code></td><td>varchar(50)</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>ativo | inativo</td></tr>
+<tr data-ob="sim" data-g="Identificação"><td><code>ocupacao</code></td><td><code>enti_tx_ocupacao</code></td><td>varchar(50)</td><td>Identificação</td><td><span class="badge b-crit">obrigatório</span></td><td>Motorista | Ajudante | Funcionário | Terceirizado. Define quais campos de CNH são exigidos E vira o user_tx_nivel do login.</td></tr>
+<tr data-ob="sim" data-g="Vínculo"><td><code>empresa</code></td><td><code>enti_nb_empresa</code></td><td>int(5) → empresa</td><td>Vínculo</td><td><span class="badge b-crit">obrigatório</span></td><td>ID ou nome/fantasia da empresa (status ativo).</td></tr>
+<tr data-ob="sim" data-g="Vínculo"><td><code>parametro</code></td><td><code>enti_nb_parametro</code></td><td>int(5) → parametro</td><td>Vínculo</td><td><span class="badge b-crit">obrigatório</span></td><td>ID ou nome do parâmetro de jornada (status ativo). Determina se jornadaSemanal/jornadaSabado passam a ser obrigatórios.</td></tr>
+<tr data-ob="sim" data-g="Vínculo"><td><code>admissao</code></td><td><code>enti_tx_admissao</code></td><td>date</td><td>Vínculo</td><td><span class="badge b-crit">obrigatório</span></td><td>AAAA-MM-DD.</td></tr>
+<tr data-ob="cond" data-g="Vínculo"><td><code>salario</code></td><td><code>enti_nb_salario</code></td><td>decimal(10,2)</td><td>Vínculo</td><td><span class="badge b-warn">condicional</span></td><td>Aceita 1.234,56 e R$ — normalizado para 1234.56. NÃO é exigido se o perfil tiver &quot;Esconder campo de salário&quot;.</td></tr>
+<tr data-ob="cond" data-g="Vínculo"><td><code>desligamento</code></td><td><code>enti_tx_desligamento</code></td><td>date</td><td>Vínculo</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório quando status = inativo. Com status = ativo não pode ser anterior a hoje.</td></tr>
+<tr data-ob="sim" data-g="Endereço"><td><code>cidade</code></td><td><code>enti_nb_cidade</code></td><td>mediumint(11) → cidade</td><td>Endereço</td><td><span class="badge b-crit">obrigatório</span></td><td>ID da cidade (o cadastro usa o código IBGE como id).</td></tr>
+<tr data-ob="sim" data-g="Endereço"><td><code>cep</code></td><td><code>enti_tx_cep</code></td><td>varchar(20)</td><td>Endereço</td><td><span class="badge b-crit">obrigatório</span></td><td></td></tr>
+<tr data-ob="sim" data-g="Endereço"><td><code>endereco</code></td><td><code>enti_tx_endereco</code></td><td>varchar(255)</td><td>Endereço</td><td><span class="badge b-crit">obrigatório</span></td><td></td></tr>
+<tr data-ob="sim" data-g="Endereço"><td><code>bairro</code></td><td><code>enti_tx_bairro</code></td><td>varchar(255)</td><td>Endereço</td><td><span class="badge b-crit">obrigatório</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Endereço"><td><code>numero</code></td><td><code>enti_tx_numero</code></td><td>varchar(30)</td><td>Endereço</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Endereço"><td><code>complemento</code></td><td><code>enti_tx_complemento</code></td><td>varchar(255)</td><td>Endereço</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Endereço"><td><code>referencia</code></td><td><code>enti_tx_referencia</code></td><td>varchar(255)</td><td>Endereço</td><td><span class="badge b-info">opcional</span></td><td>Ponto de referência.</td></tr>
+<tr data-ob="sim" data-g="Contato"><td><code>fone1</code></td><td><code>enti_tx_fone1</code></td><td>varchar(30)</td><td>Contato</td><td><span class="badge b-crit">obrigatório</span></td><td></td></tr>
+<tr data-ob="sim" data-g="Contato"><td><code>email</code></td><td><code>enti_tx_email</code></td><td>varchar(255)</td><td>Contato</td><td><span class="badge b-crit">obrigatório</span></td><td>Não há validação de formato no servidor.</td></tr>
+<tr data-ob="nao" data-g="Contato"><td><code>fone2</code></td><td><code>enti_tx_fone2</code></td><td>varchar(30)</td><td>Contato</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="sim" data-g="Jornada"><td><code>percHESemanal</code></td><td><code>enti_tx_percHESemanal</code></td><td>varchar(5)</td><td>Jornada</td><td><span class="badge b-crit">obrigatório</span></td><td>% da H.E. comum. Obrigatório na TELA; na importação CSV é herdado do parâmetro quando vem vazio.</td></tr>
+<tr data-ob="sim" data-g="Jornada"><td><code>percHEEx</code></td><td><code>enti_tx_percHEEx</code></td><td>varchar(5)</td><td>Jornada</td><td><span class="badge b-crit">obrigatório</span></td><td>% da H.E. extraordinária. Mesma observação acima.</td></tr>
+<tr data-ob="cond" data-g="Jornada"><td><code>jornadaSemanal</code></td><td><code>enti_tx_jornadaSemanal</code></td><td>varchar(20)</td><td>Jornada</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório só quando o parâmetro é do tipo horas_por_dia.</td></tr>
+<tr data-ob="cond" data-g="Jornada"><td><code>jornadaSabado</code></td><td><code>enti_tx_jornadaSabado</code></td><td>varchar(5)</td><td>Jornada</td><td><span class="badge b-warn">condicional</span></td><td>Mesma regra do anterior.</td></tr>
+<tr data-ob="nao" data-g="Jornada"><td><code>setBanco</code></td><td><code>enti_tx_banco</code></td><td>varchar(15) def '00:00'</td><td>Jornada</td><td><span class="badge b-info">opcional</span></td><td>Saldo inicial do banco de horas.</td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>civil</code></td><td><code>enti_tx_civil</code></td><td>varchar(255)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td>Casado(a) | Solteiro(a) | Divorciado(a) | Viúvo(a)</td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>sexo</code></td><td><code>enti_tx_sexo</code></td><td>varchar(30)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td>Feminino | Masculino</td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>racaCor</code></td><td><code>enti_tx_racaCor</code></td><td>varchar(20)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td>B | N | P | I | A (Branco, Negro, Pardo, Indígena, Amarelo)</td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>tipoSanguineo</code></td><td><code>enti_tx_tipoSanguineo</code></td><td>varchar(10)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td>A+ A- B+ B- AB+ AB- O+ O-</td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>pai</code></td><td><code>enti_tx_pai</code></td><td>varchar(100)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>mae</code></td><td><code>enti_tx_mae</code></td><td>varchar(100)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Pessoais"><td><code>conjugue</code></td><td><code>enti_tx_conjugue</code></td><td>varchar(100)</td><td>Pessoais</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>rgOrgao</code></td><td><code>enti_tx_rgOrgao</code></td><td>varchar(50)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Órgão emissor do RG.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>rgDataEmissao</code></td><td><code>enti_tx_rgDataEmissao</code></td><td>date</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>rgUf</code></td><td><code>enti_tx_rgUf</code></td><td>varchar(2)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Duas letras.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>pis</code></td><td><code>enti_tx_pis</code></td><td>varchar(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos (normalizado).</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>ctpsNumero</code></td><td><code>enti_tx_ctpsNumero</code></td><td>varchar(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>ctpsSerie</code></td><td><code>enti_tx_ctpsSerie</code></td><td>varchar(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>ctpsUf</code></td><td><code>enti_tx_ctpsUf</code></td><td>char(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Convertido para MAIÚSCULAS.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>tituloNumero</code></td><td><code>enti_tx_tituloNumero</code></td><td>varchar(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>tituloZona</code></td><td><code>enti_tx_tituloZona</code></td><td>varchar(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>tituloSecao</code></td><td><code>enti_tx_tituloSecao</code></td><td>varchar(15)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>reservista</code></td><td><code>enti_tx_reservista</code></td><td>varchar(25)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>registroFuncional</code></td><td><code>enti_tx_registroFuncional</code></td><td>varchar(50)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Só dígitos.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>orgaoRegimeFuncional</code></td><td><code>enti_tx_OrgaoRegimeFuncional</code></td><td>varchar(150)</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td>Atenção: a coluna tem O maiúsculo.</td></tr>
+<tr data-ob="nao" data-g="Documentos"><td><code>vencimentoRegistro</code></td><td><code>enti_tx_vencimentoRegistro</code></td><td>date</td><td>Documentos</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="cond" data-g="CNH"><td><code>cnhRegistro</code></td><td><code>enti_tx_cnhRegistro</code></td><td>varchar(50)</td><td>CNH</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório SÓ para ocupacao = Motorista.</td></tr>
+<tr data-ob="cond" data-g="CNH"><td><code>cnhCategoria</code></td><td><code>enti_tx_cnhCategoria</code></td><td>varchar(20)</td><td>CNH</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório SÓ para Motorista. Texto livre, sem lista fechada.</td></tr>
+<tr data-ob="cond" data-g="CNH"><td><code>cnhCidade</code></td><td><code>enti_nb_cnhCidade</code></td><td>mediumint(9) → cidade</td><td>CNH</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório SÓ para Motorista.</td></tr>
+<tr data-ob="cond" data-g="CNH"><td><code>cnhEmissao</code></td><td><code>enti_tx_cnhEmissao</code></td><td>date</td><td>CNH</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório SÓ para Motorista.</td></tr>
+<tr data-ob="cond" data-g="CNH"><td><code>cnhValidade</code></td><td><code>enti_tx_cnhValidade</code></td><td>date</td><td>CNH</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório SÓ para Motorista.</td></tr>
+<tr data-ob="cond" data-g="CNH"><td><code>cnhPrimeiraHabilitacao</code></td><td><code>enti_tx_cnhPrimeiraHabilitacao</code></td><td>date</td><td>CNH</td><td><span class="badge b-warn">condicional</span></td><td>Obrigatório SÓ para Motorista.</td></tr>
+<tr data-ob="nao" data-g="CNH"><td><code>cnhPermissao</code></td><td><code>enti_tx_cnhPermissao</code></td><td>varchar(50)</td><td>CNH</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="CNH"><td><code>cnhPontuacao</code></td><td><code>enti_tx_cnhPontuacao</code></td><td>varchar(25)</td><td>CNH</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="CNH"><td><code>cnhAtividadeRemunerada</code></td><td><code>enti_tx_cnhAtividadeRemunerada</code></td><td>varchar(3)</td><td>CNH</td><td><span class="badge b-info">opcional</span></td><td>sim | nao</td></tr>
+<tr data-ob="nao" data-g="CNH"><td><code>cnhObs</code></td><td><code>enti_tx_cnhObs</code></td><td>varchar(100)</td><td>CNH</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Organização"><td><code>setor</code></td><td><code>enti_setor_id</code></td><td>int(11) → grupos_documentos</td><td>Organização</td><td><span class="badge b-info">opcional</span></td><td>ID ou nome do setor.</td></tr>
+<tr data-ob="nao" data-g="Organização"><td><code>subSetor</code></td><td><code>enti_subSetor_id</code></td><td>int(11) → sbgrupos_documentos</td><td>Organização</td><td><span class="badge b-info">opcional</span></td><td>ID ou nome do subsetor.</td></tr>
+<tr data-ob="nao" data-g="Organização"><td><code>tipoOperacao</code></td><td><code>enti_tx_tipoOperacao</code></td><td>varchar(100) &rarr; <code>operacao</code></td><td>Organização</td><td><span class="badge b-info">opcional</span></td><td>É o campo <b>Cargo</b>, apesar do nome. Guarda o <b>id</b> da tabela <code>operacao</code> dentro de uma coluna de texto. Há registros antigos com o nome escrito à mão &mdash; veja a armadilha nº 8.</td></tr>
+<tr data-ob="nao" data-g="Organização"><td><code>subcontratado</code></td><td><code>enti_tx_subcontratado</code></td><td>varchar(3)</td><td>Organização</td><td><span class="badge b-info">opcional</span></td><td>sim | nao</td></tr>
+<tr data-ob="nao" data-g="Organização"><td><code>bpo</code></td><td><code>enti_tx_bpo</code></td><td>criada em tempo de execução</td><td>Organização</td><td><span class="badge b-info">opcional</span></td><td>sim | nao. A coluna é criada pelo ensureEntidadeBpoSchema() quando a TELA abre — veja o alerta sobre colunas sob demanda.</td></tr>
+<tr data-ob="nao" data-g="Organização"><td><code>obs</code></td><td><code>enti_tx_obs</code></td><td>text</td><td>Organização</td><td><span class="badge b-info">opcional</span></td><td></td></tr>
+<tr data-ob="nao" data-g="Responsabilidades"><td><code>respSetor[]</code></td><td><code>enti_respSetor_id + enti_respSetor_ids</code></td><td>int + text</td><td>Responsabilidades</td><td><span class="badge b-info">opcional</span></td><td>Lista de IDs. Grava o primeiro em _id e todos, separados por vírgula, em _ids.</td></tr>
+<tr data-ob="nao" data-g="Responsabilidades"><td><code>respCargo[]</code></td><td><code>enti_respCargo_id + enti_respCargo_ids</code></td><td>int + text</td><td>Responsabilidades</td><td><span class="badge b-info">opcional</span></td><td>Mesma lógica do anterior.</td></tr>
+<tr data-ob="nao" data-g="Login"><td><code>login</code></td><td><code>(vai para user_tx_login)</code></td><td>varchar</td><td>Login</td><td><span class="badge b-info">opcional</span></td><td>Se vazio, o login vira a MATRÍCULA. Conferido contra usuários ativos antes de gravar.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="box x-info">
+<strong>Duas colunas que não existem até a tela abrir</strong>
+<p><code>enti_tx_bpo</code> e <code>enti_tx_rubrica</code> não estão na estrutura da tabela:
+são criadas por <code>ensureEntidadeBpoSchema()</code> e
+<code>funcionarioGarantirColuna()</code> quando a <b>tela</b> é carregada. Conferi no banco
+local: as duas estão ausentes. Uma API que grave direto no banco, sem nunca abrir a tela,
+vai falhar ao tentar escrever nelas &mdash; ou vai ter que garantir a coluna por conta
+própria, como a tela faz.</p>
+</div>
+</section>
+<section id="validacoes">
+<h2><span class="num">4</span> As validações, uma a uma</h2>
+<p class="lead">Na ordem em que acontecem. A primeira que falhar interrompe tudo.</p>
+
+<ol class="steps">
+<li><b>Normalização antes de qualquer coisa.</b> CPF e RG perdem tudo que não é dígito.
+<code>pis</code>, <code>ctpsNumero</code>, <code>ctpsSerie</code>, <code>tituloNumero</code>,
+<code>tituloZona</code>, <code>tituloSecao</code>, <code>reservista</code> e
+<code>registroFuncional</code> também. <code>ctpsUf</code> vira maiúsculas. A matrícula perde
+os zeros à esquerda (menos no tenant <code>/comav</code>).</li>
+
+<li><b>Campos obrigatórios</b>, montados conforme a ocupação, o status, o parâmetro e o
+perfil de quem está cadastrando. É a lista da seção 2.</li>
+
+<li><b>Matrícula já cadastrada</b> &mdash; <code>SELECT ... WHERE enti_tx_matricula = ?</code>.
+Só na criação. Também recusa matrícula com mais de 11 caracteres.</li>
+
+<li><b>Login já cadastrado</b> &mdash; procura em <code>user</code> por login igual entre os
+usuários <b>ativos</b>, ignorando o próprio registro na edição.</li>
+
+<li><b>CPF válido</b> &mdash; <code>validarCPF()</code>: confere o tamanho de 11 dígitos e os
+dois dígitos verificadores. <b>Não</b> recusa sequências repetidas (veja a armadilha nº 4).</li>
+
+<li><b>RG com pelo menos 3 dígitos.</b> Só isso &mdash; não há conferência de formato nem de
+órgão emissor.</li>
+
+<li><b>Desligamento coerente com o status</b> &mdash; não aceita data de desligamento
+anterior a hoje enquanto a pessoa estiver <code>ativo</code>.</li>
+
+<li class="bug"><b>Login duplicado, conferido de novo.</b> Na criação, o sistema confere o
+login uma segunda vez (agora com <i>prepared statement</i>) antes de abrir a transação.
+Repare: essa segunda conferência existe porque a primeira não basta &mdash; e nem a segunda
+basta, porque não há restrição de unicidade no banco. Veja a armadilha nº 2.</li>
+</ol>
+
+<h3>O que o sistema NÃO valida</h3>
+<table>
+<thead><tr><th>Campo</th><th>O que não é conferido</th></tr></thead>
+<tbody>
+<tr><td><code>email</code></td><td>Formato. Qualquer texto entra, inclusive sem arroba.</td></tr>
+<tr><td><code>fone1</code> / <code>fone2</code></td><td>Formato, DDD, quantidade de dígitos.</td></tr>
+<tr><td><code>cep</code></td><td>Formato e existência. Não é cruzado com a cidade informada.</td></tr>
+<tr><td><code>pis</code></td><td>Dígito verificador do PIS.</td></tr>
+<tr><td><code>cnhCategoria</code></td><td>Nada &mdash; é campo de texto livre, sem lista de categorias.</td></tr>
+<tr><td><code>nascimento</code></td><td>Idade mínima, ou se a data é futura.</td></tr>
+<tr><td><code>admissao</code></td><td>Se é posterior ao nascimento, ou futura.</td></tr>
+<tr><td><code>salario</code></td><td>Se é maior que zero.</td></tr>
+</tbody>
+</table>
+<p>Para uma API que recebe dados de outra empresa, essa lista é a lista do que <b>ela</b>
+vai ter que validar, porque o sistema não vai reclamar.</p>
+</section>
+<section id="resolvedores">
+<h2><span class="num">5</span> De nome para id</h2>
+<p class="lead">A empresa de origem vai mandar &quot;Fortaleza/CE&quot;, não o id 2304400.
+A importação CSV já tem os resolvedores prontos, e a API deveria usar exatamente a mesma
+lógica &mdash; estão todos em <code>cadastro_funcionario.php</code>.</p>
+
+<dl class="params">
+<dt>cidade &rarr; enti_nb_cidade</dt>
+<dd>Tenta primeiro pelo <b>código IBGE</b>, que no sistema é o próprio <code>cida_nb_id</code>.
+Se não vier, aceita o texto no formato <code>Cidade/UF</code>, ou cidade e UF em campos
+separados.
+<em>É o único resolvedor com duas entradas possíveis. Mandar o código IBGE é o caminho sem ambiguidade.</em></dd>
+
+<dt>empresa &rarr; enti_nb_empresa</dt>
+<dd>Aceita o id, o <code>empr_tx_nome</code> ou o <code>empr_tx_fantasia</code>, sempre entre
+as empresas <b>ativas</b>. Se vier vazio, cai para a empresa da sessão, depois para a empresa
+do filtro, depois para a primeira empresa ativa que encontrar.
+<em>Esse encadeamento de reservas é perigoso numa API: um campo vazio não dá erro, escolhe uma empresa sozinho. Veja a armadilha nº 6.</em></dd>
+
+<dt>parametro &rarr; enti_nb_parametro</dt>
+<dd>Aceita o id (entre os ativos) ou o <code>para_tx_nome</code>. Se não achar pelo nome
+exato, faz uma última passada comparando os nomes normalizados &mdash; sem acento, sem
+diferença de maiúsculas, com espaços colapsados.
+<em>É o resolvedor mais tolerante dos cinco.</em></dd>
+
+<dt>setor &rarr; enti_setor_id</dt>
+<dd>Id ou nome, na tabela <code>grupos_documentos</code> (<code>grup_tx_nome</code>).
+<em>O nome da tabela não tem nada a ver com setor: é herança de quando os setores eram grupos de documentos.</em></dd>
+
+<dt>subSetor &rarr; enti_subSetor_id</dt>
+<dd>Id ou nome, na tabela <code>sbgrupos_documentos</code> (<code>sbgr_tx_nome</code>).</dd>
+
+<dt>cargo &rarr; enti_tx_tipoOperacao</dt>
+<dd>Id ou nome, na tabela <code>operacao</code> (<code>oper_tx_nome</code>). O id resolvido é
+gravado na coluna <code>enti_tx_tipoOperacao</code>, que é o campo <b>Cargo</b> da tela.
+<em>O nome da coluna não ajuda: &quot;tipoOperacao&quot; é o Cargo. E por ser varchar, ela aceita tanto o id quanto texto solto &mdash; veja a armadilha nº 8.</em></dd>
+</dl>
+
+<h3>Conversões de valor</h3>
+<table>
+<thead><tr><th>Tipo</th><th>Aceita</th><th>Vira</th><th>Quando não dá</th></tr></thead>
+<tbody>
+<tr><td>Data</td><td><code>AAAA-MM-DD</code> ou <code>DD/MM/AAAA</code></td><td><code>AAAA-MM-DD</code></td><td><code>null</code> &mdash; silenciosamente</td></tr>
+<tr><td>Decimal</td><td><code>1.234,56</code>, <code>R$ 1.234,56</code>, <code>1234.56</code></td><td><code>1234.56</code></td><td><code>null</code> &mdash; silenciosamente</td></tr>
+<tr><td>Datas inválidas</td><td><code>&quot;&quot;</code>, <code>0000-00-00</code>, <code>0001-01-01</code></td><td><code>null</code></td><td>&mdash;</td></tr>
+</tbody>
+</table>
+<div class="box x-warn">
+<strong>Data ruim não dá erro, dá nulo</strong>
+<p>Uma data em formato americano (<code>12/25/2026</code>) ou por extenso não é recusada:
+<code>checkdate</code> falha e o campo vira <code>null</code>. Se for a <code>admissao</code>,
+que é obrigatória, a linha é recusada por &quot;campo não preenchido&quot; &mdash; mensagem
+que não diz que o problema era o formato. Se for um campo opcional, o dado some sem aviso
+nenhum. A API deveria recusar a data mal formatada explicitamente.</p>
+</div>
+</section>
+<section id="upsert">
+<h2><span class="num">6</span> Criar ou atualizar: a chave é a matrícula</h2>
+<p class="lead">A importação CSV já resolve o caso de o funcionário já existir, e resolve de
+um jeito específico que vale copiar.</p>
+
+<ol class="steps">
+<li><b>Procura por matrícula.</b> <code>SELECT enti_nb_id FROM entidade WHERE
+enti_tx_matricula = ?</code>. A matrícula é a chave de negócio &mdash; não o CPF, não o id.</li>
+<li><b>Não existe:</b> cria entidade + user, como na seção 1.</li>
+<li><b>Existe:</b> atualiza <b>somente os campos que estão vazios</b> no registro atual. Não
+sobrescreve o que já está preenchido.</li>
+</ol>
+
+<div class="box x-ok">
+<strong>Por que isso é a escolha certa para uma automação</strong>
+<p>A importação roda de novo sem desfazer correções feitas à mão no sistema. Se alguém
+arrumou o telefone de um funcionário aqui, a próxima carga da origem não vai pisar em cima.
+É o comportamento que uma automação recorrente precisa ter &mdash; e é o oposto de um
+<code>REPLACE INTO</code>.</p>
+<p>A contrapartida: dado <b>corrigido na origem</b> também não entra, porque o campo aqui não
+está vazio. Se a origem for a fonte da verdade para algum campo, esse campo precisa de
+tratamento à parte.</p>
+</div>
+
+<div class="box x-crit">
+<strong>O que a atualização por CSV não faz</strong>
+<p>Não mexe no <code>user</code>. Se a pessoa existe na <code>entidade</code> mas não tem
+login, a importação não cria o login que falta. A edição pela <b>tela</b>, sim, atualiza o
+<code>user</code> &mdash; mas só se já existir um, e só procura entre os níveis Motorista,
+Ajudante, Funcionário e Terceirizado.</p>
+</div>
+</section>
+<section id="armadilhas">
+<h2><span class="num">7</span> Oito armadilhas, todas medidas</h2>
+<p class="lead">Coisas que uma pessoa preenchendo a tela uma vez por dia não percebe, e que
+uma API multiplicando por milhares transforma em problema. Cada uma foi conferida no código
+ou no banco, não deduzida.</p>
+
+<details class="prob" open>
+<summary><span class="pid">01</span> O banco local não gera o id sozinho &mdash; o cadastro falha aqui <span class="badge b-crit" style="margin-left:auto">crítico no dev</span></summary>
+<div class="body">
+<p><code>entidade.enti_nb_id</code> é chave primária <code>int(5)</code> <b>sem
+AUTO_INCREMENT</b> e sem valor padrão, e o <code>sql_mode</code> tem
+<code>STRICT_TRANS_TABLES</code>. O <code>inserir()</code> do sistema não manda o id: ele
+confia no auto-incremento e devolve <code>mysqli_insert_id()</code>.</p>
+<p class="src">Teste feito no banco local, dentro de transação revertida:</p>
+<pre><code>INSERT INTO entidade (enti_tx_nome, enti_tx_matricula) VALUES ('ZZ TESTE', 'ZZTMP1');
+
+ERROR 1364 (HY000): Field 'enti_nb_id' doesn't have a default value</code></pre>
+<p>Ou seja: <b>no ambiente local o cadastro de funcionário não funciona</b>, e nem o da API
+vai funcionar, por um motivo que não tem nada a ver com o código da API. A mesma ausência de
+AUTO_INCREMENT afeta <code>user.user_nb_id</code> e dezenas de outras tabelas do banco local.</p>
+<p>Em produção o cadastro funciona, então lá o auto-incremento existe. <b>Isto é uma
+divergência entre o banco local e o de produção</b>, e precisa ser corrigida no local antes
+de desenvolver a API &mdash; senão cada teste vai falhar sem motivo aparente.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">02</span> Matrícula e login não são únicos no banco <span class="badge b-crit" style="margin-left:auto">crítico</span></summary>
+<div class="body">
+<p>A unicidade da matrícula é garantida só pelo <code>SELECT</code> do PHP. No banco, o índice
+é <code>idx_entidade_matricula</code> com <code>Non_unique = 1</code> &mdash; <b>não</b> é
+<code>UNIQUE</code>. A tabela <code>user</code> é pior: tem um único índice,
+<code>idx_ficha_entidade</code>, também não único, e <b>nenhuma chave primária</b>.</p>
+<p>Com uma pessoa clicando em Salvar, a janela entre o <code>SELECT</code> e o
+<code>INSERT</code> é curta demais para dar problema. Com uma API recebendo chamadas em
+paralelo, ou a automação reprocessando um lote, duas chamadas com a mesma matrícula passam
+as duas pela conferência e gravam <b>duas entidades com a mesma matrícula</b>. A partir daí
+relatórios, espelho e endosso buscam por matrícula e acham dois registros.</p>
+<p><b>Para a API:</b> ou criar os índices <code>UNIQUE</code> que faltam, ou serializar as
+gravações por matrícula, ou as duas coisas. Conferir com <code>SELECT</code> antes de inserir
+não resolve concorrência.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">03</span> A senha inicial é o MD5 do CPF <span class="badge b-crit" style="margin-left:auto">crítico</span></summary>
+<div class="body">
+<p class="src">cadastro_funcionario.php, criação do login</p>
+<pre><code>"user_tx_senha" =&gt; md5($_POST["cpf"]),</code></pre>
+<p>Duas coisas ao mesmo tempo: a senha é <b>derivada de um dado que a empresa de origem já
+tem</b>, e está guardada em <b>MD5</b>, que não serve para senha desde os anos 2000.</p>
+<p>Numa tela, isso é uma senha provisória que a pessoa troca. Numa carga automática de mil
+funcionários, são mil contas cuja senha é conhecida por quem mandou o arquivo &mdash; e
+qualquer um que saiba o CPF de um funcionário entra na conta dele. O CPF não é segredo.</p>
+<p><b>Para a API:</b> gerar senha aleatória e exigir troca no primeiro acesso, em vez de
+copiar o <code>md5($cpf)</code>. Vale pensar em migrar o sistema para
+<code>password_hash()</code>, mas isso é outro assunto, maior.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">04</span> O validador de CPF aceita 000.000.000-00 <span class="badge b-warn" style="margin-left:auto">importante</span></summary>
+<div class="body">
+<p><code>validarCPF()</code> confere o tamanho e os dígitos verificadores, e só. Sequências
+repetidas passam no cálculo e são aceitas. Testado:</p>
+<pre><code>111.111.111-11     ACEITO
+000.000.000-00     ACEITO
+222.222.222-22     ACEITO
+529.982.247-25     ACEITO      (CPF válido de verdade)
+529.982.247-24     recusado    (dígito verificador errado)</code></pre>
+<p>Exatamente o tipo de valor que aparece como preenchimento de teste num sistema de origem.
+E, somado à armadilha nº 3, um funcionário com CPF <code>000.000.000-00</code> ganha uma
+senha que é o MD5 de <code>00000000000</code>.</p>
+<p><b>Para a API:</b> recusar as onze sequências repetidas antes de chamar
+<code>validarCPF()</code>.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">05</span> A matrícula perde os zeros à esquerda <span class="badge b-warn" style="margin-left:auto">importante</span></summary>
+<div class="body">
+<pre><code>while($_POST["postMatricula"][0] == "0"){
+    $_POST["postMatricula"] = substr($_POST["postMatricula"], 1);
+}</code></pre>
+<p>Vale para todos os tenants menos <code>/comav</code>. A matrícula <code>00123</code> é
+gravada como <code>123</code>.</p>
+<p>Se a empresa de origem usa matrícula com zeros à esquerda &mdash; o que é comum em folha
+de pagamento &mdash; a matrícula no sistema <b>não vai ser igual</b> à de lá. A automação que
+depois procurar por <code>00123</code> não acha ninguém, e a que reenviar <code>00123</code>
+vai achar que é um funcionário novo. Precisa normalizar dos dois lados, sempre do mesmo jeito.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">06</span> Empresa vazia não dá erro: ele escolhe uma <span class="badge b-warn" style="margin-left:auto">importante</span></summary>
+<div class="body">
+<p>Quando a empresa não vem preenchida, o resolvedor tenta, nesta ordem: empresa da sessão,
+empresa do filtro da tela e, por fim, <code>SELECT empr_nb_id FROM empresa WHERE
+empr_tx_status = 'ativo' LIMIT 1</code> &mdash; a primeira empresa ativa que aparecer, sem
+<code>ORDER BY</code>.</p>
+<p>Numa API não existe sessão nem filtro de tela, então sobra a última reserva: o funcionário
+é cadastrado numa empresa <b>arbitrária</b>, silenciosamente. Num sistema multiempresa, é
+dado indo para o lugar errado sem ninguém ser avisado.</p>
+<p><b>Para a API:</b> exigir a empresa explicitamente e recusar a chamada sem ela.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">07</span> Ocupação &quot;Terceirizado&quot; some de alguns relatórios <span class="badge b-info" style="margin-left:auto">atenção</span></summary>
+<div class="body">
+<p>A tela aceita quatro ocupações: Motorista, Ajudante, Funcionário e Terceirizado. Mas as
+buscas de funcionário em várias telas filtram só <b>três</b>:</p>
+<pre><code>AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')</code></pre>
+<p>É o caso do Relatório de Pontos e do Endosso. Já o Espelho de Ponto aceita cinco
+(acrescenta <code>Terceirizado</code> e a variante escrita errada, <code>Tercerizado</code>).
+Um terceirizado cadastrado pela API aparece no Espelho e não aparece no Relatório de Pontos.</p>
+<p><b>Para a API:</b> se a origem mandar terceirizados, saiba que eles entram no sistema mas
+ficam invisíveis em parte dele. Não é problema da API &mdash; é uma incoerência que já existe
+entre as telas.</p>
+</div>
+</details>
+
+<details class="prob">
+<summary><span class="pid">08</span> A coluna do Cargo mistura id e texto <span class="badge b-warn" style="margin-left:auto">importante</span></summary>
+<div class="body">
+<p><code>enti_tx_tipoOperacao</code> é o campo <b>Cargo</b> &mdash; na tela é um combo da
+tabela <code>operacao</code>, então grava o <b>id</b>. Mas a coluna é
+<code>varchar(100)</code>, e o que está lá hoje é uma mistura. Contado no banco:</p>
+<pre><code>enti_tx_tipoOperacao   qt
+NULL                    1
+(vazio)                 2
+1                       4
+2                       1
+Motorista               3</code></pre>
+<p>Três registros têm a palavra <code>Motorista</code> onde deveria haver um id. São dados
+antigos, de quando o campo era texto livre.</p>
+<p><b>Para a API:</b> mandar sempre o id resolvido, nunca o nome cru. E qualquer automação
+que leia esse campo precisa aguentar as duas formas &mdash; um <code>JOIN</code> direto com
+<code>operacao.oper_nb_id</code> simplesmente não acha as linhas que têm texto.</p>
+</div>
+</details>
+</section>
+<section id="contrato">
+<h2><span class="num">8</span> Contrato sugerido para a API</h2>
+<p class="lead">Um ponto de partida que segue a importação CSV, resolve as armadilhas da
+seção 7 e não inventa regra nova.</p>
+
+<h3>Entrada</h3>
+<pre><code>POST /api/funcionarios
+Content-Type: application/json
+
+{
+  "empresa": "CIRNE PNEUS COMERCIO E SERVICOS LTDA",   // obrigatório: id, nome ou fantasia
+  "parametro": "5x2 ADMINISTRATIVO",                   // obrigatório: id ou nome
+  "funcionarios": [
+    {
+      "matricula": "000123",            // normalizada dos dois lados
+      "nome": "Fulano de Tal",
+      "cpf": "529.982.247-25",
+      "rg": "1234567",
+      "nascimento": "1990-05-14",
+      "admissao": "2026-01-02",
+      "status": "ativo",
+      "ocupacao": "Funcionário",
+      "email": "fulano@empresa.com.br",
+      "fone1": "85988887777",
+      "cep": "60000-000",
+      "endereco": "Rua Tal",
+      "numero": "100",
+      "bairro": "Centro",
+      "cidade_ibge": 2304400,           // preferir o código IBGE
+      "salario": "1800,00",
+      "login": null                     // null = usa a matrícula
+    }
+  ]
+}</code></pre>
+
+<h3>Saída: por item, não por lote</h3>
+<pre><code>{
+  "recebidos": 1,
+  "criados": 0,
+  "atualizados": 1,
+  "recusados": 0,
+  "itens": [
+    { "matricula": "123", "resultado": "atualizado", "enti_nb_id": 207,
+      "campos_preenchidos": ["enti_tx_fone2", "enti_tx_pis"] }
+  ]
+}</code></pre>
+<p>A importação CSV já faz isso: acumula erros por linha e segue para a próxima, em vez de
+abortar o arquivo inteiro. A API deve fazer igual &mdash; uma linha ruim num lote de mil não
+pode derrubar as outras 999.</p>
+
+<h3>A ordem das operações</h3>
+<ol class="steps">
+<li><b>Autenticar</b> e identificar o usuário de serviço que vai para <code>enti_nb_userCadastro</code>.</li>
+<li><b>Resolver empresa e parâmetro</b> uma vez por lote, não por item. Recusar o lote inteiro se algum dos dois não resolver &mdash; sem cair para empresa padrão.</li>
+<li><b>Por item:</b> normalizar (dígitos, matrícula, datas, decimal) e <b>recusar explicitamente</b> o que estiver mal formatado, em vez de deixar virar <code>null</code>.</li>
+<li><b>Validar:</b> obrigatórios, CPF (incluindo as sequências repetidas), RG, datas coerentes entre si.</li>
+<li><b>Resolver cidade</b> (IBGE primeiro) e os opcionais de setor/subsetor.</li>
+<li><b>Herdar do parâmetro</b> <code>jornadaSemanal</code>, <code>jornadaSabado</code>, <code>percHESemanal</code> e <code>percHEEx</code> quando não vierem.</li>
+<li><b>Travar a matrícula</b> (índice único, ou fila por matrícula) e procurar se já existe.</li>
+<li><b>Gravar</b> dentro de transação: <code>entidade</code>, depois <code>user</code> com senha aleatória. Qualquer erro, <code>ROLLBACK</code> daquele item.</li>
+<li><b>Responder</b> item a item, dizendo o que foi criado, atualizado e recusado &mdash; e por quê.</li>
+</ol>
+
+<div class="box x-info">
+<strong>Antes de escrever a primeira linha</strong>
+<p>Três coisas precisam ser decididas ou corrigidas, porque mudam o desenho:</p>
+<ol>
+<li>O <b>AUTO_INCREMENT</b> do banco local (armadilha 01) &mdash; sem isso nada roda aqui.</li>
+<li>Os índices <b>UNIQUE</b> de matrícula e login (armadilha 02) &mdash; sem isso a API duplica funcionário sob concorrência.</li>
+<li>A <b>senha inicial</b> (armadilha 03) &mdash; decidir se a API gera senha aleatória ou mantém o MD5 do CPF.</li>
+</ol>
+</div>
+</section>
+<footer>Levantado a partir de <code>armazem_paraiba/cadastro_funcionario.php</code> e da estrutura real das tabelas <code>entidade</code> e <code>user</code>.</footer>
+</main>
+</div>
+<script>
+(function(){
+  var tbody = document.querySelector("#tCampos tbody");
+  if(!tbody){ return; }
+  var rows  = Array.prototype.slice.call(tbody.rows);
+  var fOb = document.getElementById("fOb"),
+      fG  = document.getElementById("fG"),
+      fQ  = document.getElementById("fQ"),
+      cnt = document.getElementById("fCount");
+
+  var grupos = [];
+  rows.forEach(function(r){
+    var g = r.getAttribute("data-g");
+    if(grupos.indexOf(g) === -1){ grupos.push(g); }
+  });
+  grupos.forEach(function(g){
+    var o = document.createElement("option");
+    o.value = g; o.textContent = g; fG.appendChild(o);
+  });
+
+  function aplicar(){
+    var ob = fOb.value, g = fG.value, q = fQ.value.trim().toLowerCase();
+    var vis = 0;
+    rows.forEach(function(r){
+      var ok = (!ob || r.getAttribute("data-ob") === ob)
+            && (!g  || r.getAttribute("data-g")  === g)
+            && (!q  || r.textContent.toLowerCase().indexOf(q) !== -1);
+      r.style.display = ok ? "" : "none";
+      if(ok){ vis++; }
+    });
+    cnt.textContent = vis + " de " + rows.length + " campos";
+  }
+  fOb.addEventListener("change", aplicar);
+  fG.addEventListener("change", aplicar);
+  fQ.addEventListener("input", aplicar);
+  document.getElementById("fClear").addEventListener("click", function(){
+    fOb.value = ""; fG.value = ""; fQ.value = ""; aplicar();
+  });
+  aplicar();
+})();
+</script>
+</body>
+</html>

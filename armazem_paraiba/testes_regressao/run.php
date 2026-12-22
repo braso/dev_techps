@@ -4621,8 +4621,102 @@ runnerPrintLine('Executando testes do cadastro de signatario externo...');
 runnerCadastroSignatarioTests($summary);
 
 runnerPrintLine('Executando testes de permissao das telas de diarias...');
+
+function runnerApiFuncionariosTests(array &$summary): void
+{
+    $appDir = dirname(__DIR__);
+
+    runnerRunCase('api-funcionarios', 'a chave e conferida antes de tocar no banco', function () use ($appDir): void {
+        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+
+        /* Na ordem inversa, uma requisicao sem chave abriria conexao e, com o
+           banco fora do ar, receberia de volta o mysqli_connect_error() - host
+           e usuario do banco entregues a quem nao provou nada. */
+        $posAuth = strpos($api, 'hash_equals($apiKeyEsperada, $apiKey)');
+        $posConn = strpos($api, 'mysqli_connect(');
+        runnerAssertTrue($posAuth !== false, 'Sumiu a conferencia da chave da API de funcionarios.');
+        runnerAssertTrue($posConn !== false, 'Sumiu a conexao da API de funcionarios.');
+        runnerAssertTrue($posAuth < $posConn,
+            'A API de funcionarios passou a conectar no banco ANTES de conferir a chave.');
+
+        runnerAssertContains('FUNCIONARIOS_API_KEY', $api, 'Sumiu o nome da variavel da chave.');
+        runnerAssertContains("jsonError(401", $api, 'A API parou de responder 401 sem chave.');
+    }, $summary);
+
+    runnerRunCase('api-funcionarios', 'o spread do bind_param usa array_values', function () use ($appDir): void {
+        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+
+        /* array_map preserva as chaves de texto e, no PHP 8, chave de texto no
+           spread vira PARAMETRO NOMEADO: o bind_param morre com "does not
+           accept unknown named parameters" e o cadastro devolve 500. Aconteceu
+           uma vez; este caso existe para nao acontecer de novo. */
+        runnerAssertContains('array_values(array_map(fn($d) => $d[0], $dados))', $api,
+            'O INSERT da API voltou a passar array com chave de texto para o bind_param.');
+        runnerAssertContains('array_values(array_map(fn($d) => $d[0], $preencher))', $api,
+            'O UPDATE da API voltou a passar array com chave de texto para o bind_param.');
+    }, $summary);
+
+    runnerRunCase('api-funcionarios', 'o contrato minimo continua de seis campos', function () use ($appDir): void {
+        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+
+        /* Mexer nesta lista muda o que a outra empresa precisa mandar. Se
+           mudar de proposito, atualize tambem o api/README.md. */
+        runnerAssertContains(
+            "const OBRIGATORIOS = ['matricula', 'nome', 'cpf', 'empresa', 'ocupacao', 'admissao'];",
+            $api, 'Os campos obrigatorios da API mudaram - confira o api/README.md junto.');
+        runnerAssertContains(
+            "const OCUPACOES    = ['Motorista', 'Ajudante', 'Funcionário', 'Terceirizado'];",
+            $api, 'A lista de ocupacoes aceitas pela API mudou.');
+
+        $readme = runnerReadFile($appDir . '/api/README.md');
+        foreach (['matricula', 'nome', 'cpf', 'empresa', 'ocupacao', 'admissao'] as $campo) {
+            runnerAssertContains('`' . $campo . '`', $readme,
+                "O campo obrigatorio {$campo} nao esta documentado no api/README.md.");
+        }
+    }, $summary);
+
+    runnerRunCase('api-funcionarios', 'a API recusa CPF de digitos repetidos', function () use ($appDir): void {
+        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+
+        /* O validarCPF() do sistema aceita 000.000.000-00: a sequencia passa no
+           calculo dos digitos verificadores. Numa carga automatica isso entra
+           como CPF de verdade - e vira a senha da pessoa, porque a senha e o
+           md5 do CPF. */
+        runnerAssertContains('{10}$/', $api,
+            'A API parou de recusar CPF com todos os digitos iguais.');
+        runnerAssertContains('function cpfValido(', $api,
+            'Sumiu o validador de CPF proprio da API.');
+    }, $summary);
+
+    runnerRunCase('api-funcionarios', 'data ruim e recusada, nao virada em nulo', function () use ($appDir): void {
+        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+
+        /* Na importacao por CSV, uma data em formato americano vira null sem
+           avisar: o dado some calado. Aqui paraData() devolve false e o item
+           volta recusado, dizendo qual campo estava errado. */
+        runnerAssertContains('function paraData(string $v): string|false|null', $api,
+            'paraData deixou de poder devolver false - data ruim volta a virar nulo calado.');
+        runnerAssertContains('em formato inválido', $api,
+            'Sumiu a recusa explicita de campo mal formatado.');
+    }, $summary);
+
+    runnerRunCase('api-funcionarios', 'a API gera o id quando a tabela nao tem auto_increment', function () use ($appDir): void {
+        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+
+        /* Conferido no banco de desenvolvimento: entidade.enti_nb_id e chave
+           primaria SEM auto_increment, e um INSERT sem o id morre com
+           "Field 'enti_nb_id' doesn't have a default value". A API descobre
+           isso sozinha em vez de depender do ambiente. */
+        runnerAssertContains('function temAutoIncrement(', $api,
+            'A API parou de conferir se a tabela gera o id sozinha.');
+        runnerAssertContains('FOR UPDATE', $api,
+            'O id gerado pela API deixou de ser lido sob trava - duas chamadas simultaneas colidem.');
+    }, $summary);
+}
+
 runnerPermissaoDiariasTests($summary);
 runnerPermissaoMenuCoerenteTests($summary);
+runnerApiFuncionariosTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');
