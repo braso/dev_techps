@@ -241,7 +241,7 @@
 		$saldoRestante = "00:00";
 		for($dia = new DateTime($_POST["data_de"]); $dia <= new DateTime($_POST["data_ate"]); $dia->add(DateInterval::createFromDateString("1 day"))){
 			$row = diaDetalhePonto($motorista, $dia->format("Y-m-d"));
-			if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+			if(diaDetalheEhFaltaNaoJustificada($row)){
 				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
 			}else{
 				$saldoRestante = operarHorarios([$saldoRestante, $row["diffSaldo"]], "+");
@@ -254,9 +254,9 @@
 			$_POST["horas_a_descontar"] = "00:00";
 		}
 
-		if($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00"){
-			if($configFalta["perdoar"]){
-				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} em faltas não justificadas que será perdoado pela configuração.");
+		if($descFaltasNaoJustificadas != "00:00"){
+			if(!$configFalta["ativa"]){
+				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} em faltas não justificadas que será perdoado (regra geral desligada).");
 			}else{
 				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} que já será descontado por faltas não justificadas.");
 			}
@@ -341,10 +341,11 @@
 			$date = date_add($date, DateInterval::createFromDateString("1 day"))
 		){
 			$row = diaDetalhePonto($motorista, $date->format("Y-m-d"));
-			if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+			if(diaDetalheEhFaltaNaoJustificada($row)){
 				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
-				/* O dia de falta nao entra no saldo do periodo: o desconto e
-				   aplicado depois pelo nucleo, so sobre as horas 50% e o banco. */
+				/* O dia de falta nao entra no saldo do periodo: com a regra geral
+				   ligada o desconto e aplicado pelo nucleo; desligada, a falta e
+				   perdoada (nao desconta de nada). */
 				$row["diffSaldo"] = "00:00";
 			}
 
@@ -371,7 +372,7 @@
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
 			"faltaNegativa"             => $configFalta["negativa"],
 			"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-			"perdoarFaltas"             => $configFalta["perdoar"],
+			"perdoarFaltas"             => !$configFalta["ativa"],
 			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 
@@ -401,9 +402,9 @@
 			: $periodoHE50Disponivel + $bancoDisponivel;
 		$_POST["extraPago"] = endossoHoras($maximoPagavel);
 		$avisoFaltas = "";
-		if($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00"){
-			$avisoFaltas = $configFalta["perdoar"]
-				? " Faltas não justificadas: {$descFaltasNaoJustificadas} apuradas e perdoadas pelo parâmetro."
+		if($descFaltasNaoJustificadas != "00:00"){
+			$avisoFaltas = !$configFalta["ativa"]
+				? " Faltas não justificadas: {$descFaltasNaoJustificadas} apuradas e perdoadas (regra geral desligada)."
 				: " Faltas não justificadas: {$descFaltasNaoJustificadas} serão abatidas das horas 50% a receber.";
 		}
 		if($somentePeriodo){
@@ -434,7 +435,7 @@
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
 			"faltaNegativa"             => $configFalta["negativa"],
 			"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-			"perdoarFaltas"             => $configFalta["perdoar"],
+			"perdoarFaltas"             => !$configFalta["ativa"],
 			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 		if(endossoMinutos($previaPedido["pagoBanco"]) > 0){
@@ -567,10 +568,11 @@ function cadastrar(){
 					if(isset($row["inicioEscala"])) unset($row["inicioEscala"]);
 					if(isset($row["fimEscala"])) unset($row["fimEscala"]);
 
-					if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+					if(diaDetalheEhFaltaNaoJustificada($row)){
 						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
-						/* O dia de falta nao entra no saldo do periodo; o desconto
-						   e aplicado pelo nucleo so sobre as horas 50% e o banco. */
+						/* O dia de falta nao entra no saldo do periodo: com a regra
+						   geral ligada o desconto e aplicado pelo nucleo; desligada,
+						   a falta e perdoada (nao desconta de nada). */
 						$row["diffSaldo"] = "00:00";
 					}
 					if(is_int(strpos($row[0], "Ajuste de Ponto"))){
@@ -659,7 +661,7 @@ function cadastrar(){
 				"descontoFaltas"            => $descFaltasNaoJustificadas,
 				"faltaNegativa"             => $configFalta["negativa"],
 				"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-				"perdoarFaltas"             => $configFalta["perdoar"],
+				"perdoarFaltas"             => !$configFalta["ativa"],
 				"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 			]);
 

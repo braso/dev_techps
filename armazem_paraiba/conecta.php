@@ -516,11 +516,9 @@
     bancoGarantirColuna($conn, "parametro", "para_tx_almocoSemAlerta", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
     // Migração da tabela parametro: regra de faltas nao justificadas.
     // A falta abate das horas 50% a receber; a sobra pode abater o saldo de horas
-    // (padrao sim), virar saldo negativo (padrao sim) ou ser absorvida; perdao (padrao nao)
-    // ignora a falta por completo.
+    // (padrao sim) ou virar saldo negativo (padrao sim). Regra geral desligada = perdao.
     bancoGarantirColuna($conn, "parametro", "para_tx_faltaNegativa", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
     bancoGarantirColuna($conn, "parametro", "para_tx_faltaDescontaSaldo", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
-    bancoGarantirColuna($conn, "parametro", "para_tx_perdoarFaltas", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
     // Criação da tabela feriado_funcionario se não existir
     bancoCriarTabela($conn, "CREATE TABLE IF NOT EXISTS feriado_funcionario (
         fefi_nb_id INT AUTO_INCREMENT PRIMARY KEY,
