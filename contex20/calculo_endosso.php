@@ -47,15 +47,17 @@
  * 6. Desconto por faltas nao justificadas
  *    A falta nunca altera a HE 100%. O fechamento e calculado primeiro sem a
  *    falta (o dia de falta nao entra no saldo do periodo) e so depois a falta
- *    e aplicada:
+ *    e aplicada. No parametro, a regra geral desligada equivale a perdao: a
+ *    falta nao e descontada de nada. Com a regra geral ligada:
  *      6.1 Abate das horas 50% a receber (pago50 + pagoBanco), reduzindo o
  *          pagamento; o que foi abatido nao permanece como credito.
  *      6.2 A sobra, se houver, abate do saldo positivo quando faltaDescontaSaldo
  *          estiver ligada.
  *      6.3 O que ainda restar vira saldo negativo quando faltaNegativa estiver
  *          ligada; senao e absorvido pela empresa.
- *      6.4 Com perdoarFaltas ligada, a falta e ignorada por completo: nao
- *          abate pagamento, nao abate saldo e nao gera negativo.
+ *      6.4 Com perdoarFaltas (regra geral desligada no parametro), a falta e
+ *          ignorada por completo: nao abate pagamento, nao abate saldo e nao
+ *          gera negativo.
  *    Sem regime de banco de horas nada atravessa o fechamento, como hoje.
  *
  * ---------------------------------------------------------------------------
@@ -83,10 +85,10 @@
  *     horas. Chave: ENDOSSO_SEM_BANCO_ZERA_SEMPRE. Esta e a pendencia de maior
  *     efeito em dinheiro: ligada, perdoa debito de quem nao tem banco.
  *
- * P4. (Resolvido) O desconto por faltas nao justificadas passou a ter regra
- *     propria (item 6 acima) com as flags faltaDescontaSaldo, faltaNegativa e
- *     perdoarFaltas. A falta nao entra no saldo do periodo e nunca toca a
- *     HE 100%.
+ * P4. (Resolvido) O desconto por faltas nao justificadas tem regra propria
+ *     (item 6 acima): a regra geral desligada no parametro equivale a perdao;
+ *     ligada, usa as flags faltaDescontaSaldo e faltaNegativa. A falta nao
+ *     entra no saldo do periodo e nunca toca a HE 100%.
  */
 
 if (!defined("ENDOSSO_REGRA_VERSAO")) {
@@ -183,7 +185,9 @@ if (!function_exists("endossoOrdemPagamento")) {
 	 *   descontoFaltas              string hh:mm, faltas nao justificadas apuradas
 	 *   faltaDescontaSaldo          bool   default true  - sobra abate saldo positivo
 	 *   faltaNegativa               bool   default true  - sobra restante vira negativo
-	 *   perdoarFaltas               bool   default false - ignora a falta por completo
+	 *   perdoarFaltas               bool   default false - true ignora a falta por completo
+	 *                                              (usado quando a regra geral do parametro
+	 *                                              esta desligada)
 	 *   limiteBancoHoras            string para_tx_horasLimite (horas inteiras ou hh:mm)
 	 *
 	 * @return array Saida, toda em hh:mm salvo onde dito:

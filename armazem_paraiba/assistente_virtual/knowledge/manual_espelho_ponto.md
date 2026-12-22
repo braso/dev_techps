@@ -1210,11 +1210,10 @@ Pagar H.E. Ex. mesmo com Período Neg.*: campos de seleção (sim ou não) como 
 
 Pagar adicional noturno*: selecionar sim ou não, utilizado quando escala;
 
-Descontar horas por faltas não justificadas? (regra geral): informa se “Sim” ou “Não”, com o padrão sempre está na opção “Não”. Liga ou desliga toda a regra de faltas; com “Não”, nada muda no cálculo atual. Quando “Sim”, cada dia sem batida de início de jornada é uma falta não justificada: o dia sai do saldo do período e a jornada prevista é abatida das horas 50% a receber no cadastro do endosso (nunca da H.E. 100%), com mensagem no espelho de ponto durante a competência. As três opções seguintes só têm efeito com a regra geral em “Sim”:
+Descontar horas por faltas não justificadas? (regra geral): informa se “Sim” ou “Não”, com o padrão sempre está na opção “Não”. **Em “Não”, as faltas são perdoadas:** o dia sem batida de início de jornada não entra no saldo do período, não desconta das horas 50% a receber, não vai para o banco e não gera saldo negativo. **Em “Sim”**, cada dia sem batida de início de jornada é uma falta não justificada: o dia sai do saldo do período e a jornada prevista é abatida das horas 50% a receber no cadastro do endosso (nunca da H.E. 100%), com mensagem no espelho de ponto durante a competência. As duas opções seguintes só têm efeito com a regra geral em “Sim”:
 
 - “Abater a sobra das faltas do saldo de horas (banco)?” (padrão Sim): a sobra da falta que não couber nas horas 50% a receber abate do saldo positivo do banco de horas. Em “Não”, o banco não é tocado e a sobra é absorvida.
 - “Se a sobra não couber no saldo de horas, vira saldo negativo?” (padrão Sim): depois de abater as horas 50% a receber e o saldo positivo do banco (se permitido acima), o que sobrar vira saldo negativo. Em “Não”, a empresa absorve a sobra e nada mais é descontado do funcionário.
-- “Perdoar horas de faltas não justificadas?” (padrão Não): em “Sim”, as faltas do período são perdoadas por completo — não abatem as horas 50% a receber, não abatem o banco e não geram saldo negativo.
 
 O endosso grava o desconto efetivo por faltas e a quebra para auditoria: horas apuradas, abatidas das horas 50% a receber, abatidas do saldo de horas, convertidas em saldo negativo, absorvidas pela empresa e perdoadas.
 

@@ -982,9 +982,10 @@ JS;
 					if(diaDetalheEhFaltaNaoJustificada($aDetalhado)){
 						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($aDetalhado)], "+");
 						$qtdDiasNaoJustificados++;
-						if($configFalta["ativa"]){
-							$aDetalhado["diffSaldo"] = "00:00";
-						}
+						/* O dia de falta nao entra no saldo do periodo: com a regra
+						   geral ligada o desconto e aplicado no fechamento; desligada,
+						   a falta e perdoada (nao desconta de nada). */
+						$aDetalhado["diffSaldo"] = "00:00";
 					}
 
 					// INICIO Lógica de Tolerância
@@ -1154,9 +1155,9 @@ JS;
 							</tbody>
 						</table>
 						<div style='font-weight: 600;'>
-							".(($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00")
-								? ($configFalta["perdoar"]
-									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — perdoadas pela configuração."
+							".(($descFaltasNaoJustificadas != "00:00")
+								? (!$configFalta["ativa"]
+									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — perdoadas (regra geral desligada)."
 									: "Serão descontadas {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas não justificadas (horas 50% a receber e saldo de horas).")
 								: "")."
 						</div>

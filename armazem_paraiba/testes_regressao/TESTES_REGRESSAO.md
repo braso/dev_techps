@@ -171,7 +171,7 @@ Os testes assumem a mesma cadeia de parametros usada pelo sistema:
 - `Máx. de H.E. Semanal por dia*` define o teto de pagamento imediato de horas a 50% antes de remanejar excedentes para 100%.
 - `Pagar H.E. Ex. mesmo com Período Neg.*` altera a ordem de pagamento quando o periodo fecha negativo.
 - `Pagar Adicional Noturno*` determina se a janela noturna 22:00-05:00 entra no calculo de adicional.
-- `Descontar horas por faltas não justificadas? (regra geral)` ativa a regra de faltas. A falta sai do saldo do período e abate primeiro das horas 50% a receber; a sobra pode abater o saldo positivo (`Abater a sobra das faltas do saldo de horas (banco)?`, padrão Sim), virar saldo negativo (`Se a sobra não couber no saldo de horas, vira saldo negativo?`, padrão Sim) ou ser absorvida; com `Perdoar horas de faltas não justificadas?` = Sim a falta é ignorada por completo. A HE 100% não é alterada.
+- `Descontar horas por faltas não justificadas? (regra geral)` = Sim ativa a regra de faltas: a falta sai do saldo do período e abate primeiro das horas 50% a receber; a sobra pode abater o saldo positivo (`Abater a sobra das faltas do saldo de horas (banco)?`, padrão Sim), virar saldo negativo (`Se a sobra não couber no saldo de horas, vira saldo negativo?`, padrão Sim) ou ser absorvida. Em Não (padrão), as faltas são perdoadas: o dia fica fora do saldo do período e não desconta de nada. A HE 100% não é alterada.
 - `Utilizar regime de banco de horas?` define se o saldo nao pago/negativo deve ser acumulado como banco ou apenas zerado no fechamento.
 
 Como isso entra na validacao automatica:

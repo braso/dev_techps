@@ -732,7 +732,7 @@ function runnerEspelhoRegrasTests(array &$summary): void
         runnerAssertSame("27:00",  $r["faltasAbsorvidas"], 'Sobra absorvida.');
     }, $summary);
 
-    runnerRunCase('desconto-faltas', 'WALDENIA com perdoarFaltas: falta ignorada por completo', function (): void {
+    runnerRunCase('desconto-faltas', 'WALDENIA com regra geral desligada (perdao): falta ignorada por completo', function (): void {
         $r = endossoOrdemPagamento([
             "saldoAnterior"    => "01:02",
             "saldoPeriodo"     => "-03:35",
@@ -828,12 +828,17 @@ function runnerEspelhoRegrasTests(array &$summary): void
         runnerAssertSame("04:00", $r["descontoFaltas"], 'Desconto efetivo = 04:00.');
     }, $summary);
 
-    runnerRunCase('desconto-faltas', 'helper le a jornada prevista limpa e as flags com seus padroes', function (): void {
+    runnerRunCase('desconto-faltas', 'helper le a jornada prevista limpa e as flags com seus padroes', function () use ($appDir): void {
         $configPadrao = parametroFaltaConfig(["para_tx_descFaltas" => "sim"]);
         runnerAssertSame(true,  $configPadrao["ativa"], 'Chave-mestra ligada.');
         runnerAssertSame(true,  $configPadrao["negativa"], 'Padrao da negativa e sim.');
         runnerAssertSame(true,  $configPadrao["descontaSaldo"], 'Padrao de descontar do saldo e sim.');
-        runnerAssertSame(false, $configPadrao["perdoar"], 'Padrao de perdao e nao.');
+        runnerAssertTrue(!array_key_exists("perdoar", $configPadrao), 'A flag separada de perdao foi removida.');
+        $configDesligada = parametroFaltaConfig(["para_tx_descFaltas" => "nao"]);
+        runnerAssertSame(false, $configDesligada["ativa"], 'Regra geral desligada vale como perdao.');
+        $funcoesPonto = runnerReadFile($appDir . '/funcoes_ponto.php');
+        runnerAssertContains('empr_nb_parametro', $funcoesPonto,
+            'O helper de faltas deve herdar o parametro da empresa quando o funcionario nao tem parametro proprio.');
 
         $diaOk = [
             "inicioJornada" => "<a><i title='Batida início de jornada não registrada!'></i></a>",
@@ -855,15 +860,17 @@ function runnerEspelhoRegrasTests(array &$summary): void
         $parametro = runnerReadFile($appDir . '/cadastro_parametro.php');
         $conecta = runnerReadFile($appDir . '/conecta.php');
         $endosso = runnerReadFile($appDir . '/cadastro_endosso.php');
-        foreach (['faltaNegativa', 'faltaDescontaSaldo', 'perdoarFaltas'] as $flag) {
+        $espelho = runnerReadFile($appDir . '/espelho_ponto.php');
+        foreach (['faltaNegativa', 'faltaDescontaSaldo'] as $flag) {
             runnerAssertContains("name='{$flag}'", $parametro, "A flag {$flag} tem de aparecer no cadastro de parametro.");
             runnerAssertContains("para_tx_{$flag}", $parametro, "A flag {$flag} tem de ser gravada no parametro.");
         }
+        runnerAssertSame(0, substr_count($parametro, 'perdoarFaltas'), 'A flag separada de perdao tem de sumir do cadastro de parametro.');
+        runnerAssertSame(0, substr_count($conecta, 'para_tx_perdoarFaltas'), 'A coluna da flag de perdao nao deve mais ser criada.');
         $rotulos = [
             'Descontar horas por faltas não justificadas? (regra geral)',
             'Abater a sobra das faltas do saldo de horas (banco)?',
             'Se a sobra não couber no saldo de horas, vira saldo negativo?',
-            'Perdoar horas de faltas não justificadas?',
         ];
         foreach ($rotulos as $rotulo) {
             runnerAssertTrue(
@@ -879,9 +886,14 @@ function runnerEspelhoRegrasTests(array &$summary): void
         runnerAssertContains('$temCamposFaltas', $parametro, 'O salvamento precisa preservar as flags quando desabilitadas.');
         runnerAssertContains('para_tx_faltaNegativa', $conecta, 'Coluna da flag de negativa ausente na migracao.');
         runnerAssertContains('para_tx_faltaDescontaSaldo', $conecta, 'Coluna da flag de saldo ausente na migracao.');
-        runnerAssertContains('para_tx_perdoarFaltas', $conecta, 'Coluna da flag de perdao ausente na migracao.');
         runnerAssertContains('parametroFaltaConfig($motorista)', $endosso, 'O endosso tem de ler as flags pelo helper unico.');
         runnerAssertContains('diaDetalheHorasFaltaNaoJustificada', $endosso, 'O endosso tem de usar o helper de horas da falta.');
+        runnerAssertContains('"perdoarFaltas"             => !$configFalta["ativa"]', $endosso,
+            'Regra geral desligada tem de virar perdao no fechamento.');
+        runnerAssertContains('perdoadas (regra geral desligada)', $espelho,
+            'O espelho tem de avisar que as faltas foram perdoadas com a regra geral desligada.');
+        runnerAssertContains('perdoa as faltas', $parametro,
+            'A legenda do parametro tem de dizer que regra geral em Nao perdoa as faltas.');
     }, $summary);
 
     /* ── Leitura de endosso antigo ─────────────────────────────────────── */
