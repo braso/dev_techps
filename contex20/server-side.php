@@ -1,4 +1,6 @@
 <?php	
+	/* Consulta interna: só precisa do banco, não abre sessão. */
+	define('TECHPS_NO_SESSION', true);
 
 	/* Modo debug
 		ini_set("display_errors", 1);

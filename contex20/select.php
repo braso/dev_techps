@@ -1,4 +1,6 @@
 <?php
+	/* Consulta interna: só precisa do banco, não abre sessão. */
+	define('TECHPS_NO_SESSION', true);
 include "..".$_GET['path']."/conecta.php";
 GLOBAL $conn;
 
