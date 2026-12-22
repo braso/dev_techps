@@ -1,10 +1,22 @@
 <?php
-$interno = true;
-
-// Garante a sessão ativa (pode vir de um AJAX sem passar pelo conecta.php ainda)
-if (empty(session_id())) {
-    session_start();
+/* Lê a sessão sem nunca mandar cookie (session.use_cookies=0). Este controlador
+   pode rodar em outra versão de PHP que não enxerga a sessão da pasta do
+   cliente (dev: clientes em 8.1 x contex20 em 8.2); com use_strict_mode, abrir
+   sessão com o cookie antigo criaria uma sessão vazia e enviaria um cookie novo,
+   derrubando quem está na tela. */
+if (empty(session_id()) && session_status() === PHP_SESSION_NONE) {
+    ini_set('session.use_cookies', '0');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.gc_maxlifetime', strval(12 * 60 * 60));
+    $techpsSid = strval($_COOKIE[session_name()] ?? '');
+    if ($techpsSid !== '' && preg_match('/^[A-Za-z0-9,\-]{16,128}$/', $techpsSid)) {
+        session_id($techpsSid);
+    }
+    @session_start();
 }
+
+$interno = true;
 
 // Descobre o diretório do cliente (tenant) com base na sessão, no referer ou no path atual
 $baseDir = dirname(__DIR__); // .../gestaodeponto

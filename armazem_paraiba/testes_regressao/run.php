@@ -3850,6 +3850,108 @@ function runnerDsrViradaTests(array &$summary): void
     }, $summary);
 }
 
+/** Sessao dos endpoints centrais, widget do WhatsApp e exclusao de endosso. */
+function runnerSessaoEndossoTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('sessao-endpoints', 'consultas internas nao abrem sessao nem trocam o cookie', function () use ($appDir): void {
+        $conecta = runnerReadFile($appDir . '/conecta.php');
+        runnerAssertContains("defined('TECHPS_NO_SESSION') && TECHPS_NO_SESSION", $conecta,
+            'conecta.php precisa respeitar a trava de endpoint sem sessao.');
+        runnerAssertContains('$techpsSemSessao && !isset($_SESSION)', $conecta,
+            'Sem sessao o conecta nao pode iniciar array de sessao.');
+        runnerAssertContains('if(!$techpsSemSessao){', $conecta,
+            'Sem sessao o conecta nao pode gravar last_activity.');
+
+        foreach (['select2.php', 'select3.php', 'select.php', 'sendInfoToPost.php', 'server-side.php'] as $arquivo) {
+            $src = runnerReadFile(dirname($appDir) . '/contex20/' . $arquivo);
+            runnerAssertContains("define('TECHPS_NO_SESSION', true);", $src,
+                "{$arquivo} precisa definir TECHPS_NO_SESSION antes do conecta.php.");
+        }
+
+        $gridConfig = runnerReadFile(dirname($appDir) . '/contex20/grid_config_controller.php');
+        runnerAssertContains("ini_set('session.use_cookies', '0');", $gridConfig,
+            'grid_config_controller nao pode enviar Set-Cookie de sessao.');
+        runnerAssertContains('session_id($techpsSid);', $gridConfig,
+            'grid_config_controller deve ler o id do cookie na mao em modo somente leitura.');
+        runnerAssertContains('$interno = true;', $gridConfig,
+            'grid_config_controller precisa manter $interno para o conecta.php.');
+    }, $summary);
+
+    runnerRunCase('sessao-widget', 'a API do widget nao troca o cookie de sessao', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/whatsapp/api.php');
+        $posCookies = strpos($fonte, "ini_set('session.use_cookies', '0');");
+        $posBoot = strpos($fonte, "require_once __DIR__ . '/bootstrap.php';");
+
+        runnerAssertTrue($posCookies !== false,
+            'A API do widget precisa desligar session.use_cookies para nunca mandar Set-Cookie.');
+        runnerAssertTrue($posBoot !== false, 'Sumiu o include do bootstrap.php no whatsapp/api.php.');
+        runnerAssertTrue($posCookies < $posBoot,
+            'session.use_cookies tem de ser desligado antes do bootstrap/conecta.');
+        runnerAssertContains('session_id($waSessaoId);', $fonte,
+            'Com use_cookies=0 o id da sessao precisa ser lido do cookie na mao.');
+        runnerAssertContains("ini_set('session.use_strict_mode', '1');", $fonte,
+            'O strict mode continua ligado na API para nao aceitar id forjado.');
+    }, $summary);
+
+    runnerRunCase('sessao-widget', 'com o painel fechado o widget nao consulta nada', function () use ($appDir): void {
+        $js = runnerReadFile($appDir . '/whatsapp/assets/widget.js');
+        runnerAssertSame(1, preg_match_all('/setInterval\(carregarConversas/', $js),
+            'A lista de conversas so pode ter um setInterval, dentro de abrirPainel().');
+
+        $posAbrir = strpos($js, 'function abrirPainel()');
+        $posFechar = strpos($js, 'function fecharPainel()');
+        $posTimer = strpos($js, 'setInterval(carregarConversas');
+        runnerAssertTrue($posAbrir !== false && $posFechar !== false, 'Sumiu abrirPainel/fecharPainel do widget.');
+        runnerAssertTrue($posTimer > $posAbrir && $posTimer < $posFechar,
+            'O setInterval da lista tem de ficar dentro de abrirPainel().');
+        runnerAssertContains('if (timerLista) { clearInterval(timerLista); timerLista = null; }', $js,
+            'fecharPainel precisa desligar o timer da lista.');
+        runnerAssertContains('if (!aberto) return;', $js,
+            'visibilitychange nao pode consultar com o painel fechado.');
+
+        $widget = runnerReadFile($appDir . '/whatsapp/widget.php');
+        runnerAssertContains('filemtime(__DIR__ . \'/assets/widget.js\')', $widget,
+            'widget.php deve versionar o JS pelo filemtime para furar cache.');
+        runnerAssertContains('widget.js?v=<?= wa_e($waVersaoJs) ?>', $widget,
+            'A URL do widget.js deve usar a versao por filemtime.');
+    }, $summary);
+
+    runnerRunCase('endosso-exclusao', 'exclusao de endosso tem colunas, valida e confere o update', function () use ($appDir): void {
+        $conecta = runnerReadFile($appDir . '/conecta.php');
+        foreach (['endo_tx_dataExclusao' => 'DATETIME NULL',
+                  'endo_tx_justificativaExclusao' => 'TEXT NULL',
+                  'endo_nb_userExclusao' => 'INT NULL'] as $coluna => $definicao) {
+            runnerAssertContains(
+                "bancoGarantirColuna(\$conn, \"endosso\", \"{$coluna}\", \"{$definicao}\")",
+                $conecta,
+                "Migracao da coluna {$coluna} do endosso ausente."
+            );
+        }
+
+        $endosso = runnerReadFile($appDir . '/cadastro_endosso.php');
+        runnerAssertContains('function excluirEndosso(){', $endosso, 'Funcao excluirEndosso sumiu.');
+        runnerAssertContains('mysqli_stmt_affected_rows($stmt)', $endosso,
+            'excluirEndosso precisa conferir se o UPDATE afetou a linha.');
+        runnerAssertContains('Endosso excluído com sucesso.', $endosso,
+            'excluirEndosso deve informar sucesso apenas quando excluir.');
+        runnerAssertContains('if($id <= 0){', $endosso,
+            'excluirEndosso precisa validar o id numerico.');
+        runnerAssertContains('AND endo_tx_status = \'ativo\'', $endosso,
+            'excluirEndosso so pode inativar endosso ativo.');
+
+        runnerAssertContains("$(document).on('click.endossoExclusao', '.search-remove'", $endosso,
+            'O clique da exclusao deve usar delegacao de eventos.');
+        runnerAssertContains("row.attr('data-row-id')", $endosso,
+            'A exclusao deve ler o id do data-row-id da linha.');
+        runnerAssertContains("Swal.showValidationMessage('Informe a justificativa'); return false;", $endosso,
+            'Justificativa vazia precisa manter o SweetAlert aberto.');
+        runnerAssertContains('const fd = new FormData(baseForm);', $endosso,
+            'A exclusao deve copiar os filtros via FormData, sem clonar os selects do Select2.');
+    }, $summary);
+}
+
 function runnerPrintSummary(array $summary, bool $jsonMode): void
 {
     if ($jsonMode) {
@@ -4598,6 +4700,7 @@ runnerEspelhoRegrasTests($summary);
 runnerParametrosTests($summary);
 runnerLegendaTests($summary);
 runnerSaqueBancoTests($summary);
+runnerSessaoEndossoTests($summary);
 
 runnerPrintLine('Executando testes da logo no carimbo e das fontes do texto livre...');
 runnerSeloRubricaTests($summary);
