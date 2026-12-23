@@ -4852,6 +4852,7 @@ function runnerApiFuncionariosTests(array &$summary): void
         runnerAssertContains('FOR UPDATE', $api,
             'O id gerado pela API deixou de ser lido sob trava - duas chamadas simultaneas colidem.');
     }, $summary);
+
 }
 
 function runnerApiAdmissaoTests(array &$summary): void
@@ -4954,6 +4955,33 @@ function runnerApiAdmissaoTests(array &$summary): void
            assim para dentro do e-mail do colaborador. */
         runnerAssertContains('$esteDir = str_replace("\\\\", "/", __DIR__);', $helper,
             'A URL base da assinatura voltou a depender da pasta do script que esta rodando.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'conflito de governanca e recusado antes de cadastrar', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* signatarios_externos tem UNIQUE em CPF, RG e e-mail. Conferido so na
+           hora de gravar, o colaborador ja estava criado e a chamada voltava
+           500 com "Duplicate entry ... for key 'uk_rg'" - nome de chave do
+           banco entregue a quem chamou, e trabalho pela metade. */
+        $posConflito = strpos($rota, 'Dados da governança em conflito');
+        $posCadastro = strpos($rota, 'funcionarioProcessarItem($conn, $funcionario');
+        if ($posConflito === false) {
+            throw new RuntimeException('Sumiu a conferencia de conflito da governanca.');
+        }
+        if ($posCadastro === false || $posConflito > $posCadastro) {
+            throw new RuntimeException('A conferencia de conflito passou para depois do cadastro - a recusa deixa colaborador criado.');
+        }
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'nenhuma excecao escapa como pagina de erro', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* No PHP 8 o mysqli lanca excecao. Sem este laco, uma que escapasse
+           sairia como erro de servidor com o texto do banco dentro - nome de
+           tabela, de coluna e de chave para quem chamou. */
+        runnerAssertContains('set_exception_handler(', $rota,
+            'A rota perdeu a rede de seguranca - excecao do banco volta a vazar para o cliente.');
     }, $summary);
 }
 

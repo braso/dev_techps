@@ -37,6 +37,19 @@ require_once __DIR__ . '/_funcionarios_lib.php';
    link; RG e telefone a tela de assinatura usa para conferir quem assina. */
 const ADMISSAO_EXIGIDOS = ['email', 'rg', 'fone1'];
 
+/* Rede de segurança: no PHP 8 o mysqli lança exceção, e qualquer uma que
+   escape daqui sairia como página de erro com o texto do banco dentro - nome de
+   tabela, de coluna e de chave entregues a quem chamou. Aqui vira JSON, com o
+   detalhe só no log do servidor. */
+set_exception_handler(function (Throwable $e): void {
+    error_log('[api/admissao] exceção não tratada: ' . $e->getMessage()
+        . ' em ' . $e->getFile() . ':' . $e->getLine());
+    if (!headers_sent()) {
+        jsonError(500, 'Erro interno ao processar a admissão. '
+            . 'Nada foi enviado para assinatura. Tente novamente.');
+    }
+});
+
 // ── Método e CORS ─────────────────────────────────────────────────────────────
 
 $corsOrigem = trim(strval($_ENV['FUNCIONARIOS_CORS_ORIGIN'] ?? ''));
@@ -241,6 +254,37 @@ if ($erros) {
     jsonError(422, 'Dados insuficientes.', ['erros' => $erros]);
 }
 
+/* signatarios_externos tem UNIQUE em CPF, RG e e-mail. Conferir ANTES de
+   cadastrar o colaborador: se o conflito só aparecesse na hora de gravar a
+   governança, o colaborador já estaria criado e a chamada voltaria 500 com o
+   erro do banco - trabalho pela metade e mensagem que não ajuda ninguém. */
+foreach ($govNorm as $i => $g) {
+    $porEmail = umaLinha($conn,
+        'SELECT sign_nb_id FROM signatarios_externos
+          WHERE LOWER(TRIM(sign_tx_email)) = ? LIMIT 1', 's', [mb_strtolower($g['email'])]);
+    if ($porEmail) {
+        continue; // E a mesma pessoa: o cadastro dela sera reaproveitado.
+    }
+    $conflito = umaLinha($conn,
+        "SELECT sign_tx_email,
+                CASE WHEN REPLACE(REPLACE(REPLACE(sign_tx_cpf,'.',''),'-',''),' ','') = ?
+                     THEN 'CPF' ELSE 'RG' END AS campo
+           FROM signatarios_externos
+          WHERE REPLACE(REPLACE(REPLACE(sign_tx_cpf,'.',''),'-',''),' ','') = ?
+             OR REPLACE(REPLACE(REPLACE(sign_tx_rg,'.',''),'-',''),' ','')
+                = REPLACE(REPLACE(REPLACE(?,'.',''),'-',''),' ','')
+          LIMIT 1",
+        'sss', [$g['cpf'], $g['cpf'], $g['rg']]);
+    if ($conflito) {
+        $campo = strval($conflito['campo']);
+        jsonError(422, 'Dados da governança em conflito com um cadastro existente.', [
+            'erros' => ["Governança " . ($i + 1) . ": o {$campo} informado já pertence a "
+                      . "outro assinante, cadastrado com e-mail diferente. Use o mesmo "
+                      . "e-mail do cadastro dessa pessoa, ou corrija o {$campo}."],
+        ]);
+    }
+}
+
 // ── Reenvio: a mesma referência não cria outra solicitação ────────────────────
 
 $grupoEnvio = $referencia !== '' ? ('adm:' . substr($referencia, 0, 56)) : '';
@@ -366,8 +410,16 @@ foreach ($govNorm as $g) {
     if ($st) {
         $agoraSig = date('Y-m-d H:i:s');
         mysqli_stmt_bind_param($st, 'ssssis', $g['nome'], $g['cpf'], $g['rg'], $g['email'], $empresaId, $agoraSig);
-        if (!mysqli_stmt_execute($st)) {
-            error_log('[api/admissao] falha ao cadastrar signatário externo: ' . mysqli_error($conn));
+        /* O conflito ja foi conferido la em cima, mas entre aquela consulta e
+           este INSERT cabe outra chamada gravando a mesma pessoa. Sem o try, a
+           corrida vira 500 com o erro do banco na cara do cliente. */
+        try {
+            mysqli_stmt_execute($st);
+        } catch (Throwable $e) {
+            error_log('[api/admissao] falha ao cadastrar signatário externo: ' . $e->getMessage());
+            mysqli_stmt_close($st);
+            jsonError(409, 'Não foi possível cadastrar a governança: os dados conflitam '
+                . 'com um cadastro existente. Confira CPF, RG e e-mail e reenvie.');
         }
         mysqli_stmt_close($st);
     }

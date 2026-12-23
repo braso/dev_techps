@@ -288,14 +288,18 @@ def construir():
           "Reduza o arquivo"],
          ["422", "Dados insuficientes ou colaborador recusado",
           "A resposta traz a lista do que faltou, campo a campo"],
+         ["409", "CPF, RG ou e-mail da governança conflita com um cadastro já existente",
+          "Use o mesmo e-mail do cadastro dessa pessoa, ou corrija o dado"],
          ["502", "Colaborador cadastrado, mas a assinatura não saiu",
           "Reenvie a <b>mesma</b> chamada: o cadastro não é duplicado"],
          ["503", "Serviço temporariamente indisponível",
           "Tente de novo em alguns instantes"]],
         [16 * mm, 76 * mm, 73 * mm], mono_cols=(0,)))
     s.append(Spacer(1, 3 * mm))
-    s.append(P("Em caso de recusa por dados (<b>422</b>), nada é criado e "
-               "nenhum e-mail é enviado. A resposta tem o formato:"))
+    s.append(P("Em caso de recusa por dados (<b>422</b> ou <b>409</b>), <b>nada "
+               "é criado</b> — nem colaborador, nem solicitação — e nenhum "
+               "e-mail é enviado. Corrija e reenvie à vontade. A resposta tem o "
+               "formato:"))
     s.append(CODE("""{
   "ok": false,
   "erro": "Dados insuficientes.",
