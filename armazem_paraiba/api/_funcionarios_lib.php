@@ -33,6 +33,19 @@ function jsonOk(array $data): void {
 }
 
 /**
+ * Diz se o array e uma LISTA (chaves 0,1,2...) e nao um objeto JSON.
+ *
+ * Nao usa a funcao nativa equivalente, que so existe no PHP 8.1: as pastas de
+ * cliente no cPanel nao rodam todas na mesma versao - ja houve diferenca entre a
+ * pasta do contex20 e a do cliente. Em pasta com PHP mais velho, chamar aquela
+ * funcao derruba a rota inteira com "Call to undefined function".
+ */
+function ehListaJson(array $a): bool {
+    if ($a === []) { return true; }
+    return array_keys($a) === range(0, count($a) - 1);
+}
+
+/**
  * @param array $extra detalhe opcional do erro (lista de campos recusados,
  *                     o que já foi gravado antes de falhar). Mensagem de banco
  *                     não entra aqui: vai para o log.

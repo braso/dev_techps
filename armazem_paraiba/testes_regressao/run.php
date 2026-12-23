@@ -5009,6 +5009,41 @@ function runnerApiAdmissaoTests(array &$summary): void
         runnerAssertContains('fila avancou, link enviado ao proximo', $assinar,
             'O avanco da fila deixou de ser registrado.');
     }, $summary);
+
+    runnerRunCase('api-admissao', 'a governanca aceita mais de um assinante, em ordem', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* Verificado em execucao com tres na fila: colaborador, RH e Diretoria.
+           Cada um recebeu o link so na sua vez, e a Diretoria tentando assinar
+           antes do RH levou 409 "Aguardando assinatura anterior". O que trava
+           aqui e a numeracao continua: a governanca comeca na ordem 2 e segue
+           somando, sem repetir ordem nem pular o colaborador. */
+        runnerAssertContains("'ordem'      => \$i + 2,", $rota,
+            'A governanca deixou de ser numerada em sequencia a partir da ordem 2.');
+        runnerAssertContains("usort(\$govNorm, fn(\$a, \$b) => (\$a['ordem'] ?: 99) <=> (\$b['ordem'] ?: 99));", $rota,
+            'A governanca deixou de ser ordenada pelo campo ordem que o cliente manda.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'lista no lugar de objeto tem mensagem propria', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+        $lib  = runnerReadFile($appDir . '/api/_funcionarios_lib.php');
+
+        /* Quem conhece /api/funcionarios, que recebe lote, manda lista aqui. Os
+           campos ficavam um nivel mais fundo e a resposta acusava "email
+           ausente" com o e-mail logo ali - mensagem que manda procurar no lugar
+           errado. */
+        runnerAssertContains('deve ser um objeto, não uma lista', $rota,
+            'Sumiu a mensagem propria para lista no lugar de objeto.');
+
+        /* array_is_list() so existe no PHP 8.1, e as pastas de cliente no cPanel
+           nao rodam todas na mesma versao: em pasta mais velha derrubaria a rota
+           inteira com "Call to undefined function". */
+        if (strpos($rota, 'array_is_list(') !== false || strpos($lib, 'array_is_list(') !== false) {
+            throw new RuntimeException('Voltou array_is_list() - quebra a rota em pasta com PHP anterior ao 8.1.');
+        }
+        runnerAssertContains('function ehListaJson(', $lib,
+            'Sumiu a checagem de lista portavel entre versoes de PHP.');
+    }, $summary);
 }
 
 runnerPermissaoDiariasTests($summary);

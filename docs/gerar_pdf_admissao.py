@@ -90,6 +90,14 @@ EXEMPLO = """{
       "rg": "1.998.776",
       "funcao": "Recursos Humanos",
       "ordem": 1
+    },
+    {
+      "nome": "CARLOS EDUARDO MENDES",
+      "email": "carlos.mendes@exemplo.com.br",
+      "cpf": "400.123.472-64",
+      "rg": "7.666.333",
+      "funcao": "Diretoria",
+      "ordem": 2
     }
   ],
 
@@ -155,6 +163,8 @@ def construir():
         "ele recebe por e-mail o link para assinar;",
         "assim que assina, o link segue para a sua governança, na ordem que "
         "você definiu;",
+        "havendo mais de uma pessoa na governança, o link segue de uma para a "
+        "outra, na ordem — nunca em paralelo;",
         "assinada a última, o documento é finalizado com certificado "
         "<b>ICP-Brasil</b>;",
         "o arquivo final é arquivado na pasta de documentos do colaborador "
@@ -212,8 +222,13 @@ def construir():
                "funcionários."))
 
     s.append(H2("governanca"))
-    s.append(P("Uma lista. Cada item é uma pessoa da sua empresa que assina "
-               "<b>depois</b> do colaborador."))
+    s.append(P("Uma <b>lista</b> — sempre entre colchetes, mesmo com um único "
+               "assinante. Cada item é uma pessoa da sua empresa que assina "
+               "<b>depois</b> do colaborador. Pode ter quantas pessoas forem "
+               "necessárias: o campo <b>ordem</b> define a sequência, e cada uma "
+               "só recebe o link quando chega a sua vez. Quem tentar assinar "
+               "fora de ordem recebe um aviso de que a assinatura anterior ainda "
+               "está pendente."))
     s.append(TABELA(
         ["Campo", "Obrigatório", "O que é"],
         [["nome", "sim", "Nome completo de quem assina"],

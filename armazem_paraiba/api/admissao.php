@@ -196,6 +196,20 @@ $referencia  = trim(strval($payload['referencia_externa'] ?? ''));
 if (!$funcionario) {
     jsonError(400, 'Objeto "funcionario" ausente.');
 }
+/* Quem conhece /api/funcionarios, que recebe lote, tenta mandar lista aqui.
+   Sem esta checagem, os campos ficam um nivel mais fundo e a resposta acusa
+   "email ausente" com o e-mail logo ali - mensagem que manda o integrador
+   procurar no lugar errado. */
+if (ehListaJson($funcionario)) {
+    jsonError(400, 'O campo "funcionario" deve ser um objeto, não uma lista. '
+        . 'Esta rota admite um colaborador por chamada, porque cada admissão tem '
+        . 'o seu documento e a sua fila de assinatura. Para cadastrar vários de '
+        . 'uma vez, sem assinatura, use /api/funcionarios.');
+}
+if (!ehListaJson($governanca)) {
+    jsonError(400, 'O campo "governanca" deve ser uma lista de objetos, '
+        . 'mesmo quando houver um único assinante.');
+}
 if (!$governanca) {
     jsonError(400, 'Lista "governanca" ausente: informe ao menos um assinante além do colaborador.');
 }
