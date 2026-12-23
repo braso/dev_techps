@@ -210,8 +210,16 @@ if (!ehListaJson($governanca)) {
     jsonError(400, 'O campo "governanca" deve ser uma lista de objetos, '
         . 'mesmo quando houver um único assinante.');
 }
-if (!$governanca) {
-    jsonError(400, 'Lista "governanca" ausente: informe ao menos um assinante além do colaborador.');
+/* Documento que so o colaborador assina - recibo de entrega, codigo de
+   conduta - e caso legitimo: manda "governanca": []. Mas a LISTA VAZIA tem de
+   ser explicita. Aceitar a chave ausente faria um erro de digitacao no nome do
+   campo ("governansa") virar, calado, um documento sem a contra-assinatura da
+   empresa - e ninguem perceberia antes de precisar dele. */
+if (!array_key_exists('governanca', $payload)) {
+    jsonError(400, 'Campo "governanca" ausente. Informe a lista de quem assina '
+        . 'pela empresa depois do colaborador. Se este documento deve ser '
+        . 'assinado só pelo colaborador, mande "governanca": [] — a lista vazia '
+        . 'precisa ser explícita.');
 }
 
 // ── Validação própria desta rota ──────────────────────────────────────────────

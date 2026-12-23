@@ -177,6 +177,36 @@ def construir():
                    "novo a cada assinatura. Depois do envio, o sistema conduz "
                    "a fila inteira até o arquivamento."))
 
+    s.append(H2("Um colaborador por chamada"))
+    s.append(P(
+        "Cada chamada admite <b>um</b> colaborador, porque cada admissão tem o "
+        "seu documento e a sua fila de assinatura. Para admitir várias pessoas, "
+        "faça uma chamada por pessoa — elas são independentes e podem ser "
+        "disparadas em paralelo. Se o que você precisa é apenas cadastrar "
+        "colaboradores em lote, sem documento para assinar, use a rota de "
+        "cadastro de funcionários, que aceita vários de uma vez."))
+
+    s.append(H2("Quantas pessoas assinam"))
+    s.append(TABELA(
+        ["Cenário", "Como enviar", "O que acontece"],
+        [["Colaborador e uma pessoa da empresa",
+          'um item em <b>governanca</b>',
+          "O colaborador assina, depois a pessoa da empresa, e finaliza"],
+         ["Colaborador e várias pessoas da empresa",
+          'vários itens em <b>governanca</b>, com <b>ordem</b> 1, 2, 3&hellip;',
+          "A fila segue de uma para a outra, na ordem. Nunca em paralelo"],
+         ["Só o colaborador",
+          '<b>governanca</b> como lista vazia: <b>[ ]</b>',
+          "Assinou, acabou: finaliza na mesma hora, com ICP e arquivamento"]],
+        [43 * mm, 48 * mm, 74 * mm], mono_cols=()))
+    s.append(Spacer(1, 3 * mm))
+    s.append(AVISO("A lista vazia precisa ser explícita.",
+                   "Para um documento que só o colaborador assina, mande "
+                   "<b>\"governanca\": []</b>. Omitir o campo é recusado de "
+                   "propósito: assim, um erro de digitação no nome dele não vira "
+                   "um documento sem a assinatura da empresa sem ninguém "
+                   "perceber."))
+
     s.append(H1("Endereço e autenticação"))
     s.append(P("Método <b>POST</b>, no endereço:"))
     s.append(CODE("POST  https://SEU-ENDERECO/api/admissao.php"))
@@ -229,6 +259,8 @@ def construir():
                "só recebe o link quando chega a sua vez. Quem tentar assinar "
                "fora de ordem recebe um aviso de que a assinatura anterior ainda "
                "está pendente."))
+    s.append(P("O campo <b>governanca</b> é sempre obrigatório; o que pode ser "
+               "vazio é a lista. Dentro de cada item:"))
     s.append(TABELA(
         ["Campo", "Obrigatório", "O que é"],
         [["nome", "sim", "Nome completo de quem assina"],
@@ -265,8 +297,12 @@ def construir():
 
     s.append(H1("Exemplo completo"))
     s.append(P("Em multipart, este é o conteúdo do campo <b>dados</b>; em JSON, "
-               "é o corpo inteiro."))
+               "é o corpo inteiro. Aqui com duas pessoas na governança."))
     s.append(CODE(EXEMPLO))
+    s.append(Spacer(1, 3 * mm))
+    s.append(H2("E o documento que só o colaborador assina"))
+    s.append(P("Mesmo corpo, trocando apenas a governança:"))
+    s.append(CODE('  "governanca": [],'))
 
     s.append(H1("Resposta"))
     s.append(P("Status <b>200</b>. Os links de assinatura vêm na resposta para "

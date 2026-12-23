@@ -5044,6 +5044,29 @@ function runnerApiAdmissaoTests(array &$summary): void
         runnerAssertContains('function ehListaJson(', $lib,
             'Sumiu a checagem de lista portavel entre versoes de PHP.');
     }, $summary);
+
+    runnerRunCase('api-admissao', 'documento so do colaborador exige lista vazia explicita', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* Recibo de entrega, codigo de conduta: ha documento que so o
+           colaborador assina, e verificado em execucao que funciona - um
+           assinante, is_final na primeira assinatura, ICP aplicado e PDF nas
+           duas pastas.
+
+           O que este caso trava e a chave ter de EXISTIR. Aceitar a chave
+           ausente faria um erro de digitacao no nome do campo ("governansa")
+           virar, calado, documento sem a contra-assinatura da empresa - e
+           ninguem perceberia antes de precisar dele. */
+        runnerAssertContains("array_key_exists('governanca', \$payload)", $rota,
+            'A rota parou de exigir a chave governanca - campo mal digitado vira documento sem contra-assinatura.');
+        runnerAssertContains('a lista vazia', $rota,
+            'Sumiu a instrucao de como admitir sem governanca.');
+
+        /* Se voltar a barrar lista vazia, o caso de um assinante so morre. */
+        if (strpos($rota, "if (!\$governanca) {") !== false) {
+            throw new RuntimeException('Voltou a recusa de governanca vazia - documento so do colaborador deixa de ser possivel.');
+        }
+    }, $summary);
 }
 
 runnerPermissaoDiariasTests($summary);
