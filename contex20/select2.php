@@ -1,4 +1,7 @@
 <?php
+	/* Consulta de autocomplete: só precisa do banco. Não abre sessão para não
+	   trocar o cookie de quem está logado quando roda em outra versão de PHP. */
+	define('TECHPS_NO_SESSION', true);
 	/* Modo debug
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);

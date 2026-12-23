@@ -46,14 +46,32 @@ if (!function_exists('tabelaExiste')) {
 	if (!function_exists("parametroFaltaConfig")) {
 		/**
 		 * Le as flags da regra de faltas nao justificadas do parametro.
-		 * Ausente = padrao: regra desligada, saldo sim, negativa sim, perdao nao.
+		 * Ausente = padrao: regra desligada (= perdao), saldo sim, negativa sim.
 		 */
 		function parametroFaltaConfig(array $motorista): array {
+			/* Funcionario sem parametro proprio herda o da empresa (mesma regra
+			   do diaDetalhePonto): sem isso a regra de faltas leria os defaults. */
+			if(empty($motorista["enti_nb_parametro"]) && !empty($motorista["empr_nb_parametro"])
+				&& !array_key_exists("para_tx_descFaltas", $motorista)
+				&& function_exists("query")
+			){
+				$rsParametro = query(
+					"SELECT para_tx_descFaltas, para_tx_faltaNegativa, para_tx_faltaDescontaSaldo
+					   FROM parametro WHERE para_nb_id = ? LIMIT 1;",
+					"i",
+					[intval($motorista["empr_nb_parametro"])]
+				);
+				if($rsParametro instanceof mysqli_result){
+					$parametroEmpresa = mysqli_fetch_assoc($rsParametro);
+					if(!empty($parametroEmpresa)){
+						$motorista = array_merge($motorista, $parametroEmpresa);
+					}
+				}
+			}
 			return [
 				"ativa" => (($motorista["para_tx_descFaltas"] ?? "") === "sim"),
 				"negativa" => (($motorista["para_tx_faltaNegativa"] ?? "sim") !== "nao"),
 				"descontaSaldo" => (($motorista["para_tx_faltaDescontaSaldo"] ?? "sim") !== "nao"),
-				"perdoar" => (($motorista["para_tx_perdoarFaltas"] ?? "nao") === "sim"),
 			];
 		}
 	}

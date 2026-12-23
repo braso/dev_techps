@@ -3,13 +3,20 @@
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
 	//*/
-    if(empty(session_id())){
+    /* Endpoints internos de consulta (ex.: contex20/select2.php) só precisam
+       do banco; podem rodar em outra versão de PHP que não enxerga a sessão do
+       cliente (dev: pastas dos clientes em 8.1 x contex20 em 8.2). Nesses
+       endpoints a sessão não pode ser aberta: com session.use_strict_mode um
+       id que o PHP não encontra vira sessão nova vazia E UM COOKIE NOVO, o
+       que desloga quem está preenchendo a tela. */
+    $techpsSemSessao = defined('TECHPS_NO_SESSION') && TECHPS_NO_SESSION;
+    if(!$techpsSemSessao && empty(session_id())){
         //Sessão sem limite prático de inatividade: o logout por inatividade fica só na
         //batida_ponto.php (timer de 15s no próprio HTML da tela).
         $lifetime = 12*60*60;
         ini_set('session.gc_maxlifetime', $lifetime);
     }
-    if(empty(session_id())){
+    if(!$techpsSemSessao && empty(session_id())){
         // Endurecimento do cookie de sessão (aplicado antes de session_start).
         ini_set('session.use_only_cookies', '1');
         ini_set('session.use_strict_mode', '1');
@@ -21,6 +28,9 @@
             ini_set('session.cookie_secure', '1');
         }
         session_start();
+    }
+    if($techpsSemSessao && !isset($_SESSION)){
+        $_SESSION = [];
     }
 
 	
@@ -34,11 +44,11 @@
 	
 	// session_cache_limiter("public, no-store");
 	
-	if(isset($_SESSION['user_tx_login']) && !isset($_SESSION['domain'])){
+	if(!$techpsSemSessao && isset($_SESSION['user_tx_login']) && !isset($_SESSION['domain'])){
 		$_SESSION['domain'] = $CONTEX['path'];
 	}
 
-	if(!isset($interno) && !isset($_POST['interno'])){
+	if(!$techpsSemSessao && !isset($interno) && !isset($_POST['interno'])){
 		if(
 			(empty($_SESSION['domain']) || $_SESSION['domain'] != $CONTEX['path'])	//Se não há login ou o login é relacionado a outro domínio
 		){
@@ -61,7 +71,9 @@
 		}
 	}
 
-	$_SESSION['last_activity'] = time();
+	if(!$techpsSemSessao){
+		$_SESSION['last_activity'] = time();
+	}
 	
 	//CONEXÃO BASE DE DADOS{
 		$dbHost = $_ENV["DB_HOST"] ?? getenv("DB_HOST");
@@ -393,6 +405,10 @@
     if (bancoTabelaExiste($conn, "endosso") && !bancoColunaExiste($conn, "endosso", "totalResumo")) {
         mysqli_query($conn, "ALTER TABLE endosso ADD COLUMN totalResumo LONGTEXT NULL AFTER endo_tx_pontos");
     };
+    // Migração da tabela endosso: auditoria da exclusão (soft delete).
+    bancoGarantirColuna($conn, "endosso", "endo_tx_dataExclusao", "DATETIME NULL");
+    bancoGarantirColuna($conn, "endosso", "endo_tx_justificativaExclusao", "TEXT NULL");
+    bancoGarantirColuna($conn, "endosso", "endo_nb_userExclusao", "INT NULL");
 
     // Migração da tabela entidade: aumentar o tamanho do saldo de horas para varchar(15)
     $checkBancoCol = bancoTabelaExiste($conn, "entidade")
@@ -516,11 +532,9 @@
     bancoGarantirColuna($conn, "parametro", "para_tx_almocoSemAlerta", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
     // Migração da tabela parametro: regra de faltas nao justificadas.
     // A falta abate das horas 50% a receber; a sobra pode abater o saldo de horas
-    // (padrao sim), virar saldo negativo (padrao sim) ou ser absorvida; perdao (padrao nao)
-    // ignora a falta por completo.
+    // (padrao sim) ou virar saldo negativo (padrao sim). Regra geral desligada = perdao.
     bancoGarantirColuna($conn, "parametro", "para_tx_faltaNegativa", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
     bancoGarantirColuna($conn, "parametro", "para_tx_faltaDescontaSaldo", "ENUM('sim','nao') NOT NULL DEFAULT 'sim'");
-    bancoGarantirColuna($conn, "parametro", "para_tx_perdoarFaltas", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
     // Criação da tabela feriado_funcionario se não existir
     bancoCriarTabela($conn, "CREATE TABLE IF NOT EXISTS feriado_funcionario (
         fefi_nb_id INT AUTO_INCREMENT PRIMARY KEY,

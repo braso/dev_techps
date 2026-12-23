@@ -388,7 +388,7 @@
 					});
 				}
 
-				// Flags da regra de faltas: as três opções dependentes só ficam
+				// Flags da regra de faltas: as duas opções dependentes só ficam
 				// editáveis quando a regra geral (descFaltas) está em Sim.
 				function atualizarCamposFaltas(){
 					var bloco = document.getElementById('faltasDependentes');
@@ -1002,17 +1002,15 @@
 		];
 
 		/* Flags dependentes da regra de faltas: quando a regra geral esta em "nao"
-		   os radios ficam desabilitados na tela e nao vem no POST. Nesse caso nao
-		   sobrescreve o que ja esta gravado (em cadastro novo os defaults do banco
-		   valem); assim desligar e religar a regra nao perde a configuracao. */
+		   (= perdao) os radios ficam desabilitados na tela e nao vem no POST. Nesse
+		   caso nao sobrescreve o que ja esta gravado (em cadastro novo os defaults do
+		   banco valem); assim desligar e religar a regra nao perde a configuracao. */
 		$regraGeralFaltas = (($_POST["descFaltas"] ?? "") === "sim");
 		$temCamposFaltas = array_key_exists("faltaNegativa", $_POST)
-			|| array_key_exists("faltaDescontaSaldo", $_POST)
-			|| array_key_exists("perdoarFaltas", $_POST);
+			|| array_key_exists("faltaDescontaSaldo", $_POST);
 		if($regraGeralFaltas || $temCamposFaltas || empty($_POST["id"])){
 			$novoParametro["para_tx_faltaNegativa"] = (($_POST["faltaNegativa"] ?? "sim") === "sim")? "sim": "nao";
 			$novoParametro["para_tx_faltaDescontaSaldo"] = (($_POST["faltaDescontaSaldo"] ?? "sim") === "sim")? "sim": "nao";
-			$novoParametro["para_tx_perdoarFaltas"] = (($_POST["perdoarFaltas"] ?? "nao") === "sim")? "sim": "nao";
 		}
 
 		// Flag do lembrete desligada: preserva o tempo já gravado para quando o gestor
@@ -1195,10 +1193,9 @@
 				["Máx. de H.E. Semanal por dia", '<b>Este sim divide as horas.</b> Num dia com jornada prevista e saldo positivo, as horas até esse limite vão para a H.E. Semanal e o que passar vai para a Extraordinária. Exemplo: limite 02:00 com saldo do dia de +03:30 dá 02:00 na semanal e 01:30 na extraordinária. Padrão 02:00.'],
 				["Pagar H.E. Ex. mesmo com Período Neg.", 'Sim: no endosso, a H.E. 100% do período é paga em dinheiro mesmo que o período feche negativo. Não: período negativo não paga nada.'],
 				["Pagar Adicional Noturno", 'Não: o adicional noturno continua sendo calculado, mas é zerado no espelho de ponto. Serve para regra de CCT em troca de turno.'],
-				["Descontar horas por faltas não justificadas? (regra geral)", 'Liga ou desliga toda a regra de faltas. Com <b>Não (padrão)</b>, nada muda no cálculo atual. Com <b>Sim</b>, cada dia sem batida de início de jornada é uma falta não justificada: o dia sai do saldo do período e a jornada prevista é abatida primeiro das <b>horas 50% a receber</b> (H.E. 50% paga no fechamento + banco sacado no pedido). A H.E. 100% não é tocada. As três opções seguintes só têm efeito com esta em Sim.'],
+				["Descontar horas por faltas não justificadas? (regra geral)", '<b>Não (padrão)</b>: <b>perdoa as faltas</b> — o dia sem batida de início de jornada não entra no saldo do período, não desconta das horas 50% a receber, não vai para o banco e não gera saldo negativo. <b>Sim</b>: cada dia sem batida de início de jornada é uma falta não justificada; o dia sai do saldo do período e a jornada prevista é abatida primeiro das <b>horas 50% a receber</b> (H.E. 50% paga no fechamento + banco sacado no pedido). A H.E. 100% não é tocada. As duas opções seguintes só têm efeito com esta em Sim.'],
 				["Abater a sobra das faltas do saldo de horas (banco)?", 'Só vale com a regra geral = Sim. <b>Sim (padrão)</b>: a sobra da falta que não couber nas horas 50% a receber abate do <b>saldo positivo</b> do banco de horas. <b>Não</b>: o banco não é tocado; a sobra é absorvida pela empresa.'],
 				["Se a sobra não couber no saldo de horas, vira saldo negativo?", 'Só vale com a regra geral = Sim. <b>Sim (padrão)</b>: depois de abater as horas 50% a receber e o saldo positivo do banco (se permitido acima), o que sobrar vira <b>saldo negativo</b>. <b>Não</b>: a empresa absorve essa sobra e nada mais é descontado do funcionário.'],
-				["Perdoar horas de faltas não justificadas?", 'Só vale com a regra geral = Sim. <b>Sim</b>: as faltas do período são <b>perdoadas</b> por completo — não abatem as horas 50% a receber, não abatem o banco e não geram saldo negativo. <b>Não (padrão)</b>: a regra normal de desconto vale.'],
 			],
 			"diarias" => [
 				["Café da Manhã, Almoço e Jantar", 'Valores de diária gravados no parâmetro. Hoje são <b>apenas armazenados</b>: nenhum cálculo de ponto ou de endosso lê estes valores.'],
@@ -1264,7 +1261,7 @@
 				"categoria", "sindicato", "pagarAdicNoturno",
 				"permitirNovaJornadaDiaAnterior", "naoConverterEsperaEmRepouso",
 				"lembreteJornada", "lembreteJornadaTempo",
-				"descFaltas", "faltaNegativa", "faltaDescontaSaldo", "perdoarFaltas"
+				"descFaltas", "faltaNegativa", "faltaDescontaSaldo"
 			];
 			foreach($campos as $campo){
 				if(!empty($_POST[$campo])){
@@ -1444,12 +1441,12 @@
 					<label class='radio-inline'>
 						<input type='radio' name='descFaltas' value='nao' ".(empty($a_mod["para_tx_descFaltas"])? "checked": ((!empty($a_mod["para_tx_descFaltas"]) && $a_mod["para_tx_descFaltas"] == "nao")? "checked": ""))."> Não
 					</label>
-					<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4;'>Liga ou desliga toda a regra de faltas. Com Não, nada muda no cálculo atual.</small>
+					<small class='text-muted' style='display:block; margin-top:4px; line-height:1.4;'>Sim: desconta as faltas conforme as opções abaixo. Não: perdoa as faltas (não desconta e não vai para o banco).</small>
 				</div>",
 				"<div id='faltasDependentes' class='col-sm-12 margin-bottom-5 campo-fit-content' style='border-left:3px solid #3c8dbc; background:#f7fafc; padding:8px 12px 4px 12px; border-radius:4px;'>
 					<div class='small text-muted' style='margin-bottom:6px; font-weight:600;'>Opções da regra de faltas — só têm efeito com a regra geral = Sim</div>
 					<div class='row'>
-						<div class='col-sm-4 margin-bottom-5 campo-fit-content'>
+						<div class='col-sm-6 margin-bottom-5 campo-fit-content'>
 							<label>Abater a sobra das faltas do saldo de horas (banco)?</label><br>
 							<label class='radio-inline'>
 								<input type='radio' name='faltaDescontaSaldo' value='sim' ".(($a_mod["para_tx_faltaDescontaSaldo"] ?? "sim") == "sim"? "checked": "")."> Sim
@@ -1458,22 +1455,13 @@
 								<input type='radio' name='faltaDescontaSaldo' value='nao' ".(($a_mod["para_tx_faltaDescontaSaldo"] ?? "sim") == "nao"? "checked": "")."> Não
 							</label>
 						</div>
-						<div class='col-sm-4 margin-bottom-5 campo-fit-content'>
+						<div class='col-sm-6 margin-bottom-5 campo-fit-content'>
 							<label>Se a sobra não couber no saldo de horas, vira saldo negativo?</label><br>
 							<label class='radio-inline'>
 								<input type='radio' name='faltaNegativa' value='sim' ".(($a_mod["para_tx_faltaNegativa"] ?? "sim") == "sim"? "checked": "")."> Sim
 							</label>
 							<label class='radio-inline'>
 								<input type='radio' name='faltaNegativa' value='nao' ".(($a_mod["para_tx_faltaNegativa"] ?? "sim") == "nao"? "checked": "")."> Não
-							</label>
-						</div>
-						<div class='col-sm-4 margin-bottom-5 campo-fit-content'>
-							<label>Perdoar horas de faltas não justificadas?</label><br>
-							<label class='radio-inline'>
-								<input type='radio' name='perdoarFaltas' value='sim' ".(($a_mod["para_tx_perdoarFaltas"] ?? "nao") == "sim"? "checked": "")."> Sim
-							</label>
-							<label class='radio-inline'>
-								<input type='radio' name='perdoarFaltas' value='nao' ".(($a_mod["para_tx_perdoarFaltas"] ?? "nao") == "nao"? "checked": "")."> Não
 							</label>
 						</div>
 					</div>

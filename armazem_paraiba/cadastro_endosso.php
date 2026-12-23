@@ -241,7 +241,7 @@
 		$saldoRestante = "00:00";
 		for($dia = new DateTime($_POST["data_de"]); $dia <= new DateTime($_POST["data_ate"]); $dia->add(DateInterval::createFromDateString("1 day"))){
 			$row = diaDetalhePonto($motorista, $dia->format("Y-m-d"));
-			if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+			if(diaDetalheEhFaltaNaoJustificada($row)){
 				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
 			}else{
 				$saldoRestante = operarHorarios([$saldoRestante, $row["diffSaldo"]], "+");
@@ -254,9 +254,9 @@
 			$_POST["horas_a_descontar"] = "00:00";
 		}
 
-		if($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00"){
-			if($configFalta["perdoar"]){
-				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} em faltas não justificadas que será perdoado pela configuração.");
+		if($descFaltasNaoJustificadas != "00:00"){
+			if(!$configFalta["ativa"]){
+				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} em faltas não justificadas que será perdoado (regra geral desligada).");
 			}else{
 				set_status("Além desse, há um período de {$descFaltasNaoJustificadas} que já será descontado por faltas não justificadas.");
 			}
@@ -341,10 +341,11 @@
 			$date = date_add($date, DateInterval::createFromDateString("1 day"))
 		){
 			$row = diaDetalhePonto($motorista, $date->format("Y-m-d"));
-			if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+			if(diaDetalheEhFaltaNaoJustificada($row)){
 				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
-				/* O dia de falta nao entra no saldo do periodo: o desconto e
-				   aplicado depois pelo nucleo, so sobre as horas 50% e o banco. */
+				/* O dia de falta nao entra no saldo do periodo: com a regra geral
+				   ligada o desconto e aplicado pelo nucleo; desligada, a falta e
+				   perdoada (nao desconta de nada). */
 				$row["diffSaldo"] = "00:00";
 			}
 
@@ -371,7 +372,7 @@
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
 			"faltaNegativa"             => $configFalta["negativa"],
 			"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-			"perdoarFaltas"             => $configFalta["perdoar"],
+			"perdoarFaltas"             => !$configFalta["ativa"],
 			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 
@@ -401,9 +402,9 @@
 			: $periodoHE50Disponivel + $bancoDisponivel;
 		$_POST["extraPago"] = endossoHoras($maximoPagavel);
 		$avisoFaltas = "";
-		if($configFalta["ativa"] && $descFaltasNaoJustificadas != "00:00"){
-			$avisoFaltas = $configFalta["perdoar"]
-				? " Faltas não justificadas: {$descFaltasNaoJustificadas} apuradas e perdoadas pelo parâmetro."
+		if($descFaltasNaoJustificadas != "00:00"){
+			$avisoFaltas = !$configFalta["ativa"]
+				? " Faltas não justificadas: {$descFaltasNaoJustificadas} apuradas e perdoadas (regra geral desligada)."
 				: " Faltas não justificadas: {$descFaltasNaoJustificadas} serão abatidas das horas 50% a receber.";
 		}
 		if($somentePeriodo){
@@ -434,7 +435,7 @@
 			"descontoFaltas"            => $descFaltasNaoJustificadas,
 			"faltaNegativa"             => $configFalta["negativa"],
 			"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-			"perdoarFaltas"             => $configFalta["perdoar"],
+			"perdoarFaltas"             => !$configFalta["ativa"],
 			"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 		]);
 		if(endossoMinutos($previaPedido["pagoBanco"]) > 0){
@@ -567,10 +568,11 @@ function cadastrar(){
 					if(isset($row["inicioEscala"])) unset($row["inicioEscala"]);
 					if(isset($row["fimEscala"])) unset($row["fimEscala"]);
 
-					if($configFalta["ativa"] && diaDetalheEhFaltaNaoJustificada($row)){
+					if(diaDetalheEhFaltaNaoJustificada($row)){
 						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
-						/* O dia de falta nao entra no saldo do periodo; o desconto
-						   e aplicado pelo nucleo so sobre as horas 50% e o banco. */
+						/* O dia de falta nao entra no saldo do periodo: com a regra
+						   geral ligada o desconto e aplicado pelo nucleo; desligada,
+						   a falta e perdoada (nao desconta de nada). */
 						$row["diffSaldo"] = "00:00";
 					}
 					if(is_int(strpos($row[0], "Ajuste de Ponto"))){
@@ -659,7 +661,7 @@ function cadastrar(){
 				"descontoFaltas"            => $descFaltasNaoJustificadas,
 				"faltaNegativa"             => $configFalta["negativa"],
 				"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-				"perdoarFaltas"             => $configFalta["perdoar"],
+				"perdoarFaltas"             => !$configFalta["ativa"],
 				"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
 			]);
 
@@ -817,25 +819,55 @@ function cadastrar(){
 }
 
 function excluirEndosso(){
-    $just = trim($_POST["justificativaExclusao"] ?? "");
+    global $conn;
+    $id = intval($_POST["id"] ?? 0);
+    $just = trim(strval($_POST["justificativaExclusao"] ?? ""));
+    if($id <= 0){
+        set_status("ERRO: Endosso inválido.");
+        index();
+        exit;
+    }
     if($just === ""){
         set_status("ERRO: Justificativa de exclusão é obrigatória.");
         index();
         exit;
     }
-    $campos = [
-        "endo_tx_status",
-        "endo_tx_dataExclusao",
-        "endo_tx_justificativaExclusao",
-        "endo_nb_userExclusao"
-    ];
-    $valores = [
-        "inativo",
-        date("Y-m-d H:i:s"),
-        $just,
-        $_SESSION["user_nb_id"] ?? null
-    ];
-    atualizar("endosso", $campos, $valores, $_POST["id"]);
+    /* Bases antigas podem ainda não ter as colunas; a migração de conecta.php
+       já roda a cada acesso, mas garantir aqui evita exclusão silenciosa. */
+    if(isset($conn) && $conn instanceof mysqli){
+        bancoGarantirColuna($conn, "endosso", "endo_tx_dataExclusao", "DATETIME NULL");
+        bancoGarantirColuna($conn, "endosso", "endo_tx_justificativaExclusao", "TEXT NULL");
+        bancoGarantirColuna($conn, "endosso", "endo_nb_userExclusao", "INT NULL");
+    }
+
+    $userExclusao = intval($_SESSION["user_nb_id"] ?? 0);
+    $dataExclusao = date("Y-m-d H:i:s");
+    try{
+        $stmt = mysqli_prepare(
+            $conn,
+            "UPDATE endosso
+                SET endo_tx_status = 'inativo',
+                    endo_tx_dataExclusao = ?,
+                    endo_tx_justificativaExclusao = ?,
+                    endo_nb_userExclusao = ?
+              WHERE endo_nb_id = ?
+                AND endo_tx_status = 'ativo'
+              LIMIT 1"
+        );
+        mysqli_stmt_bind_param($stmt, "ssii", $dataExclusao, $just, $userExclusao, $id);
+        mysqli_stmt_execute($stmt);
+        $afetadas = mysqli_stmt_affected_rows($stmt);
+        mysqli_stmt_close($stmt);
+        if($afetadas > 0){
+            set_status("Endosso excluído com sucesso.");
+            index();
+            exit;
+        }
+        set_status("ERRO: Endosso não encontrado ou já excluído.");
+    }catch(Throwable $e){
+        error_log("[endosso][exclusao] id={$id} erro=".$e->getMessage());
+        set_status("ERRO: Não foi possível excluir o endosso.");
+    }
     index();
     exit;
 }
@@ -1116,9 +1148,12 @@ function index(){
         );
         // Substitui o handler de exclusão por SweetAlert com justificativa obrigatória
         $actions["functions"][1] =
-            "$(document).off('click', '[class=\"glyphicon glyphicon-remove search-remove\"]');\n"
-            . "$('[class=\"glyphicon glyphicon-remove search-remove\"]').on('click', async function(event){\n"
-            . "  const id = $(event.target).parent().parent().children()[0].innerHTML;\n"
+            "$(document).off('click.endossoExclusao', '.search-remove');\n"
+            . "$(document).on('click.endossoExclusao', '.search-remove', async function(event){\n"
+            . "  event.preventDefault();\n"
+            . "  const row = $(this).closest('tr');\n"
+            . "  const id = (row.attr('data-row-id') || row.children().first().text() || '').trim();\n"
+            . "  if(!id){ return; }\n"
             . "  const { value: justificativa } = await Swal.fire({\n"
             . "    icon: 'warning',\n"
             . "    title: 'Excluir endosso',\n"
@@ -1130,23 +1165,34 @@ function index(){
             . "    cancelButtonText: 'Cancelar',\n"
             . "    focusConfirm: false,\n"
             . "    preConfirm: () => {\n"
-            . "      const v = document.getElementById('swal-justificativa').value.trim();\n"
-            . "      if(!v){ Swal.showValidationMessage('Informe a justificativa'); }\n"
+            . "      const campo = document.getElementById('swal-justificativa');\n"
+            . "      const v = campo ? campo.value.trim() : '';\n"
+            . "      if(!v){ Swal.showValidationMessage('Informe a justificativa'); return false; }\n"
             . "      return v;\n"
             . "    }\n"
             . "  });\n"
             . "  if(!justificativa){ return; }\n"
             . "  const form = document.createElement('form');\n"
             . "  form.setAttribute('method', 'post');\n"
-            . "  form.setAttribute('action', 'cadastro_endosso.php');\n"
-            . "  const idInput = document.createElement('input'); idInput.name='id'; idInput.value=id; form.appendChild(idInput);\n"
-            . "  const acaoInput = document.createElement('input'); acaoInput.name='acao'; acaoInput.value='excluirEndosso()'; form.appendChild(acaoInput);\n"
-            . "  const justInput = document.createElement('input'); justInput.name='justificativaExclusao'; justInput.value=justificativa; form.appendChild(justInput);\n"
-            . "  const inputs = document.contex_form.getElementsByTagName('input');\n"
-            . "  const selects = document.contex_form.getElementsByTagName('select');\n"
-            . "  if(inputs != undefined){ for(key in inputs){ if(inputs[key].value != undefined && inputs[key].value != ''){ form.appendChild(inputs[key].cloneNode(true)); } } }\n"
-            . "  if(selects != undefined){ for(key in selects){ if(selects[key].value != undefined && selects[key].value != ''){ form.appendChild(selects[key].cloneNode(true)); } } }\n"
-            . "  document.getElementsByTagName('body')[0].appendChild(form);\n"
+            . "  form.setAttribute('action', window.location.pathname);\n"
+            . "  const add = (name, value) => {\n"
+            . "    const input = document.createElement('input');\n"
+            . "    input.type = 'hidden'; input.name = name; input.value = value;\n"
+            . "    form.appendChild(input);\n"
+            . "  };\n"
+            . "  add('id', id);\n"
+            . "  add('acao', 'excluirEndosso()');\n"
+            . "  add('justificativaExclusao', justificativa);\n"
+            . "  const baseForm = document.querySelector('form[name=\"contex_form\"]');\n"
+            . "  if(baseForm){\n"
+            . "    const fd = new FormData(baseForm);\n"
+            . "    fd.forEach((value, key) => {\n"
+            . "      if(key === 'acao' || key === 'id' || key === 'justificativaExclusao'){ return; }\n"
+            . "      if(typeof value !== 'string' || value === ''){ return; }\n"
+            . "      add(key, value);\n"
+            . "    });\n"
+            . "  }\n"
+            . "  document.body.appendChild(form);\n"
             . "  form.submit();\n"
             . "});\n"
             . "esconderInativar('glyphicon glyphicon-remove search-remove', 5);";

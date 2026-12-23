@@ -480,21 +480,22 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
       registra a divergência.
     </p>
     <p>
-      <b>Desconto por faltas não justificadas.</b> A regra foi definida em 21/12/2026: quando
-      o parâmetro está ligado, o dia de falta sai do saldo do período e a falta é aplicada
-      depois, <b>sempre em relação às horas 50%</b>, nunca à H.E. 100%. Ela abate primeiro das
-      horas 50% a receber (<code>pago50 + pagoBanco</code>); a sobra abate do saldo positivo
-      do banco se <code>para_tx_faltaDescontaSaldo</code> = sim e vira saldo negativo se
-      <code>para_tx_faltaNegativa</code> = sim (senão é absorvida). Com
-      <code>para_tx_perdoarFaltas</code> = sim a falta é ignorada por completo. O valor
+      <b>Desconto por faltas não justificadas.</b> A regra foi definida em 21/12/2026: o dia de
+      falta sai do saldo do período e a falta só é aplicada quando a regra geral está ligada,
+      <b>sempre em relação às horas 50%</b>, nunca à H.E. 100%. Com a regra geral desligada
+      (<code>para_tx_descFaltas = nao</code>), a falta é <b>perdoada</b>: não desconta de nada,
+      não vai para o banco e não gera saldo negativo. Com a regra geral ligada, ela abate
+      primeiro das horas 50% a receber (<code>pago50 + pagoBanco</code>); a sobra abate do
+      saldo positivo do banco se <code>para_tx_faltaDescontaSaldo</code> = sim e vira saldo
+      negativo se <code>para_tx_faltaNegativa</code> = sim (senão é absorvida). O valor
       efetivamente descontado e a quebra (apurado, abatido em 50%, abatido no saldo, negativo,
       absorvido e perdoado) ficam gravados no endosso.
     </p>
     <p>
       Na tela de parâmetros, <code>para_tx_descFaltas</code> aparece como
-      <b>Descontar horas por faltas não justificadas? (regra geral)</b> e liga/desliga toda a
-      regra. As três flags dependentes só ficam editáveis com ela em Sim e ficam agrupadas em
-      um bloco próprio; a primeira delas é
+      <b>Descontar horas por faltas não justificadas? (regra geral)</b> e, com <b>Não</b>,
+      perdoa as faltas; com <b>Sim</b>, liga o desconto. As duas flags dependentes só ficam
+      editáveis com ela em Sim e ficam agrupadas em um bloco próprio; a primeira delas é
       <b>Abater a sobra das faltas do saldo de horas (banco)?</b> — ela não é um segundo
       desconto da falta: só decide se a sobra, depois de esgotadas as horas 50% a receber,
       consome o saldo positivo do banco.
@@ -744,10 +745,12 @@ he50 = saldo − he100;</code></pre>
     <em>Qualquer valor aqui muda a regra do ADI 5322 — ver P08.</em></dd>
     <dt>para_tx_descFaltas</dt>
     <dd>Chave-mestra “Descontar horas por faltas não justificadas? (regra geral)”. Com
-    <code>sim</code>, cada dia sem batida de início de jornada é uma falta não justificada:
-    o dia sai do saldo do período e a jornada prevista é abatida das horas 50% a receber do
-    endosso, conforme as três flags dependentes abaixo (que só ficam editáveis com ela em
-    <code>sim</code>). A H.E. 100% não é tocada.</dd>
+    <code>nao</code> (padrão) as faltas são <b>perdoadas</b>: o dia sem batida não entra no
+    saldo do período, não desconta das horas 50% a receber, não vai para o banco e não gera
+    saldo negativo. Com <code>sim</code>, cada dia sem batida de início de jornada é uma falta
+    não justificada: o dia sai do saldo do período e a jornada prevista é abatida das horas 50%
+    a receber do endosso, conforme as duas flags dependentes abaixo (que só ficam editáveis com
+    ela em <code>sim</code>). A H.E. 100% não é tocada.</dd>
     <dt>para_tx_faltaNegativa</dt>
     <dd>“Se a sobra não couber no saldo de horas, vira saldo negativo?”. Padrão <code>sim</code>.
     Depois de abater as horas 50% a receber e o saldo positivo do banco (se permitido), o que
@@ -757,10 +760,6 @@ he50 = saldo − he100;</code></pre>
     <dd>“Abater a sobra das faltas do saldo de horas (banco)?”. Padrão <code>sim</code>. A sobra
     da falta que não couber nas horas 50% a receber abate do saldo positivo do banco de horas.
     Com <code>nao</code>, o banco não é tocado (nem positivo, nem negativo) e a sobra é absorvida.</dd>
-    <dt>para_tx_perdoarFaltas</dt>
-    <dd>“Perdoar horas de faltas não justificadas?”. Padrão <code>nao</code>. Com
-    <code>sim</code>, as faltas do período são perdoadas: não abatem horas 50% a receber, não
-    abatem o banco e não geram saldo negativo.</dd>
   </dl>
 
   <h3>Mandam no endosso</h3>
