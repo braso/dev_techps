@@ -603,7 +603,8 @@ function assinatura_integracao_enviarDocumentoParaMultiplosAssinantes(
 			"nome" => $nome,
 			"token" => $token,
 			"funcao" => $funcao,
-			"enti_nb_id" => $idEnt
+			"enti_nb_id" => $idEnt,
+			"ordem" => $ordem
 		];
 	}
 
@@ -616,7 +617,25 @@ function assinatura_integracao_enviarDocumentoParaMultiplosAssinantes(
 
 	$enviarEmail = strtolower(trim(strval($opts["enviar_email"] ?? "sim"))) !== "nao";
 	if($enviarEmail && function_exists("enviarEmailProximo")){
+		/* So quem ja pode assinar recebe o link agora. assinar.php barra quem
+		   vem depois na fila com "Aguardando assinatura anterior", entao mandar
+		   para todos de uma vez fazia a governanca receber um link que ainda nao
+		   funciona - e, pior, antes de o colaborador ter assinado. Quando chegar
+		   a vez dela, o proprio assinar.php chama enviarEmailProximo().
+
+		   O criterio e a MENOR ordem, nao "o primeiro": numa solicitacao em que
+		   todos assinam em paralelo, os signatarios vem todos com ordem 1 e
+		   todos recebem, como antes. */
+		$ordemInicial = PHP_INT_MAX;
 		foreach($destinatarios as $d){
+			$ordemInicial = min($ordemInicial, intval($d["ordem"] ?? 1));
+		}
+		$enviados = 0;
+		foreach($destinatarios as $d){
+			if(intval($d["ordem"] ?? 1) !== $ordemInicial){
+				continue;
+			}
+			$enviados++;
 			enviarEmailProximo(
 				strval($d["email"] ?? ""),
 				strval($d["nome"] ?? ""),
@@ -628,6 +647,12 @@ function assinatura_integracao_enviarDocumentoParaMultiplosAssinantes(
 				intval($d["enti_nb_id"] ?? 0)
 			);
 		}
+		/* Sem endereco nenhum: o log do servidor nao e lugar de e-mail de
+		   ninguem. O que interessa aqui e quantos sairam de quantos. */
+		error_log(sprintf(
+			"[assinatura_integracao] solicitacao %d: link enviado a %d de %d assinante(s), ordem inicial %d",
+			$idSolicitacao, $enviados, count($destinatarios), $ordemInicial
+		));
 	}
 
 	return [

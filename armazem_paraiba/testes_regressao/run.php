@@ -4983,6 +4983,32 @@ function runnerApiAdmissaoTests(array &$summary): void
         runnerAssertContains('set_exception_handler(', $rota,
             'A rota perdeu a rede de seguranca - excecao do banco volta a vazar para o cliente.');
     }, $summary);
+
+    runnerRunCase('api-admissao', 'so quem ja pode assinar recebe o link', function () use ($appDir): void {
+        $int = runnerReadFile($appDir . '/assinatura/integracao/assinatura_integracao.php');
+
+        /* A integracao mandava e-mail para TODOS os assinantes de uma vez. A
+           governanca recebia o link antes de o colaborador ter assinado e, ao
+           abrir, batia em "Aguardando assinatura anterior" - assinar.php barra
+           fora de ordem. Agora so a MENOR ordem recebe na criacao; o proximo
+           recebe de assinar.php quando chega a vez dele. O criterio e a menor
+           ordem, e nao "o primeiro da lista", para nao quebrar solicitacao em
+           que todos assinam em paralelo (todos com ordem 1). */
+        runnerAssertContains('$ordemInicial = min($ordemInicial, intval($d["ordem"] ?? 1));', $int,
+            'A integracao voltou a mandar o link para todos os assinantes de uma vez.');
+        runnerAssertContains('if(intval($d["ordem"] ?? 1) !== $ordemInicial){', $int,
+            'Sumiu o corte por ordem - a governanca volta a receber link antes da vez.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'o avanco da fila fica registrado', function () use ($appDir): void {
+        $assinar = runnerReadFile($appDir . '/assinatura/assinar.php');
+
+        /* Sem registro, "a governanca nao recebeu" nao se distingue de "o
+           sistema nao mandou" - e nao da para saber onde procurar. Sem
+           endereco nenhum no log: ele nao e lugar de e-mail de ninguem. */
+        runnerAssertContains('fila avancou, link enviado ao proximo', $assinar,
+            'O avanco da fila deixou de ser registrado.');
+    }, $summary);
 }
 
 runnerPermissaoDiariasTests($summary);

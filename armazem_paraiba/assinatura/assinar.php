@@ -846,6 +846,13 @@ if (!$ultimo) {
                 $caminhoRel,
                 intval($next["enti_nb_id"] ?? 0)
             );
+            /* Sem endereço: o log do servidor não é lugar de e-mail de ninguém.
+               Serve para saber que a fila andou — sem isso, "a governança não
+               recebeu" não dá para distinguir de "o sistema não mandou". */
+            error_log(sprintf(
+                "[assinar] solicitacao %d: fila avancou, link enviado ao proximo (funcao: %s)",
+                $idSolicitacao, trim(strval($next["funcao"] ?? "Signatário"))
+            ));
         }
     }
 } else {
