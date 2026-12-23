@@ -22,7 +22,7 @@ deployment:
     - export DEMO=/home/devtechpsgj/public_html/dev/demo
     - export TRANS_ROCHA=/home/devtechpsgj/public_html/dev/trans_rocha
     - export TECHPS=/home/devtechpsgj/public_html/dev/techps
-    - export HELENA_TRANSPORTES_LTDA=/home/devtechpsgj/public_html/dev/helena_transportes_LTDA
+    - export HELENA_TRANSPORTES_LTDA=/home/devtechpsgj/public_html/dev/helena_transportes_ltda
 
 
 
