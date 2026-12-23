@@ -582,8 +582,21 @@ if (!$jaAssinado) {
                 $rgCad = trim(strval($cad["enti_tx_rg"] ?? ""));
             }
         }
-    } elseif ($emailSolicitacao !== "" && filter_var($emailSolicitacao, FILTER_VALIDATE_EMAIL)) {
-        $em = strtolower(trim($emailSolicitacao));
+    } else {
+        /* O e-mail conferido é o DESTE assinante, não o da solicitação.
+           s.email guarda o primeiro da fila, então, numa solicitação com
+           governança, o segundo signatário sem enti_nb_id era checado contra o
+           CPF e o RG do primeiro — e nunca conseguia assinar, com a mensagem
+           de que os dados "não conferem com o cadastro". Com um assinante só os
+           dois e-mails são o mesmo, e nada muda. */
+        $emailDoAssinante = trim(strval($row["email"] ?? ""));
+        if ($emailDoAssinante === "" || !filter_var($emailDoAssinante, FILTER_VALIDATE_EMAIL)) {
+            $emailDoAssinante = $emailSolicitacao;
+        }
+        $em = strtolower(trim($emailDoAssinante));
+    }
+
+    if ($entiId <= 0 && isset($em) && $em !== "" && filter_var($em, FILTER_VALIDATE_EMAIL)) {
         // Tenta primeiro na tabela de funcionários
         $stmtCad = mysqli_prepare($conn, "SELECT enti_tx_cpf, enti_tx_rg FROM entidade WHERE LOWER(TRIM(enti_tx_email)) = ? LIMIT 1");
         if ($stmtCad) {

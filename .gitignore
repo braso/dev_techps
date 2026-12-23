@@ -65,3 +65,7 @@ docs/pop/
 /armazem_paraiba/assistente_virtual/testes/teste_api_http.php
 /armazem_paraiba/assistente_virtual/testes/teste_api_funcionario.php
 
+
+# Cache do Python dos geradores de PDF em docs/
+__pycache__/
+*.pyc

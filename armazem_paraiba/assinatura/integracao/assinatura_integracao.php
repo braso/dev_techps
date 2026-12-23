@@ -116,7 +116,13 @@ function assinatura_integracao_ensureTables(mysqli $conn): void {
 			"prazo_expiracao_dias" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN prazo_expiracao_dias INT NOT NULL DEFAULT 1",
 			"expires_at" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN expires_at DATETIME NULL",
 			"data_assinatura" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN data_assinatura DATETIME NULL",
-			"status_final" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN status_final VARCHAR(50) DEFAULT 'pendente'"
+			"status_final" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN status_final VARCHAR(50) DEFAULT 'pendente'",
+			/* As tres abaixo ja eram garantidas por assinar.php e processar_envio.php,
+			   mas nao aqui: quem chegasse pela integracao antes de abrir qualquer tela
+			   batia em "Unknown column". Os DDL sao os mesmos daqueles arquivos. */
+			"empresa_id" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN empresa_id INT NULL",
+			"salvar_documentos_empresa" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN salvar_documentos_empresa ENUM('sim','nao') NOT NULL DEFAULT 'nao'",
+			"preservar_assinaturas" => "ALTER TABLE solicitacoes_assinatura ADD COLUMN preservar_assinaturas ENUM('sim','nao') NOT NULL DEFAULT 'nao'"
 		];
 		foreach($cols as $col => $ddl){
 			$check = mysqli_query($conn, "SHOW COLUMNS FROM solicitacoes_assinatura LIKE '{$col}'");
@@ -519,10 +525,21 @@ function assinatura_integracao_enviarDocumentoParaMultiplosAssinantes(
 	$grupoEnvio = trim(strval($opts["grupo_envio"] ?? ""));
 	$prazoDias = assinatura_integracao_resolverPrazo($opts);
 
+	/* Guardar o PDF final tambem na pasta da empresa: quem decide e o assinar.php,
+	   no fim da fila, lendo estas duas colunas da solicitacao. Sem elas aqui, o
+	   documento so caia na pasta dos funcionarios, e nao havia como pedir a copia
+	   da empresa por integracao — so pela tela. */
+	$empresaId = intval($opts["empresa_id"] ?? 0);
+	$salvarEmpresa = strtolower(trim(strval($opts["salvar_documentos_empresa"] ?? "nao"))) === "sim" ? "sim" : "nao";
+	if($empresaId <= 0){
+		$salvarEmpresa = "nao";
+	}
+	$preservar = strtolower(trim(strval($opts["preservar_assinaturas"] ?? "nao"))) === "sim" ? "sim" : "nao";
+
 	$sqlInsert = "INSERT INTO solicitacoes_assinatura
-			(token, email, nome, caminho_arquivo, nome_arquivo_original, id_documento, tipo_documento_id, validar_icp, modo_envio, grupo_envio, prazo_expiracao_dias, expires_at, status)
+			(token, email, nome, caminho_arquivo, nome_arquivo_original, id_documento, tipo_documento_id, validar_icp, modo_envio, grupo_envio, empresa_id, salvar_documentos_empresa, preservar_assinaturas, prazo_expiracao_dias, expires_at, status)
 		VALUES
-			(?, ?, ?, ?, ?, ?, NULLIF(?,0), ?, ?, ?, ?, "
+			(?, ?, ?, ?, ?, ?, NULLIF(?,0), ?, ?, ?, NULLIF(?,0), ?, ?, ?, "
 		. ($prazoDias > 0 ? "DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY)" : "NULL")
 		. ", 'pendente')";
 
@@ -534,9 +551,9 @@ function assinatura_integracao_enviarDocumentoParaMultiplosAssinantes(
 	$nomePrimeiro = strval($primeiro["nome"] ?? "");
 	$emailPrimeiro = strval($primeiro["email"] ?? "");
 	if($prazoDias > 0){
-		mysqli_stmt_bind_param($stmt, "ssssssisssii", $tokenMestre, $emailPrimeiro, $nomePrimeiro, $destRel, $nomeOriginal, $idDocumento, $tipoDocumentoId, $validarIcp, $modoEnvio, $grupoEnvio, $prazoDias, $prazoDias);
+		mysqli_stmt_bind_param($stmt, "ssssssisssissii", $tokenMestre, $emailPrimeiro, $nomePrimeiro, $destRel, $nomeOriginal, $idDocumento, $tipoDocumentoId, $validarIcp, $modoEnvio, $grupoEnvio, $empresaId, $salvarEmpresa, $preservar, $prazoDias, $prazoDias);
 	} else {
-		mysqli_stmt_bind_param($stmt, "ssssssisssi", $tokenMestre, $emailPrimeiro, $nomePrimeiro, $destRel, $nomeOriginal, $idDocumento, $tipoDocumentoId, $validarIcp, $modoEnvio, $grupoEnvio, $prazoDias);
+		mysqli_stmt_bind_param($stmt, "ssssssisssissi", $tokenMestre, $emailPrimeiro, $nomePrimeiro, $destRel, $nomeOriginal, $idDocumento, $tipoDocumentoId, $validarIcp, $modoEnvio, $grupoEnvio, $empresaId, $salvarEmpresa, $preservar, $prazoDias);
 	}
 	if(!mysqli_stmt_execute($stmt)){
 		mysqli_stmt_close($stmt);

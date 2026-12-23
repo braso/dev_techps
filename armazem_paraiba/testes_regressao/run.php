@@ -4759,7 +4759,12 @@ function runnerApiFuncionariosTests(array &$summary): void
     }, $summary);
 
     runnerRunCase('api-funcionarios', 'o spread do bind_param usa array_values', function () use ($appDir): void {
-        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+        /* A rota e a biblioteca sao a mesma API: o que estes casos travam vive
+           hoje em _funcionarios_lib.php, de onde funcionarios.php e admissao.php
+           tiram o cadastro. Lidos juntos, mover codigo entre os dois nao quebra
+           o teste - so apagar a regra quebra, que e o que ele existe para pegar. */
+        $api = runnerReadFile($appDir . '/api/funcionarios.php')
+             . runnerReadFile($appDir . '/api/_funcionarios_lib.php');
 
         /* array_map preserva as chaves de texto e, no PHP 8, chave de texto no
            spread vira PARAMETRO NOMEADO: o bind_param morre com "does not
@@ -4772,7 +4777,12 @@ function runnerApiFuncionariosTests(array &$summary): void
     }, $summary);
 
     runnerRunCase('api-funcionarios', 'o contrato minimo continua de seis campos', function () use ($appDir): void {
-        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+        /* A rota e a biblioteca sao a mesma API: o que estes casos travam vive
+           hoje em _funcionarios_lib.php, de onde funcionarios.php e admissao.php
+           tiram o cadastro. Lidos juntos, mover codigo entre os dois nao quebra
+           o teste - so apagar a regra quebra, que e o que ele existe para pegar. */
+        $api = runnerReadFile($appDir . '/api/funcionarios.php')
+             . runnerReadFile($appDir . '/api/_funcionarios_lib.php');
 
         /* Mexer nesta lista muda o que a outra empresa precisa mandar. Se
            mudar de proposito, atualize tambem o api/README.md. */
@@ -4791,7 +4801,12 @@ function runnerApiFuncionariosTests(array &$summary): void
     }, $summary);
 
     runnerRunCase('api-funcionarios', 'a API recusa CPF de digitos repetidos', function () use ($appDir): void {
-        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+        /* A rota e a biblioteca sao a mesma API: o que estes casos travam vive
+           hoje em _funcionarios_lib.php, de onde funcionarios.php e admissao.php
+           tiram o cadastro. Lidos juntos, mover codigo entre os dois nao quebra
+           o teste - so apagar a regra quebra, que e o que ele existe para pegar. */
+        $api = runnerReadFile($appDir . '/api/funcionarios.php')
+             . runnerReadFile($appDir . '/api/_funcionarios_lib.php');
 
         /* O validarCPF() do sistema aceita 000.000.000-00: a sequencia passa no
            calculo dos digitos verificadores. Numa carga automatica isso entra
@@ -4804,7 +4819,12 @@ function runnerApiFuncionariosTests(array &$summary): void
     }, $summary);
 
     runnerRunCase('api-funcionarios', 'data ruim e recusada, nao virada em nulo', function () use ($appDir): void {
-        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+        /* A rota e a biblioteca sao a mesma API: o que estes casos travam vive
+           hoje em _funcionarios_lib.php, de onde funcionarios.php e admissao.php
+           tiram o cadastro. Lidos juntos, mover codigo entre os dois nao quebra
+           o teste - so apagar a regra quebra, que e o que ele existe para pegar. */
+        $api = runnerReadFile($appDir . '/api/funcionarios.php')
+             . runnerReadFile($appDir . '/api/_funcionarios_lib.php');
 
         /* Na importacao por CSV, uma data em formato americano vira null sem
            avisar: o dado some calado. Aqui paraData() devolve false e o item
@@ -4816,7 +4836,12 @@ function runnerApiFuncionariosTests(array &$summary): void
     }, $summary);
 
     runnerRunCase('api-funcionarios', 'a API gera o id quando a tabela nao tem auto_increment', function () use ($appDir): void {
-        $api = runnerReadFile($appDir . '/api/funcionarios.php');
+        /* A rota e a biblioteca sao a mesma API: o que estes casos travam vive
+           hoje em _funcionarios_lib.php, de onde funcionarios.php e admissao.php
+           tiram o cadastro. Lidos juntos, mover codigo entre os dois nao quebra
+           o teste - so apagar a regra quebra, que e o que ele existe para pegar. */
+        $api = runnerReadFile($appDir . '/api/funcionarios.php')
+             . runnerReadFile($appDir . '/api/_funcionarios_lib.php');
 
         /* Conferido no banco de desenvolvimento: entidade.enti_nb_id e chave
            primaria SEM auto_increment, e um INSERT sem o id morre com
@@ -4829,9 +4854,113 @@ function runnerApiFuncionariosTests(array &$summary): void
     }, $summary);
 }
 
+function runnerApiAdmissaoTests(array &$summary): void
+{
+    $appDir = dirname(__DIR__);
+
+    runnerRunCase('api-admissao', 'a chave e conferida antes de tocar no banco', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* Mesma regra da outra rota: na ordem inversa, uma chamada sem chave
+           abriria conexao e, com o banco fora, levaria de volta host e usuario
+           no mysqli_connect_error(). */
+        $posAuth = strpos($rota, 'hash_equals($apiKeyEsperada, $apiKey)');
+        $posDb   = strpos($rota, 'mysqli_connect(');
+        if ($posAuth === false || $posDb === false) {
+            throw new RuntimeException('Sumiu a conferencia da chave ou a conexao em api/admissao.php.');
+        }
+        if ($posAuth > $posDb) {
+            throw new RuntimeException('A rota de admissao passou a abrir o banco antes de conferir a chave.');
+        }
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'o arquivo e conferido pelos bytes, nao pela extensao', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* assinatura_integracao_validarArquivoPdfAbs() so olha a extensao, e
+           extensao e o que o cliente disser que e. Um .pdf que na verdade e
+           outra coisa entraria na fila e so quebraria na hora de assinar. */
+        runnerAssertContains("substr(\$pdfBytes, 0, 5) !== '%PDF-'", $rota,
+            'A rota de admissao parou de conferir se o arquivo e mesmo um PDF.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'o colaborador e sempre o primeiro da fila', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* Nao e preferencia: processar_finalizacao.php resolve a entidade do
+           documento pelo PRIMEIRO assinante (ORDER BY ordem ASC LIMIT 1). Com a
+           governanca na frente, o PDF assinado iria para a pasta dela em vez da
+           do recem-admitido - calado, que e o pior jeito de errar. */
+        $posColab = strpos($rota, "'ordem'      => 1,");
+        if ($posColab === false) {
+            throw new RuntimeException('O colaborador deixou de ser fixado na ordem 1 da fila de assinatura.');
+        }
+        runnerAssertContains("'ordem'      => \$i + 2,", $rota,
+            'A governanca deixou de comecar na ordem 2 - pode ter passado na frente do colaborador.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'a governanca e cadastrada com CPF e RG antes de receber o link', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* assinar.php confere CPF e RG contra entidade ou signatarios_externos
+           e, sem achar, recusa a assinatura. Governanca fora dessas duas
+           tabelas recebe o link e trava na hora de assinar. */
+        runnerAssertContains('INSERT INTO signatarios_externos', $rota,
+            'A rota parou de cadastrar a governanca - ela recebe o link e nao consegue assinar.');
+        runnerAssertContains("\$erros[] = \"Governança \" . (\$i + 1) . \": RG ausente ou curto demais.\"", $rota,
+            'O RG da governanca deixou de ser exigido na entrada.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'reenvio com a mesma referencia nao duplica a solicitacao', function () use ($appDir): void {
+        $rota = runnerReadFile($appDir . '/api/admissao.php');
+
+        /* Sem isso, um retry do cliente manda um segundo link para a mesma
+           pessoa e cria outra solicitacao do mesmo documento. */
+        runnerAssertContains('WHERE grupo_envio = ?', $rota,
+            'A rota parou de procurar a referencia ja usada - retry duplica a solicitacao.');
+        runnerAssertContains("'ja_processado'", $rota,
+            'Sumiu a resposta de referencia ja processada.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'a assinatura confere o CPF e o RG de quem esta assinando', function () use ($appDir): void {
+        $assinar = runnerReadFile($appDir . '/assinatura/assinar.php');
+
+        /* s.email guarda o PRIMEIRO da fila. Enquanto a conferencia usava esse
+           campo, o segundo signatario sem enti_nb_id - tipica governanca - era
+           checado contra o CPF e o RG do colaborador, e nunca conseguia
+           assinar: "CPF e RG informados nao conferem com o cadastro". */
+        runnerAssertContains('$emailDoAssinante = trim(strval($row["email"] ?? ""));', $assinar,
+            'A assinatura voltou a conferir CPF e RG pelo e-mail da solicitacao, nao pelo do assinante.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'a integracao grava a empresa e o pedido de copia', function () use ($appDir): void {
+        $int = runnerReadFile($appDir . '/assinatura/integracao/assinatura_integracao.php');
+
+        /* Sem esses dois campos no INSERT, o documento finalizado nunca chega a
+           pasta da empresa: assinar.php so salva la quando a solicitacao diz
+           salvar_documentos_empresa = sim e tem empresa_id. */
+        runnerAssertContains('salvar_documentos_empresa', $int,
+            'A integracao parou de gravar salvar_documentos_empresa - a copia da empresa some.');
+        runnerAssertContains('empresa_id', $int,
+            'A integracao parou de gravar empresa_id - a copia da empresa some.');
+    }, $summary);
+
+    runnerRunCase('api-admissao', 'o link de assinatura aponta para a pasta da assinatura', function () use ($appDir): void {
+        $helper = runnerReadFile($appDir . '/assinatura/email_helper.php');
+
+        /* assinatura_getBaseUrl() montava o endereco com dirname(SCRIPT_NAME).
+           Chamada de fora - pela rota /api/admissao.php - devolvia
+           ".../api/assinar_via_link.php", que nao existe, e esse endereco ia
+           assim para dentro do e-mail do colaborador. */
+        runnerAssertContains('$esteDir = str_replace("\\\\", "/", __DIR__);', $helper,
+            'A URL base da assinatura voltou a depender da pasta do script que esta rodando.');
+    }, $summary);
+}
+
 runnerPermissaoDiariasTests($summary);
 runnerPermissaoMenuCoerenteTests($summary);
 runnerApiFuncionariosTests($summary);
+runnerApiAdmissaoTests($summary);
 
 if (isset($argumentos['integration'])) {
     runnerPrintLine('Executando testes de integracao...');

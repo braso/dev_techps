@@ -71,6 +71,23 @@ function assinatura_getBaseUrl(): string {
         $dir = "";
     }
 
+    /* O link de assinatura mora nesta pasta, não na do script que está rodando.
+       Enquanto só as telas de assinatura chamavam, dirname(SCRIPT_NAME) dava no
+       mesmo lugar. Quem chama de fora — a rota /api/admissao.php — recebia
+       ".../api/assinar_via_link.php", que não existe, e o endereço ia assim para
+       dentro do e-mail. Aqui o caminho sai de __DIR__, que é a pasta da
+       assinatura, e só quando dá para resolvê-lo contra o DOCUMENT_ROOT. */
+    $esteDir = str_replace("\\", "/", __DIR__);
+    if($dir === "" || strtolower(basename($dir)) !== strtolower(basename($esteDir))){
+        $docRoot = rtrim(str_replace("\\", "/", strval($_SERVER["DOCUMENT_ROOT"] ?? "")), "/");
+        if($docRoot !== "" && stripos($esteDir, $docRoot) === 0){
+            $relativo = rtrim(substr($esteDir, strlen($docRoot)), "/");
+            if($relativo !== ""){
+                $dir = $relativo;
+            }
+        }
+    }
+
     return rtrim($proto . "://" . $host . $dir, "/");
 }
 
