@@ -975,21 +975,25 @@ JS;
 				$qtdDiasNaoJustificados = 0;
 				for ($date = $startDate; $date <= $endDate; $date->modify("+1 day")){
 					$aDetalhado = diaDetalhePonto($motorista, $date->format("Y-m-d"));
+					$ehFaltaDia = diaDetalheEhFaltaNaoJustificada($aDetalhado);
 
-					/* Falta nao justificada: o dia nao entra no saldo do periodo
-					   (o desconto e aplicado no fechamento, so sobre horas 50% e
-					   banco), mas prevista/efetiva e o aviso continuam na linha. */
-					if(diaDetalheEhFaltaNaoJustificada($aDetalhado)){
-						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($aDetalhado)], "+");
+					/* Falta nao justificada: o espelho e o retrato dia a dia do
+					   funcionario. O dia entra com o saldo negativo da jornada
+					   prevista e e somado normalmente ao periodo, de modo que os
+					   dias positivos seguintes abatem esse negativo. O desconto
+					   efetivo continua sendo aplicado uma unica vez no endosso;
+					   periodos ja endossados vem das linhas gravadas no endosso. */
+					if($ehFaltaDia){
+						$horasFalta = diaDetalheHorasFaltaNaoJustificada($aDetalhado);
+						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $horasFalta], "+");
 						$qtdDiasNaoJustificados++;
-						/* O dia de falta nao entra no saldo do periodo: com a regra
-						   geral ligada o desconto e aplicado no fechamento; desligada,
-						   a falta e perdoada (nao desconta de nada). */
-						$aDetalhado["diffSaldo"] = "00:00";
+						if($horasFalta != "00:00"){
+							$aDetalhado["diffSaldo"] = "-".$horasFalta;
+						}
 					}
 
 					// INICIO Lógica de Tolerância
-					if(!empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
+					if(!$ehFaltaDia && !empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
 						$tolerancia = intval($motorista["para_tx_tolerancia"]);
 						$saldoDiarioStr = strip_tags($aDetalhado["diffSaldo"]);
 						$parts = explode(":", $saldoDiarioStr);
@@ -1157,8 +1161,8 @@ JS;
 						<div style='font-weight: 600;'>
 							".(($descFaltasNaoJustificadas != "00:00")
 								? (!$configFalta["ativa"]
-									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — perdoadas (regra geral desligada)."
-									: "Serão descontadas {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas não justificadas (horas 50% a receber e saldo de horas).")
+									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — consideradas no saldo diário do período; serão perdoadas (regra geral desligada) no endosso."
+									: "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — consideradas no saldo diário do período; o desconto efetivo será aplicado no endosso (horas 50% a receber e saldo de horas).")
 								: "")."
 						</div>
 					</div>"

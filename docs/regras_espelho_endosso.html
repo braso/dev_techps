@@ -480,16 +480,21 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
       registra a divergência.
     </p>
     <p>
-      <b>Desconto por faltas não justificadas.</b> A regra foi definida em 21/12/2026: o dia de
-      falta sai do saldo do período e a falta só é aplicada quando a regra geral está ligada,
-      <b>sempre em relação às horas 50%</b>, nunca à H.E. 100%. Com a regra geral desligada
-      (<code>para_tx_descFaltas = nao</code>), a falta é <b>perdoada</b>: não desconta de nada,
-      não vai para o banco e não gera saldo negativo. Com a regra geral ligada, ela abate
-      primeiro das horas 50% a receber (<code>pago50 + pagoBanco</code>); a sobra abate do
-      saldo positivo do banco se <code>para_tx_faltaDescontaSaldo</code> = sim e vira saldo
-      negativo se <code>para_tx_faltaNegativa</code> = sim (senão é absorvida). O valor
-      efetivamente descontado e a quebra (apurado, abatido em 50%, abatido no saldo, negativo,
-      absorvido e perdoado) ficam gravados no endosso.
+      <b>Desconto por faltas não justificadas.</b> A regra foi definida em 21/12/2026 e ajustada em
+      25/12/2026: no <b>espelho de ponto do período ainda não endossado</b>, o dia de falta entra
+      no saldo diário com o valor negativo da jornada prevista (ex.: <code>-08:00</code>) e é
+      somado normalmente ao período — dias positivos seguintes abatem esse negativo. O
+      <b>desconto efetivo só acontece no endosso</b>: o fechamento calcula o período sem o dia de
+      falta e aplica a falta uma única vez, <b>sempre em relação às horas 50%</b>, nunca à
+      H.E. 100%. Com a regra geral desligada (<code>para_tx_descFaltas = nao</code>), a falta é
+      <b>perdoada</b> no endosso: não desconta das horas 50% a receber, não vai para o banco e
+      não gera saldo negativo (o espelho em aberto continua mostrando o saldo diário negativo e
+      avisa que será perdoada). Com a regra geral ligada, ela abate primeiro das horas 50% a
+      receber (<code>pago50 + pagoBanco</code>); a sobra abate do saldo positivo do banco se
+      <code>para_tx_faltaDescontaSaldo</code> = sim e vira saldo negativo se
+      <code>para_tx_faltaNegativa</code> = sim (senão é absorvida). O valor efetivamente
+      descontado e a quebra (apurado, abatido em 50%, abatido no saldo, negativo, absorvido e
+      perdoado) ficam gravados no endosso. Períodos já endossados não são recalculados.
     </p>
     <p>
       Na tela de parâmetros, <code>para_tx_descFaltas</code> aparece como
@@ -744,13 +749,15 @@ he50 = saldo − he100;</code></pre>
     <code>descanso</code>, <code>repouso</code>, <code>refeicao</code>, <code>mdc</code>.
     <em>Qualquer valor aqui muda a regra do ADI 5322 — ver P08.</em></dd>
     <dt>para_tx_descFaltas</dt>
-    <dd>Chave-mestra “Descontar horas por faltas não justificadas? (regra geral)”. Com
-    <code>nao</code> (padrão) as faltas são <b>perdoadas</b>: o dia sem batida não entra no
-    saldo do período, não desconta das horas 50% a receber, não vai para o banco e não gera
-    saldo negativo. Com <code>sim</code>, cada dia sem batida de início de jornada é uma falta
-    não justificada: o dia sai do saldo do período e a jornada prevista é abatida das horas 50%
-    a receber do endosso, conforme as duas flags dependentes abaixo (que só ficam editáveis com
-    ela em <code>sim</code>). A H.E. 100% não é tocada.</dd>
+    <dd>Chave-mestra “Descontar horas por faltas não justificadas? (regra geral)”. O espelho do
+    período em aberto mostra o dia da falta com saldo diário negativo e o inclui no saldo do
+    período (dias positivos seguintes abatem esse negativo). No fechamento, o endosso recalcula
+    o período sem o dia de falta e aplica a falta uma única vez: com <code>nao</code> (padrão)
+    as faltas são <b>perdoadas</b> — não desconta das horas 50% a receber, não vai para o banco
+    e não gera saldo negativo; com <code>sim</code>, cada dia sem batida de início de jornada é
+    uma falta não justificada e a jornada prevista é abatida das horas 50% a receber do endosso,
+    conforme as duas flags dependentes abaixo (que só ficam editáveis com ela em
+    <code>sim</code>). A H.E. 100% não é tocada. Períodos já endossados não são recalculados.</dd>
     <dt>para_tx_faltaNegativa</dt>
     <dd>“Se a sobra não couber no saldo de horas, vira saldo negativo?”. Padrão <code>sim</code>.
     Depois de abater as horas 50% a receber e o saldo positivo do banco (se permitido), o que

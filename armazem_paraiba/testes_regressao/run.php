@@ -896,6 +896,33 @@ function runnerEspelhoRegrasTests(array &$summary): void
             'A legenda do parametro tem de dizer que regra geral em Nao perdoa as faltas.');
     }, $summary);
 
+    runnerRunCase('desconto-faltas', 'espelho aberto mostra a falta dia a dia e o endosso segue sem dupla contagem', function () use ($appDir): void {
+        $espelho = runnerReadFile($appDir . '/espelho_ponto.php');
+        $endosso = runnerReadFile($appDir . '/cadastro_endosso.php');
+
+        $ini = strpos($espelho, '$ehFaltaDia = diaDetalheEhFaltaNaoJustificada($aDetalhado);');
+        runnerAssertTrue($ini !== false, 'O espelho precisa identificar o dia de falta.');
+        $fim = strpos($espelho, '// INICIO', $ini);
+        runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do trecho da falta no espelho.');
+        $trechoFalta = substr($espelho, $ini, $fim - $ini);
+
+        runnerAssertContains('$aDetalhado["diffSaldo"] = "-".$horasFalta;', $trechoFalta,
+            'No espelho aberto o dia de falta deve entrar com o saldo diario negativo.');
+        runnerAssertTrue(strpos($trechoFalta, '$aDetalhado["diffSaldo"] = "00:00";') === false,
+            'O espelho aberto nao pode zerar o saldo do dia de falta.');
+        runnerAssertContains('if(!$ehFaltaDia && !empty($motorista["para_tx_tolerancia"])', $espelho,
+            'A tolerancia nao pode zerar o saldo da falta no espelho.');
+        runnerAssertContains('consideradas no saldo diário do período', $espelho,
+            'A mensagem do espelho deve dizer que a falta ja entrou no saldo diario do periodo.');
+        runnerAssertContains('o desconto efetivo será aplicado no endosso', $espelho,
+            'A mensagem do espelho deve deixar o desconto efetivo para o endosso.');
+        runnerAssertContains('serão perdoadas (regra geral desligada) no endosso', $espelho,
+            'Com a regra geral desligada a mensagem deve dizer que a falta sera perdoada no endosso.');
+
+        runnerAssertContains('$row["diffSaldo"] = "00:00";', $endosso,
+            'O endosso financeiro continua zerando o dia de falta para nao descontar duas vezes.');
+    }, $summary);
+
     /* ── Leitura de endosso antigo ─────────────────────────────────────── */
 
     runnerRunCase('endosso-formato', 'a leitura de endosso antigo nao depende da lista exata de chaves', function (): void {
