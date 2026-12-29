@@ -929,16 +929,25 @@ HTML;
                     ? intval($empresaSelecionadas[0])
                     : 0;
                 if($empresaFallbackId > 0){
-                    $periodoRelEmpresa = periodoEndossoPeriodoRelatorio($empresaFallbackId, $_POST["busca_data"]);
-                    if(!empty($periodoRelEmpresa["ativo"])){
-                        $periodoRelatorioCfgFallback = $periodoRelEmpresa;
+                    $fechamentoEmpresa = periodoFechamentoEmpresaCompetencia($empresaFallbackId, $_POST["busca_data"]);
+                    if(empty($fechamentoEmpresa["inicio"]) || empty($fechamentoEmpresa["fim"])){
+                        $periodoRelEmpresa = periodoEndossoPeriodoRelatorio($empresaFallbackId, $_POST["busca_data"]);
+                        if(!empty($periodoRelEmpresa["ativo"])){
+                            $fechamentoEmpresa = [
+                                "inicio" => $periodoRelEmpresa["inicio"],
+                                "fim" => $periodoRelEmpresa["fim"]
+                            ];
+                        }
+                    }
+                    if(!empty($fechamentoEmpresa["inicio"]) && !empty($fechamentoEmpresa["fim"])){
+                        $periodoRelatorioCfgFallback = $fechamentoEmpresa;
                         $periodoRelatorio = [
-                            "dataInicio" => date("d/m", strtotime($periodoRelEmpresa["inicio"])),
-                            "dataFim" => date("d/m", strtotime($periodoRelEmpresa["fim"]))
+                            "dataInicio" => date("d/m", strtotime($fechamentoEmpresa["inicio"])),
+                            "dataFim" => date("d/m", strtotime($fechamentoEmpresa["fim"]))
                         ];
                         $periodoRelatorioFallbackDatas = [
-                            "dataInicio" => date("d/m/Y", strtotime($periodoRelEmpresa["inicio"])),
-                            "dataFim" => date("d/m/Y", strtotime($periodoRelEmpresa["fim"]))
+                            "dataInicio" => date("d/m/Y", strtotime($fechamentoEmpresa["inicio"])),
+                            "dataFim" => date("d/m/Y", strtotime($fechamentoEmpresa["fim"]))
                         ];
                     }
                 }
@@ -971,9 +980,22 @@ HTML;
             $empresaNomes = [];
             $latestMTime = 0;
             $periodoRelatorioBruto = null;
-            $periodoRelatorioCfg = (count($empresaIds) === 1)
-                ? periodoEndossoPeriodoRelatorio(intval($empresaIds[0]), $_POST["busca_data"])
-                : null;
+            $periodoRelatorioCfg = null;
+            if (count($empresaIds) === 1) {
+                $empresaIdCfg = intval($empresaIds[0]);
+                $fechamentoCfg = periodoFechamentoEmpresaCompetencia($empresaIdCfg, $_POST["busca_data"]);
+                if (!empty($fechamentoCfg["inicio"]) && !empty($fechamentoCfg["fim"])) {
+                    $periodoRelatorioCfg = $fechamentoCfg;
+                } else {
+                    $periodoRelEmpresaCfg = periodoEndossoPeriodoRelatorio($empresaIdCfg, $_POST["busca_data"]);
+                    if (!empty($periodoRelEmpresaCfg["ativo"])) {
+                        $periodoRelatorioCfg = [
+                            "inicio" => $periodoRelEmpresaCfg["inicio"],
+                            "fim" => $periodoRelEmpresaCfg["fim"]
+                        ];
+                    }
+                }
+            }
 
             foreach($empresaIds as $empresaId){
                 $aEmpresa = mysqli_fetch_assoc(query(
@@ -1022,7 +1044,7 @@ HTML;
                         "dataFim" => $dtFim ? $dtFim->format("d/m") : ""
                     ];
                 }
-                if($periodoRelatorioCfg !== null && !empty($periodoRelatorioCfg["ativo"])){
+                if($periodoRelatorioCfg !== null && !empty($periodoRelatorioCfg["inicio"]) && !empty($periodoRelatorioCfg["fim"])){
                     $periodoRelatorio = [
                         "dataInicio" => date("d/m", strtotime($periodoRelatorioCfg["inicio"])),
                         "dataFim" => date("d/m", strtotime($periodoRelatorioCfg["fim"]))
@@ -1126,7 +1148,7 @@ HTML;
                     "dataInicio" => $dtIni ? $dtIni->format("d/m") : "",
                     "dataFim" => $dtFim ? $dtFim->format("d/m") : ""
                 ];
-                if($periodoRelatorioCfgFallback !== null && !empty($periodoRelatorioCfgFallback["ativo"])){
+                if($periodoRelatorioCfgFallback !== null && !empty($periodoRelatorioCfgFallback["inicio"]) && !empty($periodoRelatorioCfgFallback["fim"])){
                     $periodoRelatorio = [
                         "dataInicio" => date("d/m", strtotime($periodoRelatorioCfgFallback["inicio"])),
                         "dataFim" => date("d/m", strtotime($periodoRelatorioCfgFallback["fim"]))

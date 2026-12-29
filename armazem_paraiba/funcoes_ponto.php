@@ -14,8 +14,12 @@ if (!function_exists('tabelaExiste')) {
         if (array_key_exists($tabela, $cache)) {
             return $cache[$tabela];
         }
-        $rs = query("SHOW TABLES LIKE ?", "s", [$tabela]);
-        $cache[$tabela] = $rs && mysqli_num_rows($rs) > 0;
+        $rs = query(
+            "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1",
+            "s",
+            [$tabela]
+        );
+        $cache[$tabela] = ($rs instanceof mysqli_result) && mysqli_num_rows($rs) > 0;
         return $cache[$tabela];
     }
 }

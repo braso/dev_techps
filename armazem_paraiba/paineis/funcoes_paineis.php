@@ -14,9 +14,143 @@ if (!function_exists('tabelaExiste')) {
         if (array_key_exists($tabela, $cache)) {
             return $cache[$tabela];
         }
-        $rs = query("SHOW TABLES LIKE ?", "s", [$tabela]);
-        $cache[$tabela] = $rs && mysqli_num_rows($rs) > 0;
+        $rs = query(
+            "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1",
+            "s",
+            [$tabela]
+        );
+        $cache[$tabela] = ($rs instanceof mysqli_result) && mysqli_num_rows($rs) > 0;
         return $cache[$tabela];
+    }
+}
+
+if (!function_exists("periodoFechamentoEmpresaCompetencia")) {
+    /**
+     * Descobre como a competencia foi fechada na empresa. Se houver endosso
+     * personalizado ativo para a competencia, usa as datas do periodo
+     * personalizado; se houver apenas endosso civil, mantem o mes civil.
+     * Sem nenhum endosso, devolve vazio para o chamador decidir pela configuracao.
+     *
+     * @return array{inicio:string,fim:string,origem:string}
+     */
+    function periodoFechamentoEmpresaCompetencia(int $empresaId, string $mesRef): array
+    {
+        $mesRef = substr(trim($mesRef), 0, 7);
+        if ($empresaId <= 0 || !preg_match('/^\d{4}-\d{2}$/', $mesRef) || !function_exists("query")) {
+            return [];
+        }
+        $rs = @query(
+            "SELECT endo_tx_periodoInicio, endo_tx_periodoFim, endo_tx_periodoRef
+               FROM endosso
+               JOIN entidade ON enti_nb_id = endo_nb_entidade
+              WHERE endo_tx_status = 'ativo'
+                AND enti_nb_empresa = ?
+                AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
+                AND DATE_FORMAT(endo_tx_mes, '%Y-%m') = ?
+              ORDER BY endo_tx_ate DESC, endo_nb_id DESC",
+            "is",
+            [$empresaId, $mesRef]
+        );
+        if (!($rs instanceof mysqli_result)) {
+            return [];
+        }
+        $temCivil = false;
+        $temPersonalizado = false;
+        $inicioPersonalizado = "";
+        $fimPersonalizado = "";
+        while ($row = mysqli_fetch_assoc($rs)) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $ehPersonalizado = !empty($row["endo_tx_periodoRef"]) || !empty($row["endo_tx_periodoInicio"]);
+            if (!$ehPersonalizado) {
+                $temCivil = true;
+                continue;
+            }
+            $temPersonalizado = true;
+            $inicio = substr(strval($row["endo_tx_periodoInicio"] ?? ""), 0, 10);
+            $fim = substr(strval($row["endo_tx_periodoFim"] ?? ""), 0, 10);
+            if ($inicioPersonalizado === ""
+                && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio)
+                && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim)) {
+                $inicioPersonalizado = $inicio;
+                $fimPersonalizado = $fim;
+            }
+        }
+        // Um mes com fechamento civil ativo continua civil (meses antigos
+        // fechados antes de a empresa adotar o periodo personalizado).
+        if ($temCivil) {
+            return [
+                "inicio" => $mesRef . "-01",
+                "fim" => date("Y-m-t", strtotime($mesRef . "-01")),
+                "origem" => "civil",
+            ];
+        }
+        if ($temPersonalizado) {
+            if ($inicioPersonalizado !== "" && $fimPersonalizado !== "") {
+                return ["inicio" => $inicioPersonalizado, "fim" => $fimPersonalizado, "origem" => "personalizado"];
+            }
+            $periodo = periodoEndossoPeriodoRelatorio($empresaId, $mesRef);
+            return ["inicio" => $periodo["inicio"], "fim" => $periodo["fim"], "origem" => "personalizado"];
+        }
+        return [];
+    }
+}
+
+if (!function_exists("periodoRelatorioNaoConformidade")) {
+    /**
+     * Intervalo efetivo do relatorio de Nao Conformidade Juridica para a
+     * competencia. Respeita como o mes foi fechado (civil ou personalizado)
+     * e limita o fim a ontem para nao apurar dia em aberto.
+     *
+     * @return array{inicio:DateTime,fim:DateTime,ativo:bool}
+     */
+    function periodoRelatorioNaoConformidade(int $empresaId, string $mesRef): array
+    {
+        $fechamento = periodoFechamentoEmpresaCompetencia($empresaId, $mesRef);
+        if (!empty($fechamento["inicio"]) && !empty($fechamento["fim"])) {
+            $inicio = new DateTime($fechamento["inicio"]);
+            $fim = new DateTime($fechamento["fim"]);
+            $ativo = ($fechamento["origem"] === "personalizado");
+        } else {
+            $periodo = periodoEndossoPeriodoRelatorio($empresaId, $mesRef);
+            $inicio = new DateTime($periodo["inicio"]);
+            $fim = new DateTime($periodo["fim"]);
+            $ativo = !empty($periodo["ativo"]);
+        }
+        $ontem = (new DateTime())->modify("-1 day");
+        if ($fim > $ontem) {
+            $fim = clone $ontem;
+        }
+        if ($fim < $inicio) {
+            $fim = clone $inicio;
+        }
+        return [
+            "inicio" => $inicio,
+            "fim" => $fim,
+            "ativo" => $ativo,
+        ];
+    }
+}
+
+if (!function_exists("contarDiasPeriodoRelatorio")) {
+    /**
+     * Quantidade de dias corridos entre duas datas d/m/Y (inclusive).
+     * Sem datas validas, cai para os dias do mes de referencia.
+     */
+    function contarDiasPeriodoRelatorio(?string $inicioBr, ?string $fimBr, string $mesFallback = ""): int
+    {
+        $inicioStr = trim((string)$inicioBr);
+        $fimStr = trim((string)$fimBr);
+        $ini = $inicioStr !== "" ? DateTime::createFromFormat("d/m/Y", $inicioStr) : false;
+        $fim = $fimStr !== "" ? DateTime::createFromFormat("d/m/Y", $fimStr) : false;
+        if ($ini && $fim && $fim >= $ini) {
+            return intval($ini->diff($fim)->days) + 1;
+        }
+        if (preg_match('/^\d{4}-\d{2}/', $mesFallback)) {
+            return intval(date("t", strtotime(substr($mesFallback, 0, 7) . "-01")));
+        }
+        return 0;
     }
 }
 
@@ -528,9 +662,15 @@ function criar_relatorio_endosso() {
 	$periodoGeralRelMisto = false;
 
 	foreach ($empresas as $empresa) {
-		$periodoRelEmpresa = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $mes->format("Y-m"));
-		$dataInicioRelEmpresa = $periodoRelEmpresa["inicio"];
-		$dataFimRelEmpresa = $periodoRelEmpresa["fim"];
+		$fechamentoRelEmpresa = periodoFechamentoEmpresaCompetencia(intval($empresa["empr_nb_id"]), $mes->format("Y-m"));
+		if (!empty($fechamentoRelEmpresa["inicio"]) && !empty($fechamentoRelEmpresa["fim"])) {
+			$dataInicioRelEmpresa = $fechamentoRelEmpresa["inicio"];
+			$dataFimRelEmpresa = $fechamentoRelEmpresa["fim"];
+		} else {
+			$periodoRelEmpresa = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $mes->format("Y-m"));
+			$dataInicioRelEmpresa = $periodoRelEmpresa["inicio"];
+			$dataFimRelEmpresa = $periodoRelEmpresa["fim"];
+		}
 		if ($periodoGeralRel === null) {
 			$periodoGeralRel = [$dataInicioRelEmpresa, $dataFimRelEmpresa];
 		} elseif ($periodoGeralRel !== [$dataInicioRelEmpresa, $dataFimRelEmpresa]) {
@@ -1157,21 +1297,14 @@ function criar_relatorio_jornada() {
 
 function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 
-	$periodoInicio = new DateTime($_POST["busca_dataMes"]."-01");
-	$periodoInicio2 = new DateTime($_POST["busca_dataMes"]."-01");
-	$hoje = new DateTime();
+	$periodoRelatorioEmpresa = periodoRelatorioNaoConformidade($idEmpresa, $_POST["busca_dataMes"]);
+	$periodoInicio = clone $periodoRelatorioEmpresa["inicio"];
+	$periodoInicio2 = clone $periodoRelatorioEmpresa["inicio"];
+	$periodoFim = clone $periodoRelatorioEmpresa["fim"];
+	$periodoFim2 = clone $periodoRelatorioEmpresa["fim"];
+	$dataCompetencia = new DateTime($_POST["busca_dataMes"]."-01");
 
-	if ($periodoInicio->format("Y-m") === $hoje->format("Y-m")) {
-		$hoje->modify("-1 day");
-		// Se for o mês atual, a data limite é o dia de hoje
-		$periodoFim = $hoje;
-		$periodoFim2 = $hoje;
-	} else {
-		$periodoFim = new DateTime($periodoInicio->format("Y-m-t"));
-		$periodoFim2 = new DateTime($periodoInicio->format("Y-m-t"));
-	}
-
-	$path = "./arquivos/nao_conformidade_juridica"."/".$periodoInicio->format("Y-m")."/".$idEmpresa;
+	$path = "./arquivos/nao_conformidade_juridica"."/".$dataCompetencia->format("Y-m")."/".$idEmpresa;
 	if (!is_dir($path)) {
 		mkdir($path, 0755, true);
 	}
@@ -1213,14 +1346,15 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 		// Fallback para tenants sem a tabela user: considera os cargos operacionais.
 		$sqlMotoristas .= " AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')";
 	}
+	$periodoFimIso = $periodoFim->format("Y-m-d");
 	$sqlMotoristas .= " AND (
-					enti_tx_admissao <= '{$periodoInicio->format("Y-m-t")}'
-					OR (enti_tx_admissao = '' AND enti_tx_dataCadastro <= '{$periodoInicio->format("Y-m-t")}')
-					OR (enti_tx_admissao IS NULL AND enti_tx_dataCadastro <= '{$periodoInicio->format("Y-m-t")}')
+					enti_tx_admissao <= '{$periodoFimIso}'
+					OR (enti_tx_admissao = '' AND enti_tx_dataCadastro <= '{$periodoFimIso}')
+					OR (enti_tx_admissao IS NULL AND enti_tx_dataCadastro <= '{$periodoFimIso}')
 				)
 				AND (
 					enti_tx_status = 'ativo'
-					OR enti_tx_desligamento > '{$periodoInicio->format("Y-m-t")}'
+					OR enti_tx_desligamento > '{$periodoFimIso}'
 				)";
 	if ($temTabelaUser && $temTabelaPerfil) {
 		$sqlMotoristas .= " AND (
@@ -1296,7 +1430,7 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 		}
 		
 		if ($_POST["busca_endossado"] == "endossado") {
-			$endossoCompleto = montarEndossoMes($periodoInicio, $motorista);
+			$endossoCompleto = montarEndossoMes($dataCompetencia, $motorista);
 			if(!empty($endossoCompleto["endo_tx_pontos"]))  {
 				foreach ($endossoCompleto["endo_tx_pontos"] as $ponto) {
 					$houveInteracao = false;
@@ -1423,12 +1557,9 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 		} else {
 			$diaPonto = [];
 
-			for ($date = $periodoInicio; $date <= $periodoFim; $date->modify("+1 day")) {
+			for ($date = clone $periodoInicio; $date <= $periodoFim; $date->modify("+1 day")) {
 				$diaPonto[] = diaDetalhePonto($motorista, $date->format("Y-m-d"));
 			}
-
-			$periodoInicio = new DateTime($_POST["busca_dataMes"]."-01");
-
 
 			if (!is_dir($path."/nao_endossado/")) {
 				mkdir($path."/nao_endossado/", 0755, true);  // Cria o diretório com permissões adequadas
@@ -1603,6 +1734,7 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 		"mdcDescanso15m"        => 0,
 		"mdcDescanso30m5h"      => 0,
 		"dataInicio"            => $periodoInicio2->format("d/m/Y"),
+		"dataFim"               => $periodoFim2->format("d/m/Y"),
 	];
 
 	$totaisEmpr["diasConformidade"] = $totalEmpresa;
@@ -1637,20 +1769,35 @@ function relatorio_nao_conformidade_juridica(int $idEmpresa) {
 }
 
 function relatorio_nao_conformidade_juridica_todas() {
-	$periodoInicio = new DateTime($_POST["busca_dataMes"]."-01");
-	$hoje = new DateTime();
-	if ($periodoInicio->format("Y-m") === $hoje->format("Y-m")) {
-		$hoje->modify("-1 day");
-		$periodoFim = $hoje;
-	} else {
-		$periodoFim = new DateTime($periodoInicio->format("Y-m-t"));
-	}
+	$mesPasta = substr(trim(strval($_POST["busca_dataMes"] ?? "")), 0, 7);
 	$dir = ($_POST["busca_endossado"] == "endossado") ? "endossado" : "nao_endossado";
 	$empresas = mysqli_fetch_all(query(
 		"SELECT empr_nb_id FROM empresa WHERE empr_tx_status = 'ativo' ORDER BY empr_tx_nome ASC;"
 	), MYSQLI_ASSOC);
+	$periodoGeralRel = null;
+	$periodoGeralMisto = false;
 	foreach ($empresas as $empresa) {
-		relatorio_nao_conformidade_juridica((int)$empresa["empr_nb_id"]);
+		$empresaId = (int)$empresa["empr_nb_id"];
+		$periodoEmp = periodoRelatorioNaoConformidade($empresaId, $_POST["busca_dataMes"]);
+		$chaveEmp = $periodoEmp["inicio"]->format("Y-m-d") . "|" . $periodoEmp["fim"]->format("Y-m-d");
+		if ($periodoGeralRel === null) {
+			$periodoGeralRel = [
+				"inicio" => $periodoEmp["inicio"]->format("Y-m-d"),
+				"fim" => $periodoEmp["fim"]->format("Y-m-d"),
+				"chave" => $chaveEmp,
+			];
+		} elseif ($periodoGeralRel["chave"] !== $chaveEmp) {
+			$periodoGeralMisto = true;
+		}
+		relatorio_nao_conformidade_juridica($empresaId);
+	}
+	if ($periodoGeralRel !== null && !$periodoGeralMisto) {
+		$dataInicioGeral = date("d/m/Y", strtotime($periodoGeralRel["inicio"]));
+		$dataFimGeral = date("d/m/Y", strtotime($periodoGeralRel["fim"]));
+	} else {
+		$periodoFallback = periodoRelatorioNaoConformidade(0, $_POST["busca_dataMes"]);
+		$dataInicioGeral = $periodoFallback["inicio"]->format("d/m/Y");
+		$dataFimGeral = $periodoFallback["fim"]->format("d/m/Y");
 	}
 	$totais = [
 		"falta"                 => 0,
@@ -1672,12 +1819,12 @@ function relatorio_nao_conformidade_juridica_todas() {
 		"mdcDescanso30m"        => 0,
 		"mdcDescanso15m"        => 0,
 		"mdcDescanso30m5h"      => 0,
-		"dataInicio"            => $periodoInicio->format("d/m/Y"),
-		"dataFim"               => $periodoFim->format("d/m/Y")
+		"dataInicio"            => $dataInicioGeral,
+		"dataFim"               => $dataFimGeral
 	];
 	foreach ($empresas as $empresa) {
 		$empresaId = (int)$empresa["empr_nb_id"];
-		$arquivo = "./arquivos/nao_conformidade_juridica/".$periodoInicio->format("Y-m")."/".$empresaId."/".$dir."/empresa_".$empresaId.".json";
+		$arquivo = "./arquivos/nao_conformidade_juridica/".$mesPasta."/".$empresaId."/".$dir."/empresa_".$empresaId.".json";
 		if (!file_exists($arquivo)) {
 			continue;
 		}
@@ -1694,7 +1841,7 @@ function relatorio_nao_conformidade_juridica_todas() {
 			}
 		}
 	}
-	$pathOut = "./arquivos/nao_conformidade_juridica/".$periodoInicio->format("Y-m")."/".$dir;
+	$pathOut = "./arquivos/nao_conformidade_juridica/".$mesPasta."/".$dir;
 	if (!is_dir($pathOut)) {
 		mkdir($pathOut, 0755, true);
 	}

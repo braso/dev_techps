@@ -4965,6 +4965,41 @@ function runnerPeriodoEndossoTests(array &$summary): void
         runnerAssertContains('periodoEndossoPeriodoRelatorio(', $exportPaineis,
             'A exportacao do painel de endosso deve usar o periodo personalizado da empresa.');
     }, $summary);
+
+    runnerRunCase('periodo-endosso', 'nao conformidade juridica segue o periodo personalizado e limita a ontem', function () use ($appDir): void {
+        require_once $appDir . '/paineis/funcoes_paineis.php';
+
+        $passado = periodoRelatorioNaoConformidade(0, '2020-02');
+        runnerAssertSame('2020-02-01', $passado['inicio']->format('Y-m-d'), 'Sem personalizacao o inicio e o dia 01 do mes.');
+        runnerAssertSame('2020-02-29', $passado['fim']->format('Y-m-d'), 'Mes passado vai ate o ultimo dia do mes.');
+        runnerAssertTrue(empty($passado['ativo']), 'Mes civil nao e periodo personalizado.');
+
+        $hoje = new DateTime();
+        $ontem = (clone $hoje)->modify('-1 day')->format('Y-m-d');
+        $mesAtual = $hoje->format('Y-m');
+        $atual = periodoRelatorioNaoConformidade(0, $mesAtual);
+        runnerAssertSame($ontem, $atual['fim']->format('Y-m-d'), 'O mes atual nao pode apurar o dia de hoje.');
+
+        runnerAssertSame(30, contarDiasPeriodoRelatorio('26/11/2026', '25/12/2026'), 'Periodo 26/11 a 25/12 tem 30 dias.');
+        runnerAssertSame(8, contarDiasPeriodoRelatorio('01/12/2026', '08/12/2026'), 'Periodo 01/12 a 08/12 tem 8 dias.');
+        runnerAssertSame(28, contarDiasPeriodoRelatorio('', '', '2026-02'), 'Sem datas, usa os dias do mes civil.');
+
+        $gerador = runnerReadFile($appDir . '/paineis/funcoes_paineis.php');
+        runnerAssertContains('periodoRelatorioNaoConformidade($idEmpresa, $_POST["busca_dataMes"])', $gerador,
+            'O gerador da NC juridica deve usar o periodo personalizado da empresa.');
+        runnerAssertContains('contarDiasPeriodoRelatorio(', $gerador,
+            'Os calculos percentuais da NC juridica devem usar os dias do periodo do relatorio.');
+        $painelNc = runnerReadFile($appDir . '/paineis/nc_juridica.php');
+        runnerAssertContains('periodoRelatorioNaoConformidade(', $painelNc,
+            'A legenda do painel de NC juridica deve usar o periodo personalizado da empresa.');
+        runnerAssertContains('contarDiasPeriodoRelatorio(', $painelNc,
+            'O painel de NC juridica deve calcular os denominadores pelos dias do periodo.');
+        $exportNc = runnerReadFile($appDir . '/paineis/export_paineis.php');
+        runnerAssertContains('periodoRelatorioNaoConformidade(', $exportNc,
+            'A exportacao da NC juridica deve exibir o periodo personalizado da empresa.');
+        runnerAssertContains('contarDiasPeriodoRelatorio(', $exportNc,
+            'A exportacao da NC juridica deve usar os dias do periodo do relatorio.');
+    }, $summary);
 }
 
 runnerPrintLine('Executando testes de funcoes puras...');
