@@ -5000,6 +5000,20 @@ function runnerPeriodoEndossoTests(array &$summary): void
         runnerAssertContains('contarDiasPeriodoRelatorio(', $exportNc,
             'A exportacao da NC juridica deve usar os dias do periodo do relatorio.');
     }, $summary);
+
+    runnerRunCase('periodo-endosso', 'espelho tem filtro de competencia sem perder o periodo manual', function () use ($appDir): void {
+        $espelho = runnerReadFile($appDir . '/espelho_ponto.php');
+        runnerAssertContains('function espelhoPeriodoCompetencia(', $espelho,
+            'O espelho deve resolver o periodo da competencia pela forma de fechamento da empresa.');
+        runnerAssertContains('"busca_competencia"', $espelho,
+            'O espelho deve oferecer o campo de competencia.');
+        runnerAssertContains('echo campo_hidden("periodo_manual", "");', $espelho,
+            'O espelho deve manter o periodo manual separado da competencia.');
+        runnerAssertContains('MASCARA_PERIODO_MES_ATUAL', $espelho,
+            'O campo de periodo especifico deve continuar disponivel no espelho.');
+        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', runnerReadFile(dirname($appDir) . '/contex20/periodo_endosso.php'),
+            'A resolucao do periodo por competencia deve considerar como o mes foi fechado.');
+    }, $summary);
 }
 
 runnerPrintLine('Executando testes de funcoes puras...');

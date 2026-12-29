@@ -860,6 +860,79 @@ if (!function_exists("periodoEndossoPontosArmazenados")) {
     }
 }
 
+if (!function_exists("periodoFechamentoEmpresaCompetencia")) {
+    /**
+     * Descobre como a competencia foi fechada na empresa. Se houver endosso
+     * personalizado ativo para a competencia, usa as datas do periodo
+     * personalizado; se houver apenas endosso civil, mantem o mes civil.
+     * Sem nenhum endosso, devolve vazio para o chamador decidir pela configuracao.
+     *
+     * @return array{inicio:string,fim:string,origem:string}
+     */
+    function periodoFechamentoEmpresaCompetencia(int $empresaId, string $mesRef): array
+    {
+        $mesRef = substr(trim($mesRef), 0, 7);
+        if ($empresaId <= 0 || !preg_match('/^\d{4}-\d{2}$/', $mesRef) || !function_exists("query")) {
+            return [];
+        }
+        $rs = @query(
+            "SELECT endo_tx_periodoInicio, endo_tx_periodoFim, endo_tx_periodoRef
+               FROM endosso
+               JOIN entidade ON enti_nb_id = endo_nb_entidade
+              WHERE endo_tx_status = 'ativo'
+                AND enti_nb_empresa = ?
+                AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
+                AND DATE_FORMAT(endo_tx_mes, '%Y-%m') = ?
+              ORDER BY endo_tx_ate DESC, endo_nb_id DESC",
+            "is",
+            [$empresaId, $mesRef]
+        );
+        if (!($rs instanceof mysqli_result)) {
+            return [];
+        }
+        $temCivil = false;
+        $temPersonalizado = false;
+        $inicioPersonalizado = "";
+        $fimPersonalizado = "";
+        while ($row = mysqli_fetch_assoc($rs)) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $ehPersonalizado = !empty($row["endo_tx_periodoRef"]) || !empty($row["endo_tx_periodoInicio"]);
+            if (!$ehPersonalizado) {
+                $temCivil = true;
+                continue;
+            }
+            $temPersonalizado = true;
+            $inicio = substr(strval($row["endo_tx_periodoInicio"] ?? ""), 0, 10);
+            $fim = substr(strval($row["endo_tx_periodoFim"] ?? ""), 0, 10);
+            if ($inicioPersonalizado === ""
+                && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio)
+                && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim)) {
+                $inicioPersonalizado = $inicio;
+                $fimPersonalizado = $fim;
+            }
+        }
+        // Um mes com fechamento civil ativo continua civil (meses antigos
+        // fechados antes de a empresa adotar o periodo personalizado).
+        if ($temCivil) {
+            return [
+                "inicio" => $mesRef . "-01",
+                "fim" => date("Y-m-t", strtotime($mesRef . "-01")),
+                "origem" => "civil",
+            ];
+        }
+        if ($temPersonalizado) {
+            if ($inicioPersonalizado !== "" && $fimPersonalizado !== "") {
+                return ["inicio" => $inicioPersonalizado, "fim" => $fimPersonalizado, "origem" => "personalizado"];
+            }
+            $periodo = periodoEndossoPeriodoRelatorio($empresaId, $mesRef);
+            return ["inicio" => $periodo["inicio"], "fim" => $periodo["fim"], "origem" => "personalizado"];
+        }
+        return [];
+    }
+}
+
 if (!function_exists("periodoEndossoIntervaloRelatorio")) {
     /**
      * Intervalo de datas (ISO Y-m-d) para a legenda do relatorio da competencia.

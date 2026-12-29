@@ -143,6 +143,63 @@
 		return [];
 	}
 
+	/**
+	 * Resolve o periodo (inicio/fim ISO) da competencia para o espelho.
+	 * Usa como a empresa fechou a competencia (civil ou personalizado);
+	 * sem endosso, cai para a configuracao de periodo da empresa.
+	 * Se houver um unico funcionario selecionado, usa a empresa dele.
+	 */
+	function espelhoPeriodoCompetencia(array $empresasIds, array $motoristasSelecionados, string $competencia): ?array{
+		$competencia = trim($competencia);
+		if(!preg_match('/^\d{4}-\d{2}$/', $competencia)){
+			return null;
+		}
+		$empresasIds = array_values(array_filter(array_map('intval', $empresasIds), function($v){ return $v > 0; }));
+		if(count($motoristasSelecionados) === 1 && function_exists("query")){
+			$idMotorista = intval($motoristasSelecionados[0]);
+			if($idMotorista > 0){
+				$rsMotorista = query("SELECT enti_nb_empresa FROM entidade WHERE enti_nb_id = ? LIMIT 1", "i", [$idMotorista]);
+				if($rsMotorista instanceof mysqli_result){
+					$rowMotorista = mysqli_fetch_assoc($rsMotorista);
+					$empresaMotorista = intval($rowMotorista["enti_nb_empresa"] ?? 0);
+					if($empresaMotorista > 0){
+						$empresasIds = [$empresaMotorista];
+					}
+				}
+			}
+		}
+		$periodos = [];
+		foreach(array_unique($empresasIds) as $empresaId){
+			$fechamento = periodoFechamentoEmpresaCompetencia($empresaId, $competencia);
+			if(empty($fechamento["inicio"]) || empty($fechamento["fim"])){
+				$periodo = periodoEndossoPeriodoRelatorio($empresaId, $competencia);
+				$fechamento = [
+					"inicio" => $periodo["inicio"],
+					"fim" => $periodo["fim"],
+					"origem" => !empty($periodo["ativo"]) ? "personalizado" : "civil"
+				];
+			}
+			if($fechamento["fim"] > date("Y-m-d")){
+				$fechamento["fim"] = date("Y-m-d");
+			}
+			if($fechamento["fim"] < $fechamento["inicio"]){
+				$fechamento["fim"] = $fechamento["inicio"];
+			}
+			$periodos[$empresaId] = $fechamento;
+		}
+		if(empty($periodos)){
+			return null;
+		}
+		$unicos = [];
+		foreach($periodos as $periodo){
+			$unicos[$periodo["inicio"]."|".$periodo["fim"]] = $periodo;
+		}
+		if(count($unicos) === 1){
+			return reset($unicos);
+		}
+		return reset($periodos);
+	}
+
 	function renderFiltroCheckboxGroup($titulo, $name, $opcoes, $selecionados, $width=3, $infoHtml="") {
 		$selecionados = normalizarFiltroArray($selecionados);
 		$selecionadosQtd = count($selecionados);
@@ -373,6 +430,40 @@
 				if(count($motoristasSelecionados) > 1 && empty($empresasIds)){
 					throw new Exception("Selecione ao menos uma Empresa para consultar múltiplos {$rotulos["funcionarioPlural"]}.");
 				}
+
+				$competencia = trim((string)($_POST["busca_competencia"] ?? ""));
+				$competenciaAuto = !empty($_POST["competencia_auto"]);
+				$periodoManual = !empty($_POST["periodo_manual"]);
+				if(!$modoProprio && $competencia !== "" && !$periodoManual){
+					if(!preg_match('/^\d{4}-\d{2}$/', $competencia)){
+						$_POST["errorFields"][] = "busca_competencia";
+						throw new Exception("Competência inválida. Informe mês e ano.");
+					}
+					if($competencia > date("Y-m")){
+						$_POST["errorFields"][] = "busca_competencia";
+						throw new Exception("Competência não pode ser posterior ao mês atual (".date("m/Y").").");
+					}
+					$periodoCompetencia = espelhoPeriodoCompetencia($empresasIds, $motoristasSelecionados, $competencia);
+					if(!empty($periodoCompetencia)){
+						$periodoAuto = [$periodoCompetencia["inicio"], $periodoCompetencia["fim"]];
+						$periodoSubmetido = $_POST["busca_periodo"] ?? [];
+						if(is_string($periodoSubmetido) && $periodoSubmetido !== ""){
+							$periodoSubmetido = array_map('trim', explode(" - ", $periodoSubmetido));
+						}
+						$usarCompetencia = $competenciaAuto || empty($periodoSubmetido) || ($periodoSubmetido === $periodoAuto);
+						if($usarCompetencia){
+							$_POST["busca_periodo"] = $periodoAuto;
+						}else{
+							// Periodo alterado manualmente depois da competencia: prevalece o periodo informado.
+							$_POST["busca_competencia"] = "";
+						}
+					}
+					$_POST["periodo_manual"] = "";
+				}elseif(!$modoProprio && $periodoManual){
+					$_POST["busca_competencia"] = "";
+					$_POST["periodo_manual"] = "";
+				}
+				$_POST["competencia_auto"] = "";
 	
 				//Conferir campos obrigatórios{
 					$camposObrig = [
@@ -411,10 +502,14 @@
 
 						//Conferir se a data de início da pesquisa está antes do cadastro do motorista{
 							$dataInicio = new DateTime($_POST["busca_periodo"][0]);
+							$dataFim = new DateTime($_POST["busca_periodo"][1]);
 							$data_cadastro = new DateTime($motorista["enti_tx_admissao"]);
-							if($dataInicio->format("Y-m") < $data_cadastro->format("Y-m")){
+							if($dataFim->format("Y-m") < $data_cadastro->format("Y-m")){
 								$_POST["errorFields"][] = "busca_periodo";
 								throw new Exception("O mês inicial deve ser posterior ou igual ao mês de admissão do {$rotulos["funcionario"]} (".$data_cadastro->format("m/Y").").");
+							}
+							if($dataInicio->format("Y-m") < $data_cadastro->format("Y-m")){
+								$_POST["busca_periodo"][0] = $data_cadastro->format("Y-m-d");
 							}
 						//}
 					}
@@ -442,6 +537,9 @@
 		}
 		if($modoProprio){
 			espelhoForcarConsultaPropria();
+		}
+		if(!$modoProprio && !array_key_exists("busca_competencia", $_POST)){
+			$_POST["busca_competencia"] = date("Y-m");
 		}
 		
 		cabecalho(empty($_POST["title"])? "Buscar Espelho de {$rotulos["modulo"]}": $_POST["title"]);
@@ -653,6 +751,27 @@
 					4
 				);
 			}else{
+				if(!empty($_POST["busca_competencia"]) && empty($_POST["periodo_manual"])){
+					$competenciaIndex = trim((string)$_POST["busca_competencia"]);
+					if(preg_match('/^\d{4}-\d{2}$/', $competenciaIndex) && $competenciaIndex <= date("Y-m")){
+						$empresasIdsIndex = array_values(array_filter(
+							array_map('intval', normalizarFiltroArray($_POST["busca_empresa"] ?? "")),
+							function($v){ return $v > 0; }
+						));
+						$motoristasIndex = normalizarFiltroArray($_POST["busca_motorista"] ?? "");
+						$periodoCompIndex = espelhoPeriodoCompetencia($empresasIdsIndex, $motoristasIndex, $competenciaIndex);
+						if(!empty($periodoCompIndex)){
+							$_POST["busca_periodo"] = [$periodoCompIndex["inicio"], $periodoCompIndex["fim"]];
+						}
+					}
+				}
+				$searchFields[] = campo_mes(
+					"Competência",
+					"busca_competencia",
+					($_POST["busca_competencia"] ?? ""),
+					2,
+					"onchange=\"aplicarCompetenciaAuto(this.form);\""
+				);
 				$searchFields[] = campo(
 					"Período", "busca_periodo",
 					(!empty($_POST["busca_periodo"])? $_POST["busca_periodo"]: [date("Y-m-01"), date("Y-m-d")]),
@@ -681,8 +800,44 @@
 		
 		echo abre_form();
 		echo campo_hidden("isAutoReload", "");
+		echo campo_hidden("competencia_auto", "");
+		echo campo_hidden("periodo_manual", "");
 		echo linha_form($searchFields);
 		echo fecha_form($b);
+		echo "<script>
+			function aplicarCompetenciaAuto(form){
+				var auto = document.getElementById('competencia_auto');
+				var manual = document.getElementById('periodo_manual');
+				if(auto){ auto.value = '1'; }
+				if(manual){ manual.value = ''; }
+				if(!form){ return; }
+				var mot = document.querySelector('input.js-filtro-hidden[data-filter-name=\"busca_motorista\"]');
+				var emp = document.querySelector('input.js-filtro-hidden[data-filter-name=\"busca_empresa\"]');
+				var podeBuscar = (!mot || mot.value.trim() !== '') && (!emp || emp.value.trim() !== '');
+				if(podeBuscar){
+					var h = document.getElementById('acao_competencia_auto');
+					if(!h){
+						h = document.createElement('input');
+						h.type = 'hidden';
+						h.id = 'acao_competencia_auto';
+						h.name = 'acao';
+						form.appendChild(h);
+					}
+					h.value = 'buscarEspelho()';
+				}
+				form.submit();
+			}
+			$(function(){
+				$(document).on('apply.daterangepicker', 'input[name=\"busca_periodo\"]', function(){
+					var comp = document.getElementById('busca_competencia');
+					if(comp){ comp.value = ''; }
+					var manual = document.getElementById('periodo_manual');
+					if(manual){ manual.value = '1'; }
+					var auto = document.getElementById('competencia_auto');
+					if(auto){ auto.value = ''; }
+				});
+			});
+		</script>";
 		echo "<script>window.espelhoPlacasFuncionarios = ".json_encode((object)$funcionariosPlacas, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).";</script>";
 		echo <<<'JS'
 		<script>(function(){
