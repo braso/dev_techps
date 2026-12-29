@@ -947,7 +947,20 @@ JS;
 				$rotulosMotorista = getRotulosPorMotorista($motorista);
 			
 			//Conferir se há dias do mês já endossados{
-				$endossoMes = montarEndossoMes($startDate, $motorista);
+				$cfgPeriodoEspelho = periodoEndossoConfigMotorista($motorista);
+				$usarPeriodoPersonalizado = !empty($cfgPeriodoEspelho["ativo"]) || periodoEndossoExisteLinhaPersonalizada($motorista);
+				$pontosArmazenadosCustom = [];
+				if($usarPeriodoPersonalizado){
+					$pontosArmazenadosCustom = periodoEndossoPontosArmazenados($motorista, $startDate->format("Y-m-d"), $endDate->format("Y-m-d"));
+					$rows = array_values($pontosArmazenadosCustom["por_data"] ?? []);
+					usort($rows, function($a, $b){
+						$da = DateTime::createFromFormat("d/m/Y", strval($a["data"] ?? ""));
+						$db = DateTime::createFromFormat("d/m/Y", strval($b["data"] ?? ""));
+						if(!$da || !$db){ return 0; }
+						return $da <=> $db;
+					});
+				}else{
+					$endossoMes = montarEndossoMes($startDate, $motorista);
 					
 					if(!empty($endossoMes)){
 						$diasEndossados = 0;
@@ -966,6 +979,7 @@ JS;
 							$startDate->modify("+{$diasEndossados} day");
 						}
 					}
+				}
 				//}
 
 				
@@ -974,6 +988,9 @@ JS;
 				$descFaltasNaoJustificadas = "00:00";
 				$qtdDiasNaoJustificados = 0;
 				for ($date = $startDate; $date <= $endDate; $date->modify("+1 day")){
+					if($usarPeriodoPersonalizado && isset($pontosArmazenadosCustom["por_data"][$date->format("d/m/Y")])){
+						continue;
+					}
 					$aDetalhado = diaDetalhePonto($motorista, $date->format("Y-m-d"));
 					$ehFaltaDia = diaDetalheEhFaltaNaoJustificada($aDetalhado);
 
@@ -992,20 +1009,8 @@ JS;
 						}
 					}
 
-					// INICIO Lógica de Tolerância
-					if(!$ehFaltaDia && !empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
-						$tolerancia = intval($motorista["para_tx_tolerancia"]);
-						$saldoDiarioStr = strip_tags($aDetalhado["diffSaldo"]);
-						$parts = explode(":", $saldoDiarioStr);
-						
-						if(count($parts) == 2){
-							$minutos = intval($parts[0]) * 60 + ($parts[0][0] == '-' ? -1 : 1) * intval($parts[1]);
-							if(abs($minutos) <= $tolerancia){
-								$aDetalhado["diffSaldo"] = "00:00";
-							}
-						}
-					}
-					// FIM Lógica de Tolerância
+					// Tolerância: zera o SALDO DIÁRIO(**) do dia dentro do limite.
+					$aDetalhado = aplicarToleranciaSaldoDiario($motorista, $aDetalhado);
 					
 					/* Descomentar ao conseguir adaptar a lógica da página de nao_conformidade para espelho_ponto
 						if(!empty($_POST["naoConformidade"])){
@@ -1123,6 +1128,8 @@ JS;
 						." WHERE endo_tx_status = 'ativo'"
 							." AND endo_nb_entidade = '".$motorista["enti_nb_id"]."'"
 							." AND endo_tx_ate < '".$_POST["busca_periodo"][0]."'"
+							." AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')"
+							." AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)"
 						." ORDER BY endo_tx_ate DESC"
 						." LIMIT 1;"
 				));
@@ -1140,7 +1147,10 @@ JS;
 				$saldoBruto = $totalResumo["diffSaldo"];
 				$saldoBruto = operarHorarios([$saldoAnterior, $totalResumo["diffSaldo"]], "+");
 
-				$saldosMotorista = "SALDOS: <br>
+				$avisoPreviaEspelho = (!empty($usarPeriodoPersonalizado) && !empty($pontosArmazenadosCustom["tem_previa"]))
+					? "<div class='alert alert-warning' style='margin:8px 0; padding:6px 10px;'>Este período possui endosso(s) parcial(is) em prévia. Pagamentos e descontos efetivos só serão aplicados no fechamento final do período.</div>"
+					: "";
+				$saldosMotorista = $avisoPreviaEspelho."SALDOS: <br>
 					<div class='table-responsive' style='display: flex; justify-content: space-between; align-items: center;'>
 						<table class='table w-auto text-xsmall bold table-bordered table-striped table-condensed flip-content table-hover compact' id='saldo'>
 							<thead>

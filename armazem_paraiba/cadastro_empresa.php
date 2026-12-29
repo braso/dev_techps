@@ -19,6 +19,12 @@
 		}
 	}
 
+	function empresa_garantirColunasPeriodo(){
+		if(function_exists("periodoEndossoGarantirColunas")){
+			periodoEndossoGarantirColunas();
+		}
+	}
+
 	function excluirEmpresa(){
 		remover("empresa",$_POST["id"]);
 		index();
@@ -297,6 +303,7 @@
 
 	function cadastrarEmpresa(){
 		empresa_garantirColunaTipoAssinatura();
+		empresa_garantirColunasPeriodo();
 
 		$camposObrig = [
 			"cnpj" => "CNPJ",
@@ -314,6 +321,42 @@
 			set_status("ERRO: ".$errorMsg);
 			visualizarCadastro();
 			exit;
+		}
+
+		$periodoAtivo = (($_POST["periodoAtivo"] ?? "nao") === "sim") ? "sim" : "nao";
+		$periodoDiaInicioRaw = trim(strval($_POST["periodoDiaInicio"] ?? ""));
+		$periodoDiaFimRaw = trim(strval($_POST["periodoDiaFim"] ?? ""));
+		$periodoInicioVigenciaRaw = trim(strval($_POST["periodoInicioVigencia"] ?? ""));
+		if($periodoInicioVigenciaRaw === "0000-00-00"){ $periodoInicioVigenciaRaw = ""; }
+		if($periodoInicioVigenciaRaw !== "" && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $periodoInicioVigenciaRaw)){
+			set_status("ERRO: Informe uma data válida de início do período personalizado.");
+			$_POST["errorFields"][] = "periodoInicioVigencia";
+			visualizarCadastro();
+			exit;
+		}
+		$periodoInicioVigencia = ($periodoInicioVigenciaRaw !== "") ? $periodoInicioVigenciaRaw : null;
+		if($periodoAtivo === "sim"){
+			$errosPeriodo = periodoEndossoValidarConfig([
+				"ativo" => true,
+				"dia_inicio" => $periodoDiaInicioRaw,
+				"dia_fim" => $periodoDiaFimRaw,
+				"inicio_vigencia" => $periodoInicioVigencia
+			]);
+			if(!empty($errosPeriodo)){
+				set_status("ERRO: ".$errosPeriodo[0]);
+				$_POST["errorFields"][] = "periodoDiaInicio";
+				$_POST["errorFields"][] = "periodoDiaFim";
+				$_POST["errorFields"][] = "periodoInicioVigencia";
+				visualizarCadastro();
+				exit;
+			}
+			$periodoDiaInicio = intval($periodoDiaInicioRaw);
+			$periodoDiaFim = intval($periodoDiaFimRaw);
+		}else{
+			$periodoDiaInicio = (is_numeric($periodoDiaInicioRaw) && intval($periodoDiaInicioRaw) >= 1 && intval($periodoDiaInicioRaw) <= 31)
+				? intval($periodoDiaInicioRaw) : null;
+			$periodoDiaFim = (is_numeric($periodoDiaFimRaw) && intval($periodoDiaFimRaw) >= 1 && intval($periodoDiaFimRaw) <= 31)
+				? intval($periodoDiaFimRaw) : null;
 		}
 
         $cnpjMatriz = mysqli_fetch_assoc(query(
@@ -356,6 +399,10 @@
 		}
 		if(empty($_POST["id"])){
 			$empresa = array_merge($empresa, [
+				"empr_tx_periodoAtivo"      => $periodoAtivo,
+				"empr_nb_periodoDiaInicio" => $periodoDiaInicio,
+				"empr_nb_periodoDiaFim"    => $periodoDiaFim,
+				"empr_dt_inicioPeriodoPersonalizado" => $periodoInicioVigencia,
 				"empr_tx_Ehmatriz"		=> $_POST["matriz"],
 				"empr_nb_parametro" 	=> $_POST["parametro"],
 				"empr_nb_cidade" 		=> $_POST["cidade"],
@@ -405,6 +452,10 @@
 			}
 		} else {
 			$empresa = array_merge($empresa, [
+				"empr_tx_periodoAtivo"      => $periodoAtivo,
+				"empr_nb_periodoDiaInicio" => $periodoDiaInicio,
+				"empr_nb_periodoDiaFim"    => $periodoDiaFim,
+				"empr_dt_inicioPeriodoPersonalizado" => $periodoInicioVigencia,
 				"empr_nb_parametro" => $_POST["parametro"],
 				"empr_nb_userAtualiza" => $_SESSION["user_nb_id"],
 				"empr_tx_dataAtualiza" => date("Y-m-d H:i:s")
@@ -565,6 +616,7 @@
 
 	function visualizarCadastro(){
 		empresa_garantirColunaTipoAssinatura();
+		empresa_garantirColunasPeriodo();
 		global $a_mod;
 
 		cabecalho("Cadastro Empresa/Filial");
@@ -721,6 +773,100 @@
 		
 		$cJornada[] = combo_bd("Parâmetros da Jornada*","parametro",($a_mod["empr_nb_parametro"]?? ""), 6, "parametro","onchange='carregarParametro(this.value)'");
 
+		$periodoAtivo = "nao";
+		$periodoDiaInicio = "";
+		$periodoDiaFim = "";
+		$periodoInicioVigencia = "";
+		if(isset($_POST["periodoAtivo"])){
+			$periodoAtivo = ($_POST["periodoAtivo"] === "sim") ? "sim" : "nao";
+			$periodoDiaInicio = $_POST["periodoDiaInicio"] ?? "";
+			$periodoDiaFim = $_POST["periodoDiaFim"] ?? "";
+			$periodoInicioVigencia = $_POST["periodoInicioVigencia"] ?? "";
+		}elseif(!empty($a_mod)){
+			$periodoAtivo = (($a_mod["empr_tx_periodoAtivo"] ?? "nao") === "sim") ? "sim" : "nao";
+			$periodoDiaInicio = $a_mod["empr_nb_periodoDiaInicio"] ?? "";
+			$periodoDiaFim = $a_mod["empr_nb_periodoDiaFim"] ?? "";
+			$periodoInicioVigencia = $a_mod["empr_dt_inicioPeriodoPersonalizado"] ?? "";
+		}
+
+		$textoPreviewPeriodo = "Desativado: o endosso continua usando o mês civil (dia 1 ao último dia do mês), exatamente como hoje.";
+		if($periodoAtivo === "sim" && $periodoDiaInicio !== "" && $periodoDiaFim !== ""){
+			$cfgPreviewPeriodo = [
+				"ativo" => true,
+				"dia_inicio" => $periodoDiaInicio,
+				"dia_fim" => $periodoDiaFim,
+				"inicio_vigencia" => $periodoInicioVigencia
+			];
+			$errosPreview = periodoEndossoValidarConfig($cfgPreviewPeriodo);
+			if(empty($errosPreview)){
+				$previewPeriodo = null;
+				$refPreview = date("Y-m");
+				if($periodoInicioVigencia !== "" && preg_match('/^\d{4}-\d{2}-\d{2}$/', $periodoInicioVigencia)){
+					$refPreview = substr($periodoInicioVigencia, 0, 7);
+					// Se a vigencia cair depois do fechamento daquele mes, a primeira
+					// competencia valida e a do mes seguinte.
+					for($i = 0; $i < 3; $i++){
+						$pTeste = periodoEndossoCalcular($cfgPreviewPeriodo, $refPreview);
+						if(empty($pTeste["erro"])){ $previewPeriodo = $pTeste; break; }
+						$refPreview = date("Y-m", strtotime($refPreview . "-01 +1 month"));
+					}
+					if(!empty($previewPeriodo) && empty($previewPeriodo["erro"])){
+						$refProx = date("Y-m", strtotime($previewPeriodo["ref"] . " +1 month"));
+						$previewProx = periodoEndossoCalcular($cfgPreviewPeriodo, $refProx);
+						$textoPreviewPeriodo = "Ativado. Início do período personalizado em "
+							. date("d/m/Y", strtotime($periodoInicioVigencia)) . ": "
+							. "competência " . date("m/Y", strtotime($previewPeriodo["ref"])) . " = "
+							. date("d/m/Y", strtotime($previewPeriodo["inicio"])) . " a "
+							. date("d/m/Y", strtotime($previewPeriodo["fim"]));
+						if(!empty($previewProx) && empty($previewProx["erro"])){
+							$textoPreviewPeriodo .= " (transição); depois "
+								. "competência " . date("m/Y", strtotime($previewProx["ref"])) . " = "
+								. date("d/m/Y", strtotime($previewProx["inicio"])) . " a "
+								. date("d/m/Y", strtotime($previewProx["fim"]));
+						}
+						$textoPreviewPeriodo .= ". Regra: dia final menor que o inicial fecha no mês da competência (ex.: 26 a 25); "
+							. "1 a 31 equivale ao mês civil; 1 a 30 é bloqueado porque deixa o dia 31 de fora.";
+					}
+				}
+				if($previewPeriodo === null){
+					$previewPeriodo = periodoEndossoCalcular($cfgPreviewPeriodo, $refPreview);
+					if(empty($previewPeriodo["erro"])){
+						$textoPreviewPeriodo = "Ativado. Exemplo na competência " . date("m/Y", strtotime($previewPeriodo["ref"])) . " (mês do fechamento): "
+							. date("d/m/Y", strtotime($previewPeriodo["inicio"])) . " a "
+							. date("d/m/Y", strtotime($previewPeriodo["fim"])) . ". "
+							. "Regra: quando o dia final é menor que o inicial, o período começa no mês anterior e termina no mês da competência "
+							. "(ex.: competência 11/2026 com 26 a 25 = 26/10/2026 a 25/11/2026); "
+							. "1 a 31 equivale ao mês civil; 1 a 30 é bloqueado porque deixa o dia 31 de fora.";
+					}
+				}
+			}else{
+				$textoPreviewPeriodo = "Atenção: " . $errosPreview[0];
+			}
+		}
+		$ehLeituraPeriodo = is_bool(strpos($_SESSION["user_tx_nivel"] ?? "", "Super Administrador"))
+			&& (!empty($input_values["Ehmatriz"]) && $input_values["Ehmatriz"] == "sim");
+		if($ehLeituraPeriodo){
+			$periodoFields = [
+				texto("Período personalizado de endosso", ($periodoAtivo === "sim" ? "Sim" : "Não"), 2),
+				texto("Dia inicial", ($periodoDiaInicio !== "" ? $periodoDiaInicio : "-"), 2),
+				texto("Dia final", ($periodoDiaFim !== "" ? $periodoDiaFim : "-"), 2),
+				texto("Início do período personalizado", ($periodoInicioVigencia !== "" ? date("d/m/Y", strtotime($periodoInicioVigencia)) : "-"), 3),
+				texto("Prévia", htmlspecialchars($textoPreviewPeriodo, ENT_QUOTES, "UTF-8"), 3)
+			];
+		}else{
+			$extrasPeriodoDia = ($periodoAtivo === "sim") ? "min='1' max='31'" : "min='1' max='31' readonly tabindex='-1' aria-disabled='true' style='background-color:#e9ecef; cursor:not-allowed;'";
+			$extrasPeriodoVigencia = ($periodoAtivo === "sim") ? "" : "readonly tabindex='-1' aria-disabled='true' style='background-color:#e9ecef; cursor:not-allowed;'";
+			$periodoFields = [
+				combo("Utilizar período personalizado de endosso?", "periodoAtivo", $periodoAtivo, 3, ["nao" => "Não", "sim" => "Sim"], "onchange='togglePeriodoPersonalizado()'"),
+				campo("Dia inicial (1-31)*", "periodoDiaInicio", $periodoDiaInicio, 2, "MASCARA_NUMERO", $extrasPeriodoDia),
+				campo("Dia final (1-31)*", "periodoDiaFim", $periodoDiaFim, 2, "MASCARA_NUMERO", $extrasPeriodoDia),
+				campo_data("Início do período personalizado", "periodoInicioVigencia", $periodoInicioVigencia, 3, $extrasPeriodoVigencia),
+				"<div id='periodoPreviewWrap' class='col-sm-12 margin-bottom-5' style='font-size:12px; color:#555; line-height:1.4;'>"
+					. htmlspecialchars($textoPreviewPeriodo, ENT_QUOTES, "UTF-8")
+				."</div>"
+			];
+		}
+
 		$file = basename(__FILE__);
 		$file = explode(".", $file);
 
@@ -776,6 +922,32 @@
 		}
 
 		echo linha_form($cJornada);
+
+		fieldset("PERÍODO DE FECHAMENTO DO ENDOSSO");
+		echo linha_form($periodoFields);
+		if(!$ehLeituraPeriodo){
+			echo
+				"<script>
+					function togglePeriodoPersonalizado(){
+						var sel = document.querySelector('[name=\"periodoAtivo\"]');
+						var ativo = !!(sel && sel.value === 'sim');
+						['periodoDiaInicio', 'periodoDiaFim', 'periodoInicioVigencia'].forEach(function(id){
+							var el = document.getElementById(id);
+							if(!el){ return; }
+							el.readOnly = !ativo;
+							el.tabIndex = ativo ? 0 : -1;
+							el.setAttribute('aria-disabled', ativo ? 'false' : 'true');
+							el.style.backgroundColor = ativo ? '' : '#e9ecef';
+							el.style.cursor = ativo ? '' : 'not-allowed';
+							var wrap = el.closest('.campo-fit-content');
+							if(wrap){ wrap.style.opacity = ativo ? '' : '0.8'; }
+						});
+					}
+					document.addEventListener('DOMContentLoaded', togglePeriodoPersonalizado);
+					if(document.readyState !== 'loading'){ togglePeriodoPersonalizado(); }
+				</script>"
+			;
+		}
 
 		echo fecha_form($botao);
 

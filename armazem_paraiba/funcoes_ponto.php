@@ -108,6 +108,36 @@ if (!function_exists('tabelaExiste')) {
 		}
 	}
 
+	if (!function_exists("aplicarToleranciaSaldoDiario")) {
+		/**
+		 * Aplica a tolerancia do parametro ao saldo diario da linha, igual ao
+		 * SALDO DIARIO(**) do espelho: qualquer saldo (positivo ou negativo)
+		 * com modulo <= tolerancia vira 00:00.
+		 *
+		 * Nao altera he50/he100 nem o restante da linha. Dia de falta nao
+		 * justificada fica de fora, porque o saldo dele e a jornada prevista
+		 * em aberto. Tolerancia ausente/zero nao corta nada.
+		 */
+		function aplicarToleranciaSaldoDiario(array $motorista, array $row, ?int $toleranciaMinutos = null): array {
+			if (diaDetalheEhFaltaNaoJustificada($row)) {
+				return $row;
+			}
+			if ($toleranciaMinutos === null) {
+				$toleranciaMinutos = !empty($motorista["para_tx_tolerancia"])
+					? intval($motorista["para_tx_tolerancia"])
+					: 0;
+			}
+			if ($toleranciaMinutos <= 0 || !isset($row["diffSaldo"])) {
+				return $row;
+			}
+			$minutos = endossoMinutosOuNulo($row["diffSaldo"]);
+			if ($minutos !== null && abs($minutos) <= $toleranciaMinutos) {
+				$row["diffSaldo"] = "00:00";
+			}
+			return $row;
+		}
+	}
+
 	if(!defined('NO_CONNECTION')){
 		include_once __DIR__."/conecta.php";
 	}
@@ -368,6 +398,64 @@ if (!function_exists('tabelaExiste')) {
 
 			foreach ($motoristas as $motorista) {
 				if (substr($motorista["enti_tx_admissao"],0,7) <= $mes->format("Y-m")) {
+					$cfgPeriodoEmpresaRel = periodoEndossoConfigEmpresa(intval($empresa["empr_nb_id"]));
+					if(!empty($cfgPeriodoEmpresaRel["ativo"])){
+						$periodoRel = periodoEndossoCalcular($cfgPeriodoEmpresaRel, $mes->format("Y-m"));
+						$linhasPeriodoRel = empty($periodoRel["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoRel["ref"]) : [];
+						if(!empty($linhasPeriodoRel)){
+							$montadoRel = periodoEndossoMontar($motorista, $mes->format("Y-m"));
+							$statusEndossoRel = "N";
+							if(!empty($montadoRel)){
+								$statusEndossoRel = strval($montadoRel["_status"] ?? "EP");
+							}
+							$statusEndossos[$statusEndossoRel]++;
+							$zerosRel = [
+								"jornadaPrevista" => "00:00", "jornadaEfetiva" => "00:00",
+								"he50APagar" => "00:00", "he100APagar" => "00:00",
+								"adicionalNoturno" => "00:00", "esperaIndenizada" => "00:00",
+								"saldoPeriodo" => "00:00", "saldoFinal" => "00:00"
+							];
+							$saldoAnteriorRel = "00:00";
+							if(!empty($periodoRel["inicio"])){
+								$saldoAnteriorRel = periodoEndossoSaldoAnteriorOficial($motorista, $periodoRel["inicio"]);
+							}
+							$totaisRel = $zerosRel;
+							$totaisRel["saldoFinal"] = $saldoAnteriorRel;
+							if($statusEndossoRel === "E" && !empty($montadoRel["totalResumo"])){
+								$trRel = $montadoRel["totalResumo"];
+								$saldoAnteriorRel = strval($trRel["saldoAnterior"] ?? $saldoAnteriorRel);
+								$totaisRel = [
+									"jornadaPrevista" => strval($trRel["jornadaPrevista"] ?? "00:00"),
+									"jornadaEfetiva" => strval($trRel["diffJornadaEfetiva"] ?? "00:00"),
+									"he50APagar" => strval($trRel["he50APagar"] ?? "00:00"),
+									"he100APagar" => strval($trRel["he100APagar"] ?? "00:00"),
+									"adicionalNoturno" => strval($trRel["adicionalNoturno"] ?? "00:00"),
+									"esperaIndenizada" => strval($trRel["esperaIndenizada"] ?? "00:00"),
+									"saldoPeriodo" => strval($trRel["diffSaldo"] ?? "00:00"),
+									"saldoFinal" => strval($trRel["saldoFinal"] ?? "00:00"),
+								];
+							}
+							$row = [
+								"idMotorista" => $motorista["enti_nb_id"],
+								"matricula" => $motorista["enti_tx_matricula"],
+								"nome" => $motorista["enti_tx_nome"],
+								"ocupacao" => $motorista["enti_tx_ocupacao"],
+								"statusEndosso" => $statusEndossoRel,
+								"jornadaPrevista" => $totaisRel["jornadaPrevista"],
+								"jornadaEfetiva" => $totaisRel["jornadaEfetiva"],
+								"he50APagar" => $totaisRel["he50APagar"],
+								"he100APagar" => $totaisRel["he100APagar"],
+								"adicionalNoturno" => $totaisRel["adicionalNoturno"],
+								"esperaIndenizada" => $totaisRel["esperaIndenizada"],
+								"saldoAnterior" => $saldoAnteriorRel,
+								"saldoPeriodo" => $totaisRel["saldoPeriodo"],
+								"saldoFinal" => $totaisRel["saldoFinal"]
+							];
+							file_put_contents($path."/".$motorista["enti_tx_matricula"].".json", json_encode($row, JSON_UNESCAPED_UNICODE));
+							$rows[] = $row;
+							continue;
+						}
+					}
 					$endossos = mysqli_fetch_all(query(
 						"SELECT * FROM endosso"
 							. " WHERE endo_tx_status = 'ativo'"
@@ -394,6 +482,8 @@ if (!function_exists('tabelaExiste')) {
 					$ultimoEndosso = mysqli_fetch_assoc(query(
 						"SELECT endo_tx_filename FROM endosso"
 							. " WHERE endo_tx_status = 'ativo'"
+							. " AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')"
+							. " AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)"
 							. " AND endo_tx_ate < '".$mes->format("Y-m-01")."'"
 							. " AND endo_nb_entidade = '".$motorista["enti_nb_id"]."'"
 							. " ORDER BY endo_tx_ate DESC"
@@ -1990,6 +2080,10 @@ if (!function_exists('tabelaExiste')) {
 	}
 
 	function montarEndossoMes(DateTime $dateMes, array $aMotorista): array{
+		$endossoPersonalizado = periodoEndossoMontar($aMotorista, $dateMes->format("Y-m"));
+		if(!empty($endossoPersonalizado)){
+			return $endossoPersonalizado;
+		}
 		$month = intval($dateMes->format("m"));
 		$year = intval($dateMes->format("Y"));
 		

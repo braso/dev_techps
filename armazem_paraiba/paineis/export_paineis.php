@@ -99,6 +99,16 @@ function gerarPainelEndosso() {
     }
 
     if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
+        $periodoRelEmpresa = periodoEndossoPeriodoRelatorio(intval($_POST["empresa"]), $_POST["busca_data"]);
+        if (!empty($periodoRelEmpresa["ativo"])) {
+            $periodoRelatorio = [
+                "dataInicio" => date("d/m", strtotime($periodoRelEmpresa["inicio"])),
+                "dataFim" => date("d/m", strtotime($periodoRelEmpresa["fim"]))
+            ];
+        }
+    }
+
+    if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
         //Painel dos endossos dos motoristas de uma empresa específica
         $empresa = mysqli_fetch_assoc(query(
             "SELECT * FROM empresa
@@ -166,6 +176,13 @@ function gerarPainelEndosso() {
                 "dataInicio" => $dtIni ? $dtIni->format("d/m") : "",
                 "dataFim" => $dtFim ? $dtFim->format("d/m") : ""
             ];
+            $periodoRelCfg = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $_POST["busca_data"]);
+            if (!empty($periodoRelCfg["ativo"])) {
+                $periodoRelatorio = [
+                    "dataInicio" => date("d/m", strtotime($periodoRelCfg["inicio"])),
+                    "dataFim" => date("d/m", strtotime($periodoRelCfg["fim"]))
+                ];
+            }
 
             $motoristas = [];
             foreach ($arquivos as $arquivo) {

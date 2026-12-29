@@ -99,20 +99,8 @@ $rows = [];
 for ($f2 = 0; $f2 < count($endossoCompleto["endo_tx_pontos"]); $f2++) {
     $aDetalhado = $endossoCompleto["endo_tx_pontos"][$f2];
 
-    // INICIO Lógica de Tolerância
-    if(!empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
-        $tolerancia = intval($motorista["para_tx_tolerancia"]);
-        $saldoDiarioStr = strip_tags($aDetalhado["diffSaldo"]);
-        $parts = explode(":", $saldoDiarioStr);
-        
-        if(count($parts) == 2){
-            $minutos = intval($parts[0]) * 60 + ($parts[0][0] == '-' ? -1 : 1) * intval($parts[1]);
-            if(abs($minutos) <= $tolerancia){
-                $aDetalhado["diffSaldo"] = "00:00";
-            }
-        }
-    }
-    // FIM Lógica de Tolerância
+    // Tolerância do SALDO DIÁRIO(**) (mesma regra do espelho)
+    $aDetalhado = aplicarToleranciaSaldoDiario($motorista, $aDetalhado);
 
     array_shift($aDetalhado);
     array_splice($aDetalhado, 10, 1); //Retira a coluna de "Jornada"

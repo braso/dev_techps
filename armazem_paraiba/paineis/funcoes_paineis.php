@@ -225,6 +225,66 @@ function criar_relatorio_saldo() {
 		];
 
 		foreach ($motoristas as $motorista) {
+			$cfgPeriodoSaldo = periodoEndossoConfigEmpresa(intval($empresa["empr_nb_id"]));
+			if(!empty($cfgPeriodoSaldo["ativo"])){
+				$mesRefSaldo = $dataMes->format("Y-m");
+				$periodoSaldo = periodoEndossoCalcular($cfgPeriodoSaldo, $mesRefSaldo);
+				$linhasPeriodoSaldo = empty($periodoSaldo["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoSaldo["ref"]) : [];
+				if(!empty($linhasPeriodoSaldo)){
+					$montadoSaldo = periodoEndossoMontar($motorista, $mesRefSaldo);
+					$statusEndosso = strval($montadoSaldo["_status"] ?? "EP");
+					$statusEndossos[$statusEndosso]++;
+					$zerosSaldo = [
+						"jornadaPrevista" => "00:00", "jornadaEfetiva" => "00:00",
+						"HESemanal" => "00:00", "HESabado" => "00:00",
+						"adicionalNoturno" => "00:00", "esperaIndenizada" => "00:00",
+						"saldoPeriodo" => "00:00"
+					];
+					$saldoAnterior = !empty($periodoSaldo["inicio"])
+						? periodoEndossoSaldoAnteriorOficial($motorista, $periodoSaldo["inicio"]) : "00:00";
+					$saldoFinal = $saldoAnterior;
+					$totaisSaldo = $zerosSaldo;
+					if($statusEndosso === "E" && !empty($montadoSaldo["totalResumo"])){
+						$trS = $montadoSaldo["totalResumo"];
+						$saldoAnterior = strval($trS["saldoAnterior"] ?? $saldoAnterior);
+						$totaisSaldo = [
+							"jornadaPrevista" => strval($trS["jornadaPrevista"] ?? "00:00"),
+							"jornadaEfetiva" => strval($trS["diffJornadaEfetiva"] ?? "00:00"),
+							"HESemanal" => strval($trS["he50"] ?? "00:00"),
+							"HESabado" => strval($trS["he100"] ?? "00:00"),
+							"adicionalNoturno" => strval($trS["adicionalNoturno"] ?? "00:00"),
+							"esperaIndenizada" => strval($trS["esperaIndenizada"] ?? "00:00"),
+							"saldoPeriodo" => strval($trS["diffSaldo"] ?? "00:00"),
+						];
+						$saldoFinal = strval($trS["saldoFinal"] ?? $saldoAnterior);
+					}
+					$row = [
+						"idMotorista" => $motorista["enti_nb_id"],
+						"matricula" => $motorista["enti_tx_matricula"],
+						"ocupacao" => $motorista["enti_tx_ocupacao"],
+						"tipoOperacao" => $motorista["enti_tx_tipoOperacao"],
+						"tipoOperacaoNome" => (!empty($motorista["oper_tx_nome"]) ? $motorista["oper_tx_nome"] : "Sem Cargo"),
+						"nome" => $motorista["enti_tx_nome"],
+						"statusEndosso" => $statusEndosso,
+						"jornadaPrevista" => $totaisSaldo["jornadaPrevista"],
+						"jornadaEfetiva" => $totaisSaldo["jornadaEfetiva"],
+						"HESemanal" => $totaisSaldo["HESemanal"],
+						"HESabado" => $totaisSaldo["HESabado"],
+						"adicionalNoturno" => $totaisSaldo["adicionalNoturno"],
+						"esperaIndenizada" => $totaisSaldo["esperaIndenizada"],
+						"saldoAnterior" => $saldoAnterior,
+						"saldoPeriodo" => $totaisSaldo["saldoPeriodo"],
+						"saldoFinal" => $saldoFinal,
+						"setor" => $motorista["enti_setor_id"],
+						"setorNome" => $motorista["grup_tx_nome"],
+						"subsetor" => $motorista["enti_subSetor_id"],
+						"subsetorNome" => $motorista["sbgr_tx_nome"]
+					];
+					file_put_contents($path."/".$motorista["enti_nb_id"].".json", json_encode($row, JSON_UNESCAPED_UNICODE));
+					$rows[] = $row;
+					continue;
+				}
+			}
 
 			//Status Endosso{
 			$endossos = mysqli_fetch_all(query(
@@ -260,6 +320,8 @@ function criar_relatorio_saldo() {
 			$ultimoEndosso = mysqli_fetch_assoc(query(
 				"SELECT endo_tx_filename FROM endosso"
 					." WHERE endo_tx_status = 'ativo'"
+						." AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')"
+						." AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)"
 						." AND endo_nb_entidade = '".$motorista["enti_nb_id"]."'"
 						." AND endo_tx_ate < '".$dataMes->format("Y-m-d")."'"
 					." ORDER BY endo_tx_ate DESC"
@@ -292,6 +354,7 @@ function criar_relatorio_saldo() {
 
 			for ($dia = new DateTime($dataMes->format("Y-m-d")); $dia <= $dataFim; $dia->modify("+1 day")) {
 				$diaPonto = diaDetalhePonto($motorista, $dia->format("Y-m-d"));
+				$diaPonto = aplicarToleranciaSaldoDiario($motorista, $diaPonto);
 				
 				//Formatando informações{
 				foreach (array_keys($diaPonto) as $f) {
@@ -461,7 +524,18 @@ function criar_relatorio_endosso() {
 		"qtdMotoristas" => 0
 	];
 
+	$periodoGeralRel = null;
+	$periodoGeralRelMisto = false;
+
 	foreach ($empresas as $empresa) {
+		$periodoRelEmpresa = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $mes->format("Y-m"));
+		$dataInicioRelEmpresa = $periodoRelEmpresa["inicio"];
+		$dataFimRelEmpresa = $periodoRelEmpresa["fim"];
+		if ($periodoGeralRel === null) {
+			$periodoGeralRel = [$dataInicioRelEmpresa, $dataFimRelEmpresa];
+		} elseif ($periodoGeralRel !== [$dataInicioRelEmpresa, $dataFimRelEmpresa]) {
+			$periodoGeralRelMisto = true;
+		}
 		$path = "./arquivos/endossos"."/".$mes->format("Y-m")."/".$empresa["empr_nb_id"];
 		if (!is_dir($path)) {
 			mkdir($path, 0755, true);
@@ -520,6 +594,68 @@ function criar_relatorio_endosso() {
 		];
 		foreach ($motoristas as $motorista) {
 			if (substr($motorista["enti_tx_admissao"], 0, 7) <= $mes->format("Y-m")) {
+				$cfgPeriodoEndosso = periodoEndossoConfigEmpresa(intval($empresa["empr_nb_id"]));
+				if(!empty($cfgPeriodoEndosso["ativo"])){
+					$mesRefEndosso = $mes->format("Y-m");
+					$periodoEndosso = periodoEndossoCalcular($cfgPeriodoEndosso, $mesRefEndosso);
+					$linhasPeriodoEndosso = empty($periodoEndosso["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoEndosso["ref"]) : [];
+					if(!empty($linhasPeriodoEndosso)){
+						$montadoEndosso = periodoEndossoMontar($motorista, $mesRefEndosso);
+						$statusEndosso = strval($montadoEndosso["_status"] ?? "EP");
+						$statusEndossos[$statusEndosso]++;
+						$zerosEndosso = [
+							"jornadaPrevista" => "00:00", "jornadaEfetiva" => "00:00",
+							"he50APagar" => "00:00", "he100APagar" => "00:00",
+							"adicionalNoturno" => "00:00", "esperaIndenizada" => "00:00",
+							"saldoPeriodo" => "00:00", "saldoFinal" => "00:00"
+						];
+						$saldoAnterior = !empty($periodoEndosso["inicio"])
+							? periodoEndossoSaldoAnteriorOficial($motorista, $periodoEndosso["inicio"]) : "00:00";
+						$totaisMot = $zerosEndosso;
+						$totaisMot["saldoFinal"] = $saldoAnterior;
+						if($statusEndosso === "E" && !empty($montadoEndosso["totalResumo"])){
+							$trE = $montadoEndosso["totalResumo"];
+							$saldoAnterior = strval($trE["saldoAnterior"] ?? $saldoAnterior);
+							$totaisMot = [
+								"jornadaPrevista" => strval($trE["jornadaPrevista"] ?? "00:00"),
+								"jornadaEfetiva" => strval($trE["diffJornadaEfetiva"] ?? "00:00"),
+								"he50APagar" => strval($trE["he50APagar"] ?? "00:00"),
+								"he100APagar" => strval($trE["he100APagar"] ?? "00:00"),
+								"adicionalNoturno" => strval($trE["adicionalNoturno"] ?? "00:00"),
+								"esperaIndenizada" => strval($trE["esperaIndenizada"] ?? "00:00"),
+								"saldoPeriodo" => strval($trE["diffSaldo"] ?? "00:00"),
+								"saldoFinal" => strval($trE["saldoFinal"] ?? "00:00"),
+							];
+						}
+						$row = [
+							"idMotorista" => $motorista["enti_nb_id"],
+							"matricula" => $motorista["enti_tx_matricula"],
+							"nome" => $motorista["enti_tx_nome"],
+							"ocupacao" => $motorista["enti_tx_ocupacao"],
+							"tipoOperacao" => $motorista["enti_tx_tipoOperacao"],
+							"tipoOperacaoNome" => (!empty($motorista["oper_tx_nome"]) ? $motorista["oper_tx_nome"] : "Sem Cargo"),
+							"statusEndosso" => $statusEndosso,
+							"jornadaPrevista" => $totaisMot["jornadaPrevista"],
+							"jornadaEfetiva" => $totaisMot["jornadaEfetiva"],
+							"he50APagar" => $totaisMot["he50APagar"],
+							"he100APagar" => $totaisMot["he100APagar"],
+							"adicionalNoturno" => $totaisMot["adicionalNoturno"],
+							"esperaIndenizada" => $totaisMot["esperaIndenizada"],
+							"saldoAnterior" => $saldoAnterior,
+							"saldoPeriodo" => $totaisMot["saldoPeriodo"],
+							"saldoFinal" => $totaisMot["saldoFinal"],
+							"setor" => $motorista["enti_setor_id"],
+							"setorNome" => $motorista["grup_tx_nome"],
+							"subsetor" => $motorista["enti_subSetor_id"],
+							"subsetorNome" => $motorista["sbgr_tx_nome"],
+							"inicioEscala" => "",
+							"fimEscala" => ""
+						];
+						file_put_contents($path."/".$motorista["enti_nb_id"].".json", json_encode($row, JSON_UNESCAPED_UNICODE));
+						$rows[] = $row;
+						continue;
+					}
+				}
 				$endossos = mysqli_fetch_all(query(
 					"SELECT * FROM endosso"
 						." WHERE endo_tx_status = 'ativo'"
@@ -648,8 +784,8 @@ function criar_relatorio_endosso() {
 
 			$empresa["totais"] = $totaisEmpr;
 			$empresa["qtdMotoristas"] = count($motoristas);
-			$empresa["dataInicio"] = $mes->format("01/m/Y");
-			$empresa["dataFim"] = $mes->format("t/m/Y");
+			$empresa["dataInicio"] = date("d/m/Y", strtotime($dataInicioRelEmpresa));
+			$empresa["dataFim"] = date("d/m/Y", strtotime($dataFimRelEmpresa));
 			if(array_sum(array_values($statusEndossos)) == 0){
 			    $empresa["percEndossado"] = 0;
 			}else{
@@ -660,16 +796,22 @@ function criar_relatorio_endosso() {
 		file_put_contents($path."/empresa_".$empresa["empr_nb_id"].".json", json_encode($empresa));
 	}
 
+	$dataInicioRelGeral = ($periodoGeralRel !== null && !$periodoGeralRelMisto)
+		? date("d/m/Y", strtotime($periodoGeralRel[0]))
+		: $mes->format("01/m/Y");
+	$dataFimRelGeral = ($periodoGeralRel !== null && !$periodoGeralRelMisto)
+		? date("d/m/Y", strtotime($periodoGeralRel[1]))
+		: $mes->format("t/m/Y");
 	$pathGeral = "./arquivos/endossos"."/".$mes->format("Y-m");
 	if (empty($_POST["empresa"])) {
-		$totaisEmpresas["dataInicio"] = $mes->format("01/m/Y");
-		$totaisEmpresas["dataFim"] = $mes->format("t/m/Y");
+		$totaisEmpresas["dataInicio"] = $dataInicioRelGeral;
+		$totaisEmpresas["dataFim"] = $dataFimRelGeral;
 		file_put_contents($pathGeral."/empresas.json", json_encode($totaisEmpresas));
 	} else {
 		if (!file_exists($pathGeral."/empresas.json")) {
 			$totaisEmpresas = [
-				"dataInicio" => $mes->format("01/m/Y"),
-				"dataFim" => $mes->format("t/m/Y")
+				"dataInicio" => $dataInicioRelGeral,
+				"dataFim" => $dataFimRelGeral
 			];
 			file_put_contents($pathGeral."/empresas.json", json_encode($totaisEmpresas));
 		} else {

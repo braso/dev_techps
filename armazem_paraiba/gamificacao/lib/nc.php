@@ -47,9 +47,11 @@ if (!function_exists('gam_nc_gerar_para_apuracao')) {
             "SELECT COUNT(*) AS total FROM endosso
               WHERE endo_tx_status = 'ativo'
                 AND endo_nb_empresa = ?
-                AND endo_tx_de >= ? AND endo_tx_ate <= ?",
+                AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')
+                AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
+                AND (endo_tx_mes = ? OR (endo_tx_periodoRef IS NOT NULL AND endo_tx_periodoRef = ?))",
             "iss",
-            [$empresaId, $inicio, $fim]
+            [$empresaId, $inicio, $inicio]
         );
         $totalEndossos = $rsEndossos ? intval(mysqli_fetch_assoc($rsEndossos)["total"] ?? 0) : 0;
 
@@ -60,14 +62,16 @@ if (!function_exists('gam_nc_gerar_para_apuracao')) {
                LEFT JOIN endosso es
                  ON es.endo_nb_entidade = p.gpa_nb_entidade
                 AND es.endo_tx_status = 'ativo'
-                AND es.endo_tx_de >= ? AND es.endo_tx_ate <= ?
+                AND (es.endo_tx_tipo IS NULL OR es.endo_tx_tipo = 'final')
+                AND (es.endo_nb_consolidadoEm IS NULL OR es.endo_nb_consolidadoEm = 0)
+                AND (es.endo_tx_mes = ? OR (es.endo_tx_periodoRef IS NOT NULL AND es.endo_tx_periodoRef = ?))
               WHERE p.gpa_nb_programa = ?
                 AND p.gpa_tx_status = 'ativo'
                 AND e.enti_nb_empresa = ?
                 AND (p.gpa_dt_saida IS NULL OR p.gpa_dt_saida >= ?)
                 AND es.endo_nb_id IS NULL",
             "ssiis",
-            [$inicio, $fim, $programaId, $empresaId, $inicio]
+            [$inicio, $inicio, $programaId, $empresaId, $inicio]
         );
         $semEndosso = $rsSemEndosso ? intval(mysqli_fetch_assoc($rsSemEndosso)["total"] ?? 0) : 0;
 
