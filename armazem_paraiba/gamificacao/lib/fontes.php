@@ -6,25 +6,80 @@
  * normaliza o dado para o motor de apuração.
  */
 
-if (!function_exists('gam_fonte_intervalo')) {
+if (!function_exists('gam_fonte_intervalo_empresa')) {
     /**
-     * Intervalo fechado da competência (AAAA-MM).
+     * Intervalo de datas civis da competência para a empresa.
      *
-     * @return array{inicio:string, fim:string}
+     * Usa a mesma regra do espelho e dos relatórios: respeita o período
+     * personalizado da empresa quando a competência já está na vigência (ou
+     * foi fechada com ele) e mantém o mês civil quando ainda não entrou no
+     * período personalizado.
+     *
+     * @return array{inicio:string, fim:string, origem:string}
      */
-    function gam_fonte_intervalo(string $competencia): array
+    function gam_fonte_intervalo_empresa(int $empresaId, string $competencia): array
     {
         $competencia = gam_competencia_parse($competencia);
         if ($competencia === "") {
             $competencia = gam_competencia_atual();
         }
-        $inicio = new DateTime($competencia . "-01 00:00:00");
-        $fim = new DateTime($competencia . "-01 00:00:00");
-        $fim->modify("last day of this month");
-        $fim->setTime(23, 59, 59);
+        $inicio = $competencia . "-01";
+        $fim = date("Y-m-t", strtotime($inicio));
+        if ($empresaId <= 0) {
+            return ["inicio" => $inicio, "fim" => $fim, "origem" => "civil"];
+        }
+
+        if (!function_exists("periodoFechamentoEmpresaCompetencia") || !function_exists("periodoEndossoPeriodoRelatorio")) {
+            $arquivo = dirname(__DIR__, 3) . "/contex20/periodo_endosso.php";
+            if (is_file($arquivo)) {
+                require_once $arquivo;
+            }
+        }
+
+        if (function_exists("periodoFechamentoEmpresaCompetencia")) {
+            $fechamento = periodoFechamentoEmpresaCompetencia($empresaId, $competencia);
+            $inicioFechamento = substr(strval($fechamento["inicio"] ?? ""), 0, 10);
+            $fimFechamento = substr(strval($fechamento["fim"] ?? ""), 0, 10);
+            if ($inicioFechamento !== "" && $fimFechamento !== "") {
+                return [
+                    "inicio" => $inicioFechamento,
+                    "fim" => $fimFechamento,
+                    "origem" => strval($fechamento["origem"] ?? "personalizado"),
+                ];
+            }
+        }
+
+        if (function_exists("periodoEndossoPeriodoRelatorio")) {
+            $periodo = periodoEndossoPeriodoRelatorio($empresaId, $competencia);
+            $inicioPeriodo = substr(strval($periodo["inicio"] ?? ""), 0, 10);
+            $fimPeriodo = substr(strval($periodo["fim"] ?? ""), 0, 10);
+            if ($inicioPeriodo !== "" && $fimPeriodo !== "") {
+                return [
+                    "inicio" => $inicioPeriodo,
+                    "fim" => $fimPeriodo,
+                    "origem" => !empty($periodo["ativo"]) ? "personalizado" : "civil",
+                ];
+            }
+        }
+
+        return ["inicio" => $inicio, "fim" => $fim, "origem" => "civil"];
+    }
+}
+
+if (!function_exists('gam_fonte_intervalo')) {
+    /**
+     * Intervalo fechado da competência (AAAA-MM), com horário para os filtros
+     * de ponto e assinatura. Quando a empresa é informada, respeita o período
+     * de fechamento personalizado dela.
+     *
+     * @return array{inicio:string, fim:string}
+     */
+    function gam_fonte_intervalo(string $competencia, int $empresaId = 0): array
+    {
+        $periodo = gam_fonte_intervalo_empresa($empresaId, $competencia);
         return [
-            "inicio" => $inicio->format("Y-m-d H:i:s"),
-            "fim" => $fim->format("Y-m-d H:i:s"),
+            "inicio" => $periodo["inicio"] . " 00:00:00",
+            "fim" => $periodo["fim"] . " 23:59:59",
         ];
     }
 }
@@ -39,7 +94,7 @@ if (!function_exists('gam_fonte_ajustes_puniveis')) {
     function gam_fonte_ajustes_puniveis(int $entidadeId, string $competencia, int $empresaId = 0, array $filtro = []): array
     {
         $rs = query(
-            "SELECT enti_tx_matricula FROM entidade WHERE enti_nb_id = ? LIMIT 1",
+            "SELECT enti_tx_matricula, enti_nb_empresa FROM entidade WHERE enti_nb_id = ? LIMIT 1",
             "i",
             [$entidadeId]
         );
@@ -54,7 +109,8 @@ if (!function_exists('gam_fonte_ajustes_puniveis')) {
             ];
         }
 
-        $intervalo = gam_fonte_intervalo($competencia);
+        $empresaPeriodo = $empresaId > 0 ? $empresaId : intval($entidade["enti_nb_empresa"] ?? 0);
+        $intervalo = gam_fonte_intervalo($competencia, $empresaPeriodo);
         $userId = 0;
         $temTabelaUser = false;
         $rsTabela = query("SHOW TABLES LIKE 'user'");
@@ -110,6 +166,8 @@ if (!function_exists('gam_fonte_ajustes_puniveis')) {
                 "user_excluido" => $userId,
                 "tabela_user" => $temTabelaUser,
                 "exclusao_autoajuste" => $userId > 0,
+                "periodo_inicio" => substr($intervalo["inicio"], 0, 10),
+                "periodo_fim" => substr($intervalo["fim"], 0, 10),
             ],
         ];
     }
@@ -385,19 +443,21 @@ if (!function_exists('gam_fonte_documentos_nao_assinados')) {
      */
     function gam_fonte_documentos_nao_assinados(int $entidadeId, string $competencia, int $empresaId = 0, array $filtro = []): array
     {
-        $intervalo = gam_fonte_intervalo($competencia);
-        $fim = $intervalo["fim"];
-        $fimData = substr($fim, 0, 10);
-
         $entidade = null;
         $rsEntidade = query(
-            "SELECT enti_nb_id, enti_tx_cpf, enti_tx_email FROM entidade WHERE enti_nb_id = ? LIMIT 1",
+            "SELECT enti_nb_id, enti_tx_cpf, enti_tx_email, enti_nb_empresa FROM entidade WHERE enti_nb_id = ? LIMIT 1",
             "i",
             [$entidadeId]
         );
         if ($rsEntidade) {
             $entidade = mysqli_fetch_assoc($rsEntidade);
         }
+
+        $empresaPeriodo = $empresaId > 0 ? $empresaId : intval($entidade["enti_nb_empresa"] ?? 0);
+        $intervalo = gam_fonte_intervalo($competencia, $empresaPeriodo);
+        $fim = $intervalo["fim"];
+        $fimData = substr($fim, 0, 10);
+
         $cpfEntidade = gam_fonte_doc_normalizar_cpf(strval($entidade["enti_tx_cpf"] ?? ""));
         $emailEntidade = strtolower(trim(strval($entidade["enti_tx_email"] ?? "")));
         $emailEntidadeUnico = $emailEntidade !== "" && gam_fonte_doc_email_unico($emailEntidade);

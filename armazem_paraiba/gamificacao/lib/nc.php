@@ -40,8 +40,8 @@ if (!function_exists('gam_nc_gerar_para_apuracao')) {
             // Segue com o que já existe; o motor também tenta garantir os participantes.
         }
 
-        $inicio = $competencia . "-01";
-        $fim = date("Y-m-t", strtotime($inicio));
+        $inicioCompetencia = $competencia . "-01";
+        $periodoEmpresa = gam_fonte_intervalo_empresa($empresaId, $competencia);
 
         $rsEndossos = query(
             "SELECT COUNT(*) AS total FROM endosso
@@ -51,7 +51,7 @@ if (!function_exists('gam_nc_gerar_para_apuracao')) {
                 AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
                 AND (endo_tx_mes = ? OR (endo_tx_periodoRef IS NOT NULL AND endo_tx_periodoRef = ?))",
             "iss",
-            [$empresaId, $inicio, $inicio]
+            [$empresaId, $inicioCompetencia, $inicioCompetencia]
         );
         $totalEndossos = $rsEndossos ? intval(mysqli_fetch_assoc($rsEndossos)["total"] ?? 0) : 0;
 
@@ -71,7 +71,7 @@ if (!function_exists('gam_nc_gerar_para_apuracao')) {
                 AND (p.gpa_dt_saida IS NULL OR p.gpa_dt_saida >= ?)
                 AND es.endo_nb_id IS NULL",
             "ssiis",
-            [$inicio, $inicio, $programaId, $empresaId, $inicio]
+            [$inicioCompetencia, $inicioCompetencia, $programaId, $empresaId, $periodoEmpresa["inicio"]]
         );
         $semEndosso = $rsSemEndosso ? intval(mysqli_fetch_assoc($rsSemEndosso)["total"] ?? 0) : 0;
 

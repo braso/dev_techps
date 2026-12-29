@@ -5014,6 +5014,74 @@ function runnerPeriodoEndossoTests(array &$summary): void
         runnerAssertContains('periodoFechamentoEmpresaCompetencia(', runnerReadFile(dirname($appDir) . '/contex20/periodo_endosso.php'),
             'A resolucao do periodo por competencia deve considerar como o mes foi fechado.');
     }, $summary);
+
+    runnerRunCase('periodo-endosso', 'intervalo antes da vigencia permanece no mes civil', function (): void {
+        $cfg = [
+            'ativo' => true,
+            'dia_inicio' => 26,
+            'dia_fim' => 25,
+            'inicio_vigencia' => '2026-09-01',
+        ];
+        $ago = periodoEndossoIntervaloRelatorio($cfg, '2026-08');
+        runnerAssertSame('2026-08-01', $ago['inicio'], 'Competencia anterior a vigencia deve usar o dia 01.');
+        runnerAssertSame('2026-08-31', $ago['fim'], 'Competencia anterior a vigencia deve terminar no fim do mes civil.');
+        runnerAssertTrue(empty($ago['ativo']), 'Antes da vigencia o periodo nao e personalizado.');
+
+        $set = periodoEndossoIntervaloRelatorio($cfg, '2026-09');
+        runnerAssertSame('2026-09-01', $set['inicio'], 'A primeira competencia personalizada comeca na vigencia.');
+        runnerAssertSame('2026-09-25', $set['fim'], 'A primeira competencia personalizada termina no dia de fechamento.');
+        runnerAssertTrue(!empty($set['ativo']), 'A competencia da vigencia ja usa o periodo personalizado.');
+
+        $dez = periodoEndossoIntervaloRelatorio($cfg, '2026-12');
+        runnerAssertSame('2026-11-26', $dez['inicio'], 'Competencia 12/2026 segue o ciclo personalizado.');
+        runnerAssertSame('2026-12-25', $dez['fim'], 'Fim do ciclo personalizado de 12/2026.');
+    }, $summary);
+
+    runnerRunCase('espelho-proprio', 'saldo usa o periodo completo mesmo com janela de 48 horas', function () use ($appDir): void {
+        $espelho = runnerReadFile($appDir . '/espelho_ponto.php');
+        runnerAssertContains('function espelhoPeriodoSaldoProprio(', $espelho,
+            'O saldo do proprio espelho deve resolver o periodo efetivo da empresa.');
+        runnerAssertContains('periodoEndossoPorData($cfgPeriodo, $hoje)', $espelho,
+            'O periodo do saldo deve localizar o ciclo que contem o dia de hoje.');
+        runnerAssertContains('$periodo = espelhoPeriodoSaldoProprio($motorista);', $espelho,
+            'O modo mes competencia tambem deve usar o periodo efetivo da empresa.');
+        runnerAssertContains('function espelhoCalcularLinhasMotorista(', $espelho,
+            'O calculo das linhas deve poder ser reutilizado para o periodo do saldo.');
+        runnerAssertContains('espelhoCalcularLinhasMotorista($motorista, $rotulosMotorista, $periodoSaldoInicio, $periodoSaldoFim, $modoProprio)', $espelho,
+            'No modo proprio o saldo deve ser calculado no periodo efetivo, nao apenas na janela visivel.');
+        runnerAssertContains('$totalResumoSaldo', $espelho,
+            'O painel de saldos deve usar o total do periodo.');
+        runnerAssertContains('" AND endo_tx_ate < \'".$periodoSaldoInicio->format("Y-m-d")."\'"', $espelho,
+            'O saldo anterior deve ser buscado antes do inicio do periodo do saldo.');
+        runnerAssertContains('Saldos do per', $espelho,
+            'O espelho deve informar o periodo usado no saldo quando a janela visivel for menor.');
+    }, $summary);
+
+    runnerRunCase('gamificacao-periodo', 'fontes usam o periodo personalizado da empresa quando vigente', function () use ($appDir): void {
+        require_once $appDir . '/gamificacao/lib/helpers.php';
+        require_once $appDir . '/gamificacao/lib/fontes.php';
+
+        $civil = gam_fonte_intervalo('2026-12');
+        runnerAssertSame('2026-12-01 00:00:00', $civil['inicio'], 'Sem empresa, o intervalo fica no mes civil.');
+        runnerAssertSame('2026-12-31 23:59:59', $civil['fim'], 'Fim do mes civil sem empresa.');
+
+        $periodo = gam_fonte_intervalo_empresa(0, '2026-12');
+        runnerAssertSame('2026-12-01', $periodo['inicio'], 'Empresa 0 usa o mes civil.');
+        runnerAssertSame('2026-12-31', $periodo['fim'], 'Fim do mes civil para empresa 0.');
+        runnerAssertSame('civil', $periodo['origem'], 'Origem civil.');
+
+        $fontes = runnerReadFile($appDir . '/gamificacao/lib/fontes.php');
+        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', $fontes,
+            'As fontes devem respeitar como a competencia foi fechada.');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $fontes,
+            'As fontes devem usar o periodo configurado da empresa.');
+        runnerAssertContains('gam_fonte_intervalo($competencia, $empresaPeriodo)', $fontes,
+            'Ajustes e assinatura devem passar a empresa para o intervalo.');
+        runnerAssertContains('gam_fonte_intervalo_empresa(', runnerReadFile($appDir . '/gamificacao/lib/motor.php'),
+            'O motor deve usar o periodo da empresa para os participantes.');
+        runnerAssertContains('gam_fonte_intervalo_empresa(', runnerReadFile($appDir . '/gamificacao/lib/nc.php'),
+            'A geracao da NC deve usar o periodo da empresa.');
+    }, $summary);
 }
 
 runnerPrintLine('Executando testes de funcoes puras...');

@@ -103,7 +103,8 @@
 	// Sem a flag de mês competência, a janela é de 48 horas (ontem e hoje).
 	function espelhoPeriodoProprio(array $motorista): array{
 		if(espelhoMesCompletoPerfil()){
-			return [date("Y-m-01"), date("Y-m-d")];
+			$periodo = espelhoPeriodoSaldoProprio($motorista);
+			return [$periodo["inicio"], $periodo["fim"]];
 		}
 		$inicio = date("Y-m-d", strtotime("-1 day"));
 		$limiteInicio = !empty($motorista["enti_tx_admissao"])
@@ -120,7 +121,7 @@
 		$motoristaProprio = [];
 		if($idEntidade > 0){
 			$motoristaProprio = mysqli_fetch_assoc(query(
-				"SELECT enti_tx_admissao, enti_nb_empresa FROM entidade WHERE enti_nb_id = {$idEntidade} LIMIT 1;"
+				"SELECT enti_nb_id, enti_tx_admissao, enti_nb_empresa FROM entidade WHERE enti_nb_id = {$idEntidade} LIMIT 1;"
 			)) ?: [];
 		}
 
@@ -198,6 +199,225 @@
 			return reset($unicos);
 		}
 		return reset($periodos);
+	}
+
+	/**
+	 * Periodo efetivo do saldo do proprio funcionario.
+	 *
+	 * Usa o periodo que contem o dia de hoje (personalizado quando a empresa
+	 * usa esse fechamento e ja esta na vigencia; civil caso contrario) e limita
+	 * o fim a hoje e o inicio a admissao. E independente da janela de 48 horas
+	 * usada apenas para exibir os dias no espelho.
+	 */
+	function espelhoPeriodoSaldoProprio(array $motorista): array{
+		$hoje = date("Y-m-d");
+		$competencia = date("Y-m");
+		$forcarCivil = false;
+		$cfgPeriodo = periodoEndossoConfigMotorista($motorista);
+		if(!empty($cfgPeriodo["ativo"])){
+			$periodoAtual = periodoEndossoPorData($cfgPeriodo, $hoje);
+			$refAtual = substr(strval($periodoAtual["ref"] ?? ""), 0, 7);
+			if(preg_match('/^\d{4}-\d{2}$/', $refAtual)){
+				$competencia = $refAtual;
+			}else{
+				// Hoje ainda esta antes da vigencia do periodo personalizado.
+				$forcarCivil = true;
+			}
+		}
+
+		$inicio = date("Y-m-01");
+		$fim = $hoje;
+		if(!$forcarCivil){
+			$empresaId = intval($motorista["enti_nb_empresa"] ?? 0);
+			$motoristaId = intval($motorista["enti_nb_id"] ?? 0);
+			$periodo = espelhoPeriodoCompetencia(
+				$empresaId > 0 ? [$empresaId] : [],
+				$motoristaId > 0 ? [$motoristaId] : [],
+				$competencia
+			);
+			$inicio = strval($periodo["inicio"] ?? $inicio);
+			$fim = strval($periodo["fim"] ?? $fim);
+			if($inicio > $hoje){
+				// Competencia futura/clipada pela vigencia: ainda e mes civil.
+				$inicio = date("Y-m-01");
+				$fim = $hoje;
+			}
+		}
+		if($fim > $hoje){
+			$fim = $hoje;
+		}
+		$admissao = trim(strval($motorista["enti_tx_admissao"] ?? ""));
+		if($admissao !== "" && preg_match('/^\d{4}-\d{2}-\d{2}$/', $admissao) && $inicio < $admissao){
+			$inicio = $admissao;
+		}
+		if($fim < $inicio){
+			$fim = $inicio;
+		}
+		return ["inicio" => $inicio, "fim" => $fim];
+	}
+
+	/**
+	 * Monta as linhas do espelho e o total de um intervalo de datas para um
+	 * funcionario. Usado tanto para o intervalo exibido quanto para o periodo
+	 * completo do saldo no modo somente leitura.
+	 */
+	function espelhoCalcularLinhasMotorista(array $motorista, array $rotulosMotorista, DateTime $inicio, DateTime $fim, bool $modoProprio): array{
+		$startDate = clone $inicio;
+		$endDate = clone $fim;
+		$rows = [];
+
+		//Conferir se há dias do mês já endossados{
+		$cfgPeriodoEspelho = periodoEndossoConfigMotorista($motorista);
+		$usarPeriodoPersonalizado = !empty($cfgPeriodoEspelho["ativo"]) || periodoEndossoExisteLinhaPersonalizada($motorista);
+		$pontosArmazenadosCustom = [];
+		if($usarPeriodoPersonalizado){
+			$pontosArmazenadosCustom = periodoEndossoPontosArmazenados($motorista, $startDate->format("Y-m-d"), $endDate->format("Y-m-d"));
+			$rows = array_values($pontosArmazenadosCustom["por_data"] ?? []);
+			usort($rows, function($a, $b){
+				$da = DateTime::createFromFormat("d/m/Y", strval($a["data"] ?? ""));
+				$db = DateTime::createFromFormat("d/m/Y", strval($b["data"] ?? ""));
+				if(!$da || !$db){ return 0; }
+				return $da <=> $db;
+			});
+		}else{
+			$endossoMes = montarEndossoMes($startDate, $motorista);
+			if(!empty($endossoMes)){
+				$diasEndossados = 0;
+				foreach($endossoMes["endo_tx_pontos"] as $row){
+					$day = DateTime::createFromFormat("d/m/Y", $row["data"]);
+					if($day >= $startDate && $day <= $endDate){
+						// Não aplicar tolerância aqui - os dados do endosso já foram processados
+						$diasEndossados++;
+						// Remove colunas de escala que não têm cabeçalho no espelho de ponto
+						if(isset($row["inicioEscala"])) unset($row["inicioEscala"]);
+						if(isset($row["fimEscala"])) unset($row["fimEscala"]);
+						$rows[] = $row;
+					}
+				}
+				if($diasEndossados > 0){
+					$startDate->modify("+{$diasEndossados} day");
+				}
+			}
+		}
+		//}
+
+		// Loop for para percorrer as datas
+		$configFalta = parametroFaltaConfig($motorista);
+		$descFaltasNaoJustificadas = "00:00";
+		$qtdDiasNaoJustificados = 0;
+		for ($date = $startDate; $date <= $endDate; $date->modify("+1 day")){
+			if($usarPeriodoPersonalizado && isset($pontosArmazenadosCustom["por_data"][$date->format("d/m/Y")])){
+				continue;
+			}
+			$aDetalhado = diaDetalhePonto($motorista, $date->format("Y-m-d"));
+			$ehFaltaDia = diaDetalheEhFaltaNaoJustificada($aDetalhado);
+
+			/* Falta nao justificada: o espelho e o retrato dia a dia do
+			   funcionario. O dia entra com o saldo negativo da jornada
+			   prevista e e somado normalmente ao periodo, de modo que os
+			   dias positivos seguintes abatem esse negativo. O desconto
+			   efetivo continua sendo aplicado uma unica vez no endosso;
+			   periodos ja endossados vem das linhas gravadas no endosso. */
+			if($ehFaltaDia){
+				$horasFalta = diaDetalheHorasFaltaNaoJustificada($aDetalhado);
+				$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $horasFalta], "+");
+				$qtdDiasNaoJustificados++;
+				if($horasFalta != "00:00"){
+					$aDetalhado["diffSaldo"] = "-".$horasFalta;
+				}
+			}
+
+			// Tolerância: zera o SALDO DIÁRIO(**) do dia dentro do limite.
+			$aDetalhado = aplicarToleranciaSaldoDiario($motorista, $aDetalhado);
+
+			/* Marca o DSR na coluna do dia da semana. Vai aqui, e não em
+			   $aDetalhado, porque chave nova naquele array viraria coluna
+			   nova na tabela e no total — todo consumidor transforma esse
+			   array em linha e remove inicioEscala/fimEscala à mão. */
+			if(function_exists("parametroDiaSemana")){
+				/* O motorista do espelho pode herdar o parâmetro da
+				   empresa (enti_nb_parametro vazio): para o DSR e o
+				   percentual, usa o parâmetro efetivo. */
+				$motoristaCfgDiaSemana = $motorista;
+				if(empty($motoristaCfgDiaSemana["para_tx_tipo"]) && !empty($motoristaCfgDiaSemana["empr_nb_parametro"])){
+					$parametroEmpresaDsr = mysqli_fetch_assoc(query(
+						"SELECT * FROM parametro WHERE para_nb_id = ".intval($motoristaCfgDiaSemana["empr_nb_parametro"])." LIMIT 1"
+					));
+					if(!empty($parametroEmpresaDsr)){
+						$motoristaCfgDiaSemana = array_merge($motoristaCfgDiaSemana, $parametroEmpresaDsr);
+					}
+				}
+				$cfgDiaSemana = parametroDiaSemana($motoristaCfgDiaSemana, $date->format("Y-m-d"));
+				if(!empty($cfgDiaSemana["ehDsr"])){
+					$tituloDsr = "Descanso semanal remunerado";
+					if($cfgDiaSemana["perc"] !== null){
+						$tituloDsr .= " — se trabalhado, paga ".$cfgDiaSemana["perc"]."%";
+					}
+					$aDetalhado["diaSemana"] .= " <a><i style='color:#2563eb;' title='"
+						.htmlspecialchars($tituloDsr, ENT_QUOTES)
+						."' class='fa fa-bed'></i></a>";
+				}
+			}
+
+			if(isset($aDetalhado['inicioEscala'])) unset($aDetalhado['inicioEscala']);
+			if(isset($aDetalhado['fimEscala'])) unset($aDetalhado['fimEscala']);
+
+			$colunasAManterZeros = ["inicioJornada", "inicioRefeicao", "fimRefeicao", "fimJornada", "jornadaPrevista", "diffSaldo"];
+			foreach($aDetalhado as $key => &$value){
+				if(in_array($key, $colunasAManterZeros)){//Se for das colunas de início de jornada, refeição ou "Jornada Prevista", mantém os valores zerados.
+					continue;
+				}
+				if($value == "00:00"){
+					$value = "";
+				}
+			}
+			unset($value);
+
+			// No modo somente leitura não há link de ajuste na primeira coluna.
+			$colunaAjuste = $modoProprio? "": verificaTolerancia($aDetalhado["diffSaldo"], $date->format("Y-m-d"), $motorista["enti_nb_id"]);
+			$row = array_merge([$colunaAjuste], $aDetalhado);
+
+			// Substituir "00:00" por vazio em todos os campos da linha final, exceto colunas protegidas se necessário
+			foreach($row as $key => &$val){
+				if(is_string($val) && trim($val) === "00:00"){
+					$val = "";
+				}
+			}
+			unset($val);
+
+			// Se for terceirizado, reduzir a linha para as colunas solicitadas
+			if(!empty($rotulosMotorista["ehTerceirizado"]) && $rotulosMotorista["ehTerceirizado"]){
+				$primeiro = array_values($row)[0] ?? ""; // marcador de tolerância (posição 0)
+				$filtered = [];
+				$filtered[] = $primeiro; // coluna vazia/marcador
+				$filtered['data'] = $row['data'] ?? '';
+				$filtered['diaSemana'] = $row['diaSemana'] ?? '';
+				$filtered['inicioJornada'] = $row['inicioJornada'] ?? '';
+				$filtered['fimJornada'] = $row['fimJornada'] ?? '';
+				$filtered['jornadaPrevista'] = $row['jornadaPrevista'] ?? '';
+				// 'diffJornadaEfetiva' corresponde a "JORNADA EFETIVA"
+				$filtered['diffJornadaEfetiva'] = $row['diffJornadaEfetiva'] ?? $row['diffJornada'] ?? '';
+				$filtered['diffSaldo'] = $row['diffSaldo'] ?? '';
+				$row = $filtered;
+			}
+			$rows[] = $row;
+		}
+
+		$totalResumo = [];
+		if(!empty($rows)){
+			$totalResumo = setTotalResumo(array_slice(array_keys($rows[0]), 7));
+			somarTotais($totalResumo, $rows);
+		}
+
+		return [
+			"rows" => $rows,
+			"totalResumo" => $totalResumo,
+			"descFaltasNaoJustificadas" => $descFaltasNaoJustificadas,
+			"qtdDiasNaoJustificados" => $qtdDiasNaoJustificados,
+			"configFalta" => $configFalta,
+			"usarPeriodoPersonalizado" => $usarPeriodoPersonalizado,
+			"pontosArmazenadosCustom" => $pontosArmazenadosCustom,
+		];
 	}
 
 	function renderFiltroCheckboxGroup($titulo, $name, $opcoes, $selecionados, $width=3, $infoHtml="") {
@@ -1100,179 +1320,47 @@ JS;
 
 				// 🔧 Gera rótulos dinâmicos baseado na ocupação DESTE motorista
 				$rotulosMotorista = getRotulosPorMotorista($motorista);
-			
-			//Conferir se há dias do mês já endossados{
-				$cfgPeriodoEspelho = periodoEndossoConfigMotorista($motorista);
-				$usarPeriodoPersonalizado = !empty($cfgPeriodoEspelho["ativo"]) || periodoEndossoExisteLinhaPersonalizada($motorista);
-				$pontosArmazenadosCustom = [];
-				if($usarPeriodoPersonalizado){
-					$pontosArmazenadosCustom = periodoEndossoPontosArmazenados($motorista, $startDate->format("Y-m-d"), $endDate->format("Y-m-d"));
-					$rows = array_values($pontosArmazenadosCustom["por_data"] ?? []);
-					usort($rows, function($a, $b){
-						$da = DateTime::createFromFormat("d/m/Y", strval($a["data"] ?? ""));
-						$db = DateTime::createFromFormat("d/m/Y", strval($b["data"] ?? ""));
-						if(!$da || !$db){ return 0; }
-						return $da <=> $db;
-					});
-				}else{
-					$endossoMes = montarEndossoMes($startDate, $motorista);
-					
-					if(!empty($endossoMes)){
-						$diasEndossados = 0;
-						foreach($endossoMes["endo_tx_pontos"] as $row){
-							$day = DateTime::createFromFormat("d/m/Y", $row["data"]);
-							if($day >= $startDate && $day <= $endDate){
-								// Não aplicar tolerância aqui - os dados do endosso já foram processados
-								$diasEndossados++;
-								// Remove colunas de escala que não têm cabeçalho no espelho de ponto
-								if(isset($row["inicioEscala"])) unset($row["inicioEscala"]);
-								if(isset($row["fimEscala"])) unset($row["fimEscala"]);
-								$rows[] = $row;
-							}
-						}
-						if($diasEndossados > 0){
-							$startDate->modify("+{$diasEndossados} day");
-						}
+
+				// No modo somente leitura o saldo é sempre do período efetivo
+				// (mês civil ou período personalizado da empresa), mesmo quando
+				// a janela visível é limitada às últimas 48 horas.
+				$periodoSaldoInicio = clone $startDate;
+				$periodoSaldoFim = clone $endDate;
+				$calculoSaldoProprio = null;
+				if($modoProprio){
+					$periodoSaldoProprio = espelhoPeriodoSaldoProprio($motorista);
+					$periodoSaldoInicio = new DateTime($periodoSaldoProprio["inicio"]." 00:00:00");
+					$periodoSaldoFim = new DateTime($periodoSaldoProprio["fim"]." 23:59:59");
+					$mesmoPeriodoSaldo = ($periodoSaldoProprio["inicio"] === $startDate->format("Y-m-d")
+						&& $periodoSaldoProprio["fim"] === $endDate->format("Y-m-d"));
+					if(!$mesmoPeriodoSaldo){
+						$calculoSaldoProprio = espelhoCalcularLinhasMotorista($motorista, $rotulosMotorista, $periodoSaldoInicio, $periodoSaldoFim, $modoProprio);
 					}
 				}
-				//}
 
-				
-				// Loop for para percorrer as datas
-				$configFalta = parametroFaltaConfig($motorista);
-				$descFaltasNaoJustificadas = "00:00";
-				$qtdDiasNaoJustificados = 0;
-				for ($date = $startDate; $date <= $endDate; $date->modify("+1 day")){
-					if($usarPeriodoPersonalizado && isset($pontosArmazenadosCustom["por_data"][$date->format("d/m/Y")])){
-						continue;
-					}
-					$aDetalhado = diaDetalhePonto($motorista, $date->format("Y-m-d"));
-					$ehFaltaDia = diaDetalheEhFaltaNaoJustificada($aDetalhado);
+				$calculoExibicao = espelhoCalcularLinhasMotorista($motorista, $rotulosMotorista, $startDate, $endDate, $modoProprio);
+				$rows = $calculoExibicao["rows"];
+				$totalResumo = $calculoExibicao["totalResumo"];
+				$configFalta = $calculoExibicao["configFalta"];
+				$descFaltasNaoJustificadas = $calculoExibicao["descFaltasNaoJustificadas"];
+				$qtdDiasNaoJustificados = $calculoExibicao["qtdDiasNaoJustificados"];
+				$usarPeriodoPersonalizado = $calculoExibicao["usarPeriodoPersonalizado"];
+				$pontosArmazenadosCustom = $calculoExibicao["pontosArmazenadosCustom"];
 
-					/* Falta nao justificada: o espelho e o retrato dia a dia do
-					   funcionario. O dia entra com o saldo negativo da jornada
-					   prevista e e somado normalmente ao periodo, de modo que os
-					   dias positivos seguintes abatem esse negativo. O desconto
-					   efetivo continua sendo aplicado uma unica vez no endosso;
-					   periodos ja endossados vem das linhas gravadas no endosso. */
-					if($ehFaltaDia){
-						$horasFalta = diaDetalheHorasFaltaNaoJustificada($aDetalhado);
-						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, $horasFalta], "+");
-						$qtdDiasNaoJustificados++;
-						if($horasFalta != "00:00"){
-							$aDetalhado["diffSaldo"] = "-".$horasFalta;
-						}
-					}
-
-					// Tolerância: zera o SALDO DIÁRIO(**) do dia dentro do limite.
-					$aDetalhado = aplicarToleranciaSaldoDiario($motorista, $aDetalhado);
-					
-					/* Descomentar ao conseguir adaptar a lógica da página de nao_conformidade para espelho_ponto
-						if(!empty($_POST["naoConformidade"])){
-							$rowString = implode(", ", array_values($aDetalhado));
-							$qtdErros = (
-									substr_count($rowString, "fa-warning") 																				//Conta todos os triângulos, pois todos os triângulos são alertas de não conformidade.
-									+((is_int(strpos($rowString, "fa-info-circle")))*(substr_count($rowString, "color:red;") + substr_count($rowString, "color:orange;")))	//Conta os círculos que sejam vermelhos ou laranjas.
-								)
-								*!(is_int(strpos($rowString, "Batida início de jornada não registrada!")) && is_int(strpos($rowString, "Abono: ")))
-							;
-						
-							if($qtdErros == 0){
-								$keyPrimColunaTotal = array_search("diffRefeicao", array_keys($aDetalhado));
-								for($f2 = $keyPrimColunaTotal; $f2 < count($aDetalhado); $f2++){
-									$totalResumo[$f2-$keyPrimColunaTotal] = operarHorarios([$totalResumo[$f2-$keyPrimColunaTotal], strip_tags(array_values($aDetalhado)[$f2])], "-");
-								}
-								continue;
-							}
-						}
-
-
-						$row = array_values(array_merge([verificaTolerancia($aDetalhado["diffSaldo"], $date->format("Y-m-d"), $motorista["enti_nb_id"])], $aDetalhado));
-						for($f = 0; $f < sizeof($row)-1; $f++){
-							if(in_array($f, [3, 4, 5, 6, 12])){//Se for das colunas de início de jornada, refeição ou "Jornada Prevista", não apaga
-								continue;
-							}
-							if($row[$f] == "00:00"){
-								$row[$f] = "";
-							}
-						}
-						$rows[] = $row;
-					//*/
-
-					/* Marca o DSR na coluna do dia da semana. Vai aqui, e não em
-					   $aDetalhado, porque chave nova naquele array viraria coluna
-					   nova na tabela e no total — todo consumidor transforma esse
-					   array em linha e remove inicioEscala/fimEscala à mão. */
-					if(function_exists("parametroDiaSemana")){
-						/* O motorista do espelho pode herdar o parâmetro da
-						   empresa (enti_nb_parametro vazio): para o DSR e o
-						   percentual, usa o parâmetro efetivo. */
-						$motoristaCfgDiaSemana = $motorista;
-						if(empty($motoristaCfgDiaSemana["para_tx_tipo"]) && !empty($motoristaCfgDiaSemana["empr_nb_parametro"])){
-							$parametroEmpresaDsr = mysqli_fetch_assoc(query(
-								"SELECT * FROM parametro WHERE para_nb_id = ".intval($motoristaCfgDiaSemana["empr_nb_parametro"])." LIMIT 1"
-							));
-							if(!empty($parametroEmpresaDsr)){
-								$motoristaCfgDiaSemana = array_merge($motoristaCfgDiaSemana, $parametroEmpresaDsr);
-							}
-						}
-						$cfgDiaSemana = parametroDiaSemana($motoristaCfgDiaSemana, $date->format("Y-m-d"));
-						if(!empty($cfgDiaSemana["ehDsr"])){
-							$tituloDsr = "Descanso semanal remunerado";
-							if($cfgDiaSemana["perc"] !== null){
-								$tituloDsr .= " — se trabalhado, paga ".$cfgDiaSemana["perc"]."%";
-							}
-							$aDetalhado["diaSemana"] .= " <a><i style='color:#2563eb;' title='"
-								.htmlspecialchars($tituloDsr, ENT_QUOTES)
-								."' class='fa fa-bed'></i></a>";
-						}
-					}
-
-					if(isset($aDetalhado['inicioEscala'])) unset($aDetalhado['inicioEscala']);
-					if(isset($aDetalhado['fimEscala'])) unset($aDetalhado['fimEscala']);
-
-					$colunasAManterZeros = ["inicioJornada", "inicioRefeicao", "fimRefeicao", "fimJornada", "jornadaPrevista", "diffSaldo"];
-					foreach($aDetalhado as $key => &$value){
-						if(in_array($key, $colunasAManterZeros)){//Se for das colunas de início de jornada, refeição ou "Jornada Prevista", mantém os valores zerados.
-							continue;
-						}
-						if($value == "00:00"){
-							$value = "";
-						}
-					}
-					
-					// No modo somente leitura não há link de ajuste na primeira coluna.
-					$colunaAjuste = $modoProprio? "": verificaTolerancia($aDetalhado["diffSaldo"], $date->format("Y-m-d"), $motorista["enti_nb_id"]);
-					$row = array_merge([$colunaAjuste], $aDetalhado);
-					
-					// Substituir "00:00" por vazio em todos os campos da linha final, exceto colunas protegidas se necessário
-					foreach($row as $key => &$val){
-						if(is_string($val) && trim($val) === "00:00"){
-							$val = "";
-						}
-					}
-
-					// Se for terceirizado, reduzir a linha para as colunas solicitadas
-					if(!empty($rotulosMotorista["ehTerceirizado"]) && $rotulosMotorista["ehTerceirizado"]){
-						$primeiro = array_values($row)[0] ?? ""; // marcador de tolerância (posição 0)
-						$filtered = [];
-						$filtered[] = $primeiro; // coluna vazia/marcador
-						$filtered['data'] = $row['data'] ?? '';
-						$filtered['diaSemana'] = $row['diaSemana'] ?? '';
-						$filtered['inicioJornada'] = $row['inicioJornada'] ?? '';
-						$filtered['fimJornada'] = $row['fimJornada'] ?? '';
-						$filtered['jornadaPrevista'] = $row['jornadaPrevista'] ?? '';
-						// 'diffJornadaEfetiva' corresponde a "JORNADA EFETIVA"
-						$filtered['diffJornadaEfetiva'] = $row['diffJornadaEfetiva'] ?? $row['diffJornada'] ?? '';
-						$filtered['diffSaldo'] = $row['diffSaldo'] ?? '';
-						$row = $filtered;
-					}
-					$rows[] = $row;
+				$totalResumoSaldo = $totalResumo;
+				$descFaltasSaldo = $descFaltasNaoJustificadas;
+				$qtdDiasSaldo = $qtdDiasNaoJustificados;
+				$configFaltaSaldo = $configFalta;
+				$usarPeriodoPersonalizadoSaldo = $usarPeriodoPersonalizado;
+				$pontosArmazenadosSaldo = $pontosArmazenadosCustom;
+				if(!empty($calculoSaldoProprio)){
+					$totalResumoSaldo = $calculoSaldoProprio["totalResumo"];
+					$descFaltasSaldo = $calculoSaldoProprio["descFaltasNaoJustificadas"];
+					$qtdDiasSaldo = $calculoSaldoProprio["qtdDiasNaoJustificados"];
+					$configFaltaSaldo = $calculoSaldoProprio["configFalta"];
+					$usarPeriodoPersonalizadoSaldo = $calculoSaldoProprio["usarPeriodoPersonalizado"];
+					$pontosArmazenadosSaldo = $calculoSaldoProprio["pontosArmazenadosCustom"];
 				}
-
-				$totalResumo = setTotalResumo(array_slice(array_keys($rows[0]), 7));
-				
-				somarTotais($totalResumo, $rows);
 
 
 				$mensagemParametro = montarMensagemParametro($motorista);
@@ -1282,7 +1370,7 @@ JS;
 					"SELECT endo_tx_filename FROM endosso"
 						." WHERE endo_tx_status = 'ativo'"
 							." AND endo_nb_entidade = '".$motorista["enti_nb_id"]."'"
-							." AND endo_tx_ate < '".$_POST["busca_periodo"][0]."'"
+							." AND endo_tx_ate < '".$periodoSaldoInicio->format("Y-m-d")."'"
 							." AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')"
 							." AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)"
 						." ORDER BY endo_tx_ate DESC"
@@ -1299,10 +1387,10 @@ JS;
 					$saldoAnterior = ($saldoAnterior == "00:00" && strlen($saldoAnterior) > 5)? substr($saldoAnterior, 1): $saldoAnterior;
 				}
 
-				$saldoBruto = $totalResumo["diffSaldo"];
-				$saldoBruto = operarHorarios([$saldoAnterior, $totalResumo["diffSaldo"]], "+");
+				$diffSaldoSaldo = $totalResumoSaldo["diffSaldo"] ?? "00:00";
+				$saldoBruto = operarHorarios([$saldoAnterior, $diffSaldoSaldo], "+");
 
-				$avisoPreviaEspelho = (!empty($usarPeriodoPersonalizado) && !empty($pontosArmazenadosCustom["tem_previa"]))
+				$avisoPreviaEspelho = (!empty($usarPeriodoPersonalizadoSaldo) && !empty($pontosArmazenadosSaldo["tem_previa"]))
 					? "<div class='alert alert-warning' style='margin:8px 0; padding:6px 10px;'>Este período possui endosso(s) parcial(is) em prévia. Pagamentos e descontos efetivos só serão aplicados no fechamento final do período.</div>"
 					: "";
 				$saldosMotorista = $avisoPreviaEspelho."SALDOS: <br>
@@ -1318,22 +1406,25 @@ JS;
 							<tbody>
 								<tr>
 									<td>".($saldoAnterior?? "--:--")."</td>
-									<td>".($totalResumo["diffSaldo"]?? "--:--")."</td>
+									<td>".($diffSaldoSaldo !== ""? $diffSaldoSaldo: "--:--")."</td>
 									<td>".($saldoBruto?? "--:--")."</td>
 								</tr>
 							</tbody>
 						</table>
 						<div style='font-weight: 600;'>
-							".(($descFaltasNaoJustificadas != "00:00")
-								? (!$configFalta["ativa"]
-									? "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — consideradas no saldo diário do período; serão perdoadas (regra geral desligada) no endosso."
-									: "Faltas não justificadas: {$descFaltasNaoJustificadas} horas por {$qtdDiasNaoJustificados} faltas — consideradas no saldo diário do período; o desconto efetivo será aplicado no endosso (horas 50% a receber e saldo de horas).")
+							".(($descFaltasSaldo != "00:00")
+								? (!$configFaltaSaldo["ativa"]
+									? "Faltas não justificadas: {$descFaltasSaldo} horas por {$qtdDiasSaldo} faltas — consideradas no saldo diário do período; serão perdoadas (regra geral desligada) no endosso."
+									: "Faltas não justificadas: {$descFaltasSaldo} horas por {$qtdDiasSaldo} faltas — consideradas no saldo diário do período; o desconto efetivo será aplicado no endosso (horas 50% a receber e saldo de horas).")
 								: "")."
 						</div>
 					</div>"
 				;
 						
 				$periodoPesquisa = "De ".date("d/m/Y", strtotime($_POST["busca_periodo"][0]))." até ".date("d/m/Y", strtotime($_POST["busca_periodo"][1]));
+				if(!empty($calculoSaldoProprio)){
+					$periodoPesquisa .= "<br><small>Saldos do período de ".$periodoSaldoInicio->format("d/m/Y")." até ".$periodoSaldoFim->format("d/m/Y")."</small>";
+				}
 			
 				$cabecalho = [
 					"", "DATA", "<div style='margin:11px'>DIA</div>", "INÍCIO JORNADA", "INÍCIO REFEIÇÃO", "FIM REFEIÇÃO", "FIM JORNADA",
