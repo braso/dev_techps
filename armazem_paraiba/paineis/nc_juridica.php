@@ -603,20 +603,16 @@
 		];
 
         $periodoRelatorio = ["dataInicio" => "", "dataFim" => ""];
+        $periodoRelatorioCfgFallback = null;
         if (!empty($_POST["busca_dataMes"])) {
             try {
-                $periodoInicio = new DateTime($_POST["busca_dataMes"]."-01");
-                $hoje = new DateTime();
-                if ($periodoInicio->format("Y-m") === $hoje->format("Y-m")) {
-                    $hoje->modify("-1 day");
-                    $periodoFim = $hoje;
-                } else {
-                    $periodoFim = new DateTime($periodoInicio->format("Y-m-t"));
-                }
+                $empresaIdPeriodo = !empty($_POST["empresa"]) ? intval($_POST["empresa"]) : 0;
+                $periodoRel = periodoRelatorioNaoConformidade($empresaIdPeriodo, $_POST["busca_dataMes"]);
                 $periodoRelatorio = [
-                    "dataInicio" => $periodoInicio->format("d/m/Y"),
-                    "dataFim" => $periodoFim->format("d/m/Y")
+                    "dataInicio" => $periodoRel["inicio"]->format("d/m/Y"),
+                    "dataFim" => $periodoRel["fim"]->format("d/m/Y")
                 ];
+                $periodoRelatorioCfgFallback = $periodoRel;
             } catch (Exception $e) {
                 $periodoRelatorio = ["dataInicio" => "", "dataFim" => ""];
             }
@@ -722,8 +718,7 @@
 					
 					$totalDiasNaoCFuncionario += $json["diasConformidade"];
 
-					$data = DateTime::createFromFormat('d/m/Y', $json["dataInicio"]);
-					$dias = $data->format('t');
+					$dias = max(1, contarDiasPeriodoRelatorio($json["dataInicio"] ?? "", $json["dataFim"] ?? "", $_POST["busca_dataMes"] ?? ""));
 					
                     // Calcular totais de gravidade para o funcionário atual
                     $gBaixa = (int)($json["falta"] ?? 0) + (int)($json["espera"] ?? 0) + (int)($json["descanso"] ?? 0) + (int)($json["repouso"] ?? 0) + (int)($json["jornada"] ?? 0) + (int)($json["jornadaPrevista"] ?? 0);
@@ -1075,6 +1070,12 @@
 						"dataInicio" => $arquivoGeral["dataInicio"],
 						"dataFim" => $arquivoGeral["dataFim"]
 					];
+					if($periodoRelatorioCfgFallback !== null){
+						$periodoRelatorio = [
+							"dataInicio" => $periodoRelatorioCfgFallback["inicio"]->format("d/m/Y"),
+							"dataFim" => $periodoRelatorioCfgFallback["fim"]->format("d/m/Y")
+						];
+					}
 
 
 					$encontrado = true;
@@ -1092,7 +1093,7 @@
                 }
                 $pasta->close();
 
-				$diasMesRef = (int)date('t', strtotime((!empty($_POST['busca_dataMes']) ? $_POST['busca_dataMes'] : date('Y-m')).'-01'));
+				$diasMesRef = max(1, contarDiasPeriodoRelatorio($periodoRelatorio["dataInicio"] ?? "", $periodoRelatorio["dataFim"] ?? "", $_POST['busca_dataMes'] ?? ""));
 				$denEmpresa = ($diasMesRef * max(sizeof($arquivos), 1));
 				$baseDiasConf = (float)($totalempre["diasConformidade"] ?? 0);
 				$percentual = ($denEmpresa > 0) ? (($baseDiasConf / $denEmpresa) * 100) : 0;
@@ -1306,7 +1307,7 @@
 				if (!isset($motoristas)) { $motoristas = 0; }
 				if (!isset($ajudante)) { $ajudante = 0; }
 				if (!isset($funcionario)) { $funcionario = 0; }
-				$diasMesRef = (int)date('t', strtotime((!empty($_POST['busca_dataMes']) ? $_POST['busca_dataMes'] : date('Y-m')).'-01'));
+				$diasMesRef = max(1, contarDiasPeriodoRelatorio($periodoRelatorio["dataInicio"] ?? "", $periodoRelatorio["dataFim"] ?? "", $_POST['busca_dataMes'] ?? ""));
 				$denEmpresas = max(count($arquivos), 1);
 				$denAtivos = $denEmpresas;
 				$porcentagemFun = ($denAtivos > 0) ? (($totalJsonComTudoZero / $denAtivos) * 100) : 0;

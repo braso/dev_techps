@@ -44,6 +44,7 @@
 		$res = query(
 			"SELECT DISTINCT endo_nb_entidade FROM endosso
 				WHERE endo_tx_status = 'ativo'
+					AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
 					AND endo_tx_mes = '{$mesSql}'"
 				.$condEmpresa
 		);
@@ -153,6 +154,7 @@
 
 			//Pegando e formatando registros dos dias{
 				$endossoCompleto = montarEndossoMes($date, $motoristas[$f]);
+				$ehPrevia = !empty($endossoCompleto["_eh_previa"]) || (($endossoCompleto["endo_tx_tipo"] ?? "") === "parcial");
 				$totalResumo = $endossoCompleto["totalResumo"];
 
 				if(empty($totalResumo["HESemanalAPagar"])){
@@ -166,20 +168,8 @@
 					$qtdDiasEndossados++;
 					$aDetalhado = $endossoCompleto["endo_tx_pontos"][$f2];
 
-					// INICIO Lógica de Tolerância
-					if(!empty($motoristas[$f]["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
-						$tolerancia = intval($motoristas[$f]["para_tx_tolerancia"]);
-						$saldoDiarioStr = strip_tags($aDetalhado["diffSaldo"]);
-						$parts = explode(":", $saldoDiarioStr);
-						
-						if(count($parts) == 2){
-							$minutos = intval($parts[0]) * 60 + ($parts[0][0] == '-' ? -1 : 1) * intval($parts[1]);
-							if(abs($minutos) <= $tolerancia){
-								$aDetalhado["diffSaldo"] = "00:00";
-							}
-						}
-					}
-					// FIM Lógica de Tolerância
+					// Tolerância do SALDO DIÁRIO(**) (mesma regra do espelho)
+					$aDetalhado = aplicarToleranciaSaldoDiario($motoristas[$f], $aDetalhado);
 
 					array_shift($aDetalhado);
 					array_splice($aDetalhado, 10, 1); //Retira a coluna de "Jornada" que está entre "Repouso" e "Jornada Prevista"
@@ -416,6 +406,7 @@
 					$motNaoEndossados .= "- [".$motorista["enti_tx_matricula"]."] ".$motorista["enti_tx_nome"]."<br>";
 					continue;
 				}
+				$ehPrevia = !empty($endossoCompleto["_eh_previa"]) || (($endossoCompleto["endo_tx_tipo"] ?? "") === "parcial");
 				
 				$counts["naoConformidade"] += substr_count(json_encode($endossoCompleto["endo_tx_pontos"]), "fa-warning");
 				$totalResumo = $endossoCompleto["totalResumo"];
@@ -423,20 +414,8 @@
 				for ($i = 0; $i < count($endossoCompleto["endo_tx_pontos"]); $i++) {
 					$aDetalhado = $endossoCompleto["endo_tx_pontos"][$i];
 
-					// INICIO Lógica de Tolerância
-					if(!empty($motorista["para_tx_tolerancia"]) && isset($aDetalhado["diffSaldo"])){
-						$tolerancia = intval($motorista["para_tx_tolerancia"]);
-						$saldoDiarioStr = strip_tags($aDetalhado["diffSaldo"]);
-						$parts = explode(":", $saldoDiarioStr);
-						
-						if(count($parts) == 2){
-							$minutos = intval($parts[0]) * 60 + ($parts[0][0] == '-' ? -1 : 1) * intval($parts[1]);
-							if(abs($minutos) <= $tolerancia){
-								$aDetalhado["diffSaldo"] = "00:00";
-							}
-						}
-					}
-					// FIM Lógica de Tolerância
+					// Tolerância do SALDO DIÁRIO(**) (mesma regra do espelho)
+					$aDetalhado = aplicarToleranciaSaldoDiario($motorista, $aDetalhado);
 
 					unset($aDetalhado["inicioEscala"]);
 					unset($aDetalhado["fimEscala"]);
@@ -497,6 +476,9 @@
 
 				$userCadastro = carregar("user", $endossoCompleto["endo_nb_userCadastro"]);
 				$infoEndosso = " - Endossado por ".$userCadastro["user_tx_login"]." em ".data($endossoCompleto["endo_tx_dataCadastro"], 1);
+				if(!empty($ehPrevia)){
+					$infoEndosso .= " - <b style='color:#a94442;'>PARCIAL (prévia sem pagamentos/descontos)</b>";
+				}
 
 				$aEmpresa = carregar("empresa", intval($_POST["busca_empresa"]));
 
@@ -535,6 +517,10 @@
 
 				$aPagar = operarHorarios([$pago50, $pago100], "+");
 				$saldoFinal = (!empty($totalResumo["saldoFinal"])? $totalResumo["saldoFinal"]: operarHorarios([$totalResumo["saldoBruto"], $aPagar], "-"));
+				if(!empty($ehPrevia)){
+					$aPagar = "PRÉVIA";
+					$saldoFinal = $totalResumo["saldoBruto"] ?? $saldoFinal;
+				}
 
 				if(!empty($totalResumo["desconto_manual"]) && !empty($totalResumo["desconto_faltas_nao_justificadas"]) && ($totalResumo["desconto_manual"] != "00:00" || $totalResumo["desconto_faltas_nao_justificadas"] != "00:00")){
 					$descontado = "{$totalResumo["desconto_manual"]} + {$totalResumo["desconto_faltas_nao_justificadas"]}";

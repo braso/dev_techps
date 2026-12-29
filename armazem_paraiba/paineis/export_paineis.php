@@ -99,6 +99,23 @@ function gerarPainelEndosso() {
     }
 
     if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
+        $empresaIdRel = intval($_POST["empresa"]);
+        $fechamentoRel = periodoFechamentoEmpresaCompetencia($empresaIdRel, $_POST["busca_data"]);
+        if (empty($fechamentoRel["inicio"]) || empty($fechamentoRel["fim"])) {
+            $periodoRelEmpresa = periodoEndossoPeriodoRelatorio($empresaIdRel, $_POST["busca_data"]);
+            if (!empty($periodoRelEmpresa["ativo"])) {
+                $fechamentoRel = ["inicio" => $periodoRelEmpresa["inicio"], "fim" => $periodoRelEmpresa["fim"]];
+            }
+        }
+        if (!empty($fechamentoRel["inicio"]) && !empty($fechamentoRel["fim"])) {
+            $periodoRelatorio = [
+                "dataInicio" => date("d/m", strtotime($fechamentoRel["inicio"])),
+                "dataFim" => date("d/m", strtotime($fechamentoRel["fim"]))
+            ];
+        }
+    }
+
+    if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
         //Painel dos endossos dos motoristas de uma empresa específica
         $empresa = mysqli_fetch_assoc(query(
             "SELECT * FROM empresa
@@ -166,6 +183,19 @@ function gerarPainelEndosso() {
                 "dataInicio" => $dtIni ? $dtIni->format("d/m") : "",
                 "dataFim" => $dtFim ? $dtFim->format("d/m") : ""
             ];
+            $periodoRelFechamento = periodoFechamentoEmpresaCompetencia(intval($empresa["empr_nb_id"]), $_POST["busca_data"]);
+            if (empty($periodoRelFechamento["inicio"]) || empty($periodoRelFechamento["fim"])) {
+                $periodoRelCfg = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $_POST["busca_data"]);
+                if (!empty($periodoRelCfg["ativo"])) {
+                    $periodoRelFechamento = ["inicio" => $periodoRelCfg["inicio"], "fim" => $periodoRelCfg["fim"]];
+                }
+            }
+            if (!empty($periodoRelFechamento["inicio"]) && !empty($periodoRelFechamento["fim"])) {
+                $periodoRelatorio = [
+                    "dataInicio" => date("d/m", strtotime($periodoRelFechamento["inicio"])),
+                    "dataFim" => date("d/m", strtotime($periodoRelFechamento["fim"]))
+                ];
+            }
 
             $motoristas = [];
             foreach ($arquivos as $arquivo) {
@@ -971,14 +1001,12 @@ function gerarPainelNc() {
         "dataFim" => "1900-01-01"
     ];
     if (!empty($_POST["busca_data"])) {
-        $dataMes = DateTime::createFromFormat("Y-m-d H:i:s", $_POST["busca_data"]."-01 00:00:00");
-        if ($dataMes) {
-            $dataFim = DateTime::createFromFormat("Y-m-d H:i:s", (date("Y-m-d") < $dataMes->format("Y-m-t") ? date("Y-m-d") : $dataMes->format("Y-m-t"))." 00:00:00");
-            $periodoRelatorio = [
-                "dataInicio" => $dataMes->format("d/m"),
-                "dataFim" => $dataFim->format("d/m")
-            ];
-        }
+        $empresaIdPeriodo = !empty($_POST["empresa"]) ? intval($_POST["empresa"]) : 0;
+        $periodoRel = periodoRelatorioNaoConformidade($empresaIdPeriodo, $_POST["busca_data"]);
+        $periodoRelatorio = [
+            "dataInicio" => $periodoRel["inicio"]->format("d/m/Y"),
+            "dataFim" => $periodoRel["fim"]->format("d/m/Y")
+        ];
     }
 
     if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
@@ -1077,8 +1105,7 @@ function gerarPainelNc() {
 
                 $totalDiasNaoCFuncionario += $json["diasConformidade"];
 
-                $data = new DateTime($json["dataInicio"]);
-                $dias = $data->format('t');
+                $dias = max(1, contarDiasPeriodoRelatorio($json["dataInicio"] ?? "", $json["dataFim"] ?? "", $_POST["busca_data"] ?? ""));
 
                 $mediaPerfTotal = round(($totalDiasNaoCFuncionario / ($dias * sizeof($arquivos)) * 100), 2);
 
@@ -1307,16 +1334,6 @@ function gerarPainelNc() {
                 $dataAtual = date("d/m/Y");
                 $horaAtual = date("H:i");
                 $dataEmissao = date("d/m/Y H:i", filemtime($arquivo)); //Utilizado no HTML.
-                $arquivoGeral = json_decode(file_get_contents($arquivo), true);
-
-                $dtInicio = DateTime::createFromFormat("Y-m-d", $arquivoGeral["dataInicio"] ?? "");
-                $dtFim = DateTime::createFromFormat("Y-m-d", $arquivoGeral["dataFim"] ?? "");
-                $periodoRelatorio = [
-                    "dataInicio" => $dtInicio ? $dtInicio->format("d/m") : ($arquivoGeral["dataInicio"] ?? ""),
-                    "dataFim" => $dtFim ? $dtFim->format("d/m") : ($arquivoGeral["dataFim"] ?? "")
-                ];
-
-
             }
 
             $pasta = dir($path);

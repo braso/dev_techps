@@ -911,6 +911,8 @@ HTML;
             "dataInicio" => "1900-01-01",
             "dataFim" => "1900-01-01"
         ];
+        $periodoRelatorioFallbackDatas = null;
+        $periodoRelatorioCfgFallback = null;
         if(!empty($_POST["busca_data"])){
             $dataMes = DateTime::createFromFormat("Y-m-d H:i:s", $_POST["busca_data"]."-01 00:00:00");
             if ($dataMes) {
@@ -919,6 +921,36 @@ HTML;
                     "dataInicio" => $dataMes->format("d/m"),
                     "dataFim" => $dataFim->format("d/m")
                 ];
+                $periodoRelatorioFallbackDatas = [
+                    "dataInicio" => $dataMes->format("01/m/Y"),
+                    "dataFim" => $dataFim->format("d/m/Y")
+                ];
+                $empresaFallbackId = (!empty($empresaSelecionadas) && count($empresaSelecionadas) === 1)
+                    ? intval($empresaSelecionadas[0])
+                    : 0;
+                if($empresaFallbackId > 0){
+                    $fechamentoEmpresa = periodoFechamentoEmpresaCompetencia($empresaFallbackId, $_POST["busca_data"]);
+                    if(empty($fechamentoEmpresa["inicio"]) || empty($fechamentoEmpresa["fim"])){
+                        $periodoRelEmpresa = periodoEndossoPeriodoRelatorio($empresaFallbackId, $_POST["busca_data"]);
+                        if(!empty($periodoRelEmpresa["ativo"])){
+                            $fechamentoEmpresa = [
+                                "inicio" => $periodoRelEmpresa["inicio"],
+                                "fim" => $periodoRelEmpresa["fim"]
+                            ];
+                        }
+                    }
+                    if(!empty($fechamentoEmpresa["inicio"]) && !empty($fechamentoEmpresa["fim"])){
+                        $periodoRelatorioCfgFallback = $fechamentoEmpresa;
+                        $periodoRelatorio = [
+                            "dataInicio" => date("d/m", strtotime($fechamentoEmpresa["inicio"])),
+                            "dataFim" => date("d/m", strtotime($fechamentoEmpresa["fim"]))
+                        ];
+                        $periodoRelatorioFallbackDatas = [
+                            "dataInicio" => date("d/m/Y", strtotime($fechamentoEmpresa["inicio"])),
+                            "dataFim" => date("d/m/Y", strtotime($fechamentoEmpresa["fim"]))
+                        ];
+                    }
+                }
             }
         }
 
@@ -948,6 +980,22 @@ HTML;
             $empresaNomes = [];
             $latestMTime = 0;
             $periodoRelatorioBruto = null;
+            $periodoRelatorioCfg = null;
+            if (count($empresaIds) === 1) {
+                $empresaIdCfg = intval($empresaIds[0]);
+                $fechamentoCfg = periodoFechamentoEmpresaCompetencia($empresaIdCfg, $_POST["busca_data"]);
+                if (!empty($fechamentoCfg["inicio"]) && !empty($fechamentoCfg["fim"])) {
+                    $periodoRelatorioCfg = $fechamentoCfg;
+                } else {
+                    $periodoRelEmpresaCfg = periodoEndossoPeriodoRelatorio($empresaIdCfg, $_POST["busca_data"]);
+                    if (!empty($periodoRelEmpresaCfg["ativo"])) {
+                        $periodoRelatorioCfg = [
+                            "inicio" => $periodoRelEmpresaCfg["inicio"],
+                            "fim" => $periodoRelEmpresaCfg["fim"]
+                        ];
+                    }
+                }
+            }
 
             foreach($empresaIds as $empresaId){
                 $aEmpresa = mysqli_fetch_assoc(query(
@@ -994,6 +1042,12 @@ HTML;
                     $periodoRelatorio = [
                         "dataInicio" => $dtIni ? $dtIni->format("d/m") : "",
                         "dataFim" => $dtFim ? $dtFim->format("d/m") : ""
+                    ];
+                }
+                if($periodoRelatorioCfg !== null && !empty($periodoRelatorioCfg["inicio"]) && !empty($periodoRelatorioCfg["fim"])){
+                    $periodoRelatorio = [
+                        "dataInicio" => date("d/m", strtotime($periodoRelatorioCfg["inicio"])),
+                        "dataFim" => date("d/m", strtotime($periodoRelatorioCfg["fim"]))
                     ];
                 }
                 foreach($arquivos as $arquivo){
@@ -1073,8 +1127,8 @@ HTML;
                     $dtFim = DateTime::createFromFormat("d/m/Y", $arquivoGeral["dataFim"]);
                 } else {
                     // Fallback se empresas.json não existir
-                    $dataInicioFallback = $dataMes->format("01/m/Y");
-                    $dataFimFallback = $dataFim->format("d/m/Y");
+                    $dataInicioFallback = $periodoRelatorioFallbackDatas["dataInicio"] ?? date("01/m/Y");
+                    $dataFimFallback = $periodoRelatorioFallbackDatas["dataFim"] ?? date("t/m/Y");
                     $pastas = glob($path."/*", GLOB_ONLYDIR);
                     foreach($pastas as $p){
                         $arquivosEmpresas = glob($p."/empresa_*.json");
@@ -1094,6 +1148,12 @@ HTML;
                     "dataInicio" => $dtIni ? $dtIni->format("d/m") : "",
                     "dataFim" => $dtFim ? $dtFim->format("d/m") : ""
                 ];
+                if($periodoRelatorioCfgFallback !== null && !empty($periodoRelatorioCfgFallback["inicio"]) && !empty($periodoRelatorioCfgFallback["fim"])){
+                    $periodoRelatorio = [
+                        "dataInicio" => date("d/m", strtotime($periodoRelatorioCfgFallback["inicio"])),
+                        "dataFim" => date("d/m", strtotime($periodoRelatorioCfgFallback["fim"]))
+                    ];
+                }
 
                 $pastaEndossos = dir($path);
                 while($arquivo = $pastaEndossos->read()){
@@ -1266,8 +1326,8 @@ HTML;
                     <th class='status'>Status Endosso</th>
                     <th class='jornadaPrevista'>Jornada Prevista</th>
                     <th class='jornadaEfetiva'>Jornada Efetiva</th>
-                    <th class='he50APagar'>H.E. Semanal Pago</th>
-                    <th class='he100APagar'>H.E. Ex. Pago</th>
+                    <th class='he50APagar'>H.E. Semanal Pago (50%)</th>
+                    <th class='he100APagar'>H.E. Ex. Pago (100%)</th>
                     <th class='adicionalNoturno'>Adicional Noturno</th>
                     <th class='esperaIndenizada'>Espera Indenizada</th>
                     <th class='saldoAnterior'>Saldo Anterior</th>
@@ -1339,8 +1399,8 @@ HTML;
                     <th data-column='qtdMotoristas' data-order='asc'>Qtd</th>
                     <th data-column='jornadaPrevista' data-order='asc'>Jornada Prevista</th>
                     <th data-column='JornadaEfetiva' data-order='asc'>Jornada Efetiva</th>
-                    <th data-column='he50APagar' data-order='asc'>H.E. Semanal Pago</th>
-                    <th data-column='he100APagar' data-order='asc'>H.E. Ex. Pago</th>
+                    <th data-column='he50APagar' data-order='asc'>H.E. Semanal Pago (50%)</th>
+                    <th data-column='he100APagar' data-order='asc'>H.E. Ex. Pago (100%)</th>
                     <th data-column='adicionalNoturno' data-order='asc'>Adicional Noturno</th>
                     <th data-column='esperaIndenizada' data-order='asc'>Espera Indenizada</th>
                     <th data-column='saldoAnterior' data-order='asc'>Saldo Anterior</th>

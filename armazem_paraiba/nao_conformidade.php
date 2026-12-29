@@ -139,6 +139,19 @@
 
 			//Pegando e formatando registros dos dias{
 				$rows = [];
+				$cfgPeriodoNc = periodoEndossoConfigMotorista($motorista);
+				$usarPeriodoCustomNc = !empty($cfgPeriodoNc["ativo"]);
+				$pontosCustomNc = [];
+				if($usarPeriodoCustomNc){
+					$pontosCustomNc = periodoEndossoPontosArmazenados($motorista, $monthDate->format("Y-m-01"), $monthDate->format("Y-m-t"));
+					$rows = array_values($pontosCustomNc["por_data"] ?? []);
+					usort($rows, function($a, $b){
+						$da = DateTime::createFromFormat("d/m/Y", strval($a["data"] ?? ""));
+						$db = DateTime::createFromFormat("d/m/Y", strval($b["data"] ?? ""));
+						if(!$da || !$db){ return 0; }
+						return $da <=> $db;
+					});
+				}
 
 				$dataAdmissao = new DateTime($motorista["enti_tx_admissao"]);
 
@@ -168,20 +181,26 @@
 
 					
 					//Conferir se o dia já está endossado{
-						$endossoMes = montarEndossoMes($date, $motorista);
-						if($prevEndossoMes != $endossoMes && !empty($endossoMes)){
-
-							$diasEndossados = 0;
-							foreach($endossoMes["endo_tx_pontos"] as $row){
-								$day = DateTime::createFromFormat("d/m/Y", $row["data"]);
-								if($day > $date){
-									$diasEndossados++;
-									$rows[] = $row;
-								}
-							}
-							if($diasEndossados > 0){
-								$date->modify("+".($diasEndossados-1)." day");
+						if($usarPeriodoCustomNc){
+							if(isset($pontosCustomNc["por_data"][$date->format("d/m/Y")])){
 								continue;
+							}
+						}else{
+							$endossoMes = montarEndossoMes($date, $motorista);
+							if($prevEndossoMes != $endossoMes && !empty($endossoMes)){
+
+								$diasEndossados = 0;
+								foreach($endossoMes["endo_tx_pontos"] as $row){
+									$day = DateTime::createFromFormat("d/m/Y", $row["data"]);
+									if($day > $date){
+										$diasEndossados++;
+										$rows[] = $row;
+									}
+								}
+								if($diasEndossados > 0){
+									$date->modify("+".($diasEndossados-1)." day");
+									continue;
+								}
 							}
 						}
 					//}
@@ -240,8 +259,6 @@
 				// 	}
 				// }
 
-				$tolerancia = intval($motorista["para_tx_tolerancia"]);
-				
 				$totalResumo = setTotalResumo(array_slice(array_keys($rows[0]), 7));
 
 				for($f = 0; $f < count($rows); $f++){
@@ -271,13 +288,7 @@
 						$rows[$f]["diffSaldo"] = "00:00";
 					}
 
-					$saldoStr = str_replace("<b>", "", $rows[$f]["diffSaldo"]);
-					$saldoStr = explode(":", $saldoStr);
-					$saldo = intval($saldoStr[0])*60 + ($saldoStr[0][0] == "-"? -1: 1)*intval($saldoStr[1]);
-
-					if($saldo >= -($tolerancia) && $saldo <= $tolerancia){
-						$rows[$f]["diffSaldo"] = "00:00";
-					}
+					$rows[$f] = aplicarToleranciaSaldoDiario($motorista, $rows[$f]);
 
 				}
 				if(empty($rows)){
@@ -294,6 +305,8 @@
 						WHERE endo_nb_entidade = '{$motorista["enti_nb_id"]}'
 							AND endo_tx_ate < '{$_POST["busca_data"]}'
 							AND endo_tx_status = 'ativo'
+							AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')
+							AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
 						ORDER BY endo_tx_ate DESC
 						LIMIT 1;"
 				));

@@ -82,7 +82,8 @@ if (!function_exists('gam_motor_participantes')) {
                    AND (? = 0 OR e.enti_nb_empresa = ?)
                    AND (p.gpa_dt_saida IS NULL OR p.gpa_dt_saida >= ?)
                  ORDER BY e.enti_tx_nome ASC";
-        $inicioCompetencia = $competencia . "-01";
+        $periodo = gam_fonte_intervalo_empresa($empresaId, $competencia);
+        $inicioCompetencia = $periodo["inicio"];
 
         // Completa participantes que ainda não existem para o programa/empresa.
         $sqlFunc = "SELECT e.enti_nb_id, e.enti_tx_nome, e.enti_tx_matricula, e.enti_tx_ocupacao

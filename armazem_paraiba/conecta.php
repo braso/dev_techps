@@ -410,6 +410,29 @@
     bancoGarantirColuna($conn, "endosso", "endo_tx_justificativaExclusao", "TEXT NULL");
     bancoGarantirColuna($conn, "endosso", "endo_nb_userExclusao", "INT NULL");
 
+    // Migração da tabela empresa: período personalizado de fechamento do endosso.
+    bancoGarantirColuna($conn, "empresa", "empr_tx_periodoAtivo", "ENUM('sim','nao') NOT NULL DEFAULT 'nao'");
+    bancoGarantirColuna($conn, "empresa", "empr_nb_periodoDiaInicio", "TINYINT UNSIGNED NULL");
+    bancoGarantirColuna($conn, "empresa", "empr_nb_periodoDiaFim", "TINYINT UNSIGNED NULL");
+    bancoGarantirColuna($conn, "empresa", "empr_dt_inicioPeriodoPersonalizado", "DATE NULL");
+
+    // Migração da tabela endosso: período de referência, snapshot dos limites e tipo (final/prévia).
+    bancoGarantirColuna($conn, "endosso", "endo_tx_periodoRef", "DATE NULL");
+    bancoGarantirColuna($conn, "endosso", "endo_tx_periodoInicio", "DATE NULL");
+    bancoGarantirColuna($conn, "endosso", "endo_tx_periodoFim", "DATE NULL");
+    bancoGarantirColuna($conn, "endosso", "endo_tx_tipo", "ENUM('final','parcial') NOT NULL DEFAULT 'final'");
+    bancoGarantirColuna($conn, "endosso", "endo_nb_consolidadoEm", "INT NULL");
+    // A competencia de referencia passou a ser o mes de fechamento (fim do periodo).
+    // Ajusta registros personalizados gravados antes dessa regra.
+    if (bancoTabelaExiste($conn, "endosso") && bancoColunaExiste($conn, "endosso", "endo_tx_periodoRef") && bancoColunaExiste($conn, "endosso", "endo_tx_periodoFim")) {
+        @mysqli_query($conn, "UPDATE endosso
+            SET endo_tx_periodoRef = DATE_FORMAT(endo_tx_periodoFim, '%Y-%m-01'),
+                endo_tx_mes = DATE_FORMAT(endo_tx_periodoFim, '%Y-%m-01')
+            WHERE endo_tx_periodoRef IS NOT NULL
+              AND endo_tx_periodoFim IS NOT NULL
+              AND endo_tx_periodoRef <> DATE_FORMAT(endo_tx_periodoFim, '%Y-%m-01')");
+    }
+
     // Migração da tabela entidade: aumentar o tamanho do saldo de horas para varchar(15)
     $checkBancoCol = bancoTabelaExiste($conn, "entidade")
         ? mysqli_query($conn, "SHOW COLUMNS FROM entidade LIKE 'enti_tx_banco'")

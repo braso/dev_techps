@@ -14,6 +14,7 @@
 	   pasta do cliente, porque a regra tem de ser a mesma para todos: era
 	   a duplicacao do calculo que deixava os clientes divergirem. */
 	require_once __DIR__ . "/calculo_endosso.php";
+	require_once __DIR__ . "/periodo_endosso.php";
 
 	if(isset($_GET["acao"])){
 		if(empty($_POST["acao"])){

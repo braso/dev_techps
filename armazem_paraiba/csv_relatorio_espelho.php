@@ -17,7 +17,7 @@
             "Empresa:", $aEmpresa["empr_tx_nome"], "",
             "CNPJ:",$aEmpresa["empr_tx_cnpj"],"",
             "End.",$enderecoEmpresa.",".$aEmpresa["cida_tx_nome"]."/".$aEmpresa["cida_tx_uf"].", ".$aEmpresa["empr_tx_cep"],"",
-            "Período:",date("d/m/Y", strtotime($endossoCompleto["endo_tx_de"])).date("d/m/Y", strtotime($endossoCompleto["endo_tx_ate"])),""
+            "Período:",date("d/m/Y", strtotime($endossoCompleto["endo_tx_de"])).date("d/m/Y", strtotime($endossoCompleto["endo_tx_ate"])).(!empty($ehPrevia) ? " (PRÉVIA - sem pagamentos/descontos)" : ""),""
             ,"Emissão Doc.:",date("d/m/Y H:i:s", strtotime($endossoCompleto["endo_tx_dataCadastro"])). " (UTC-3)"
         ],
         ["Nome:",$motorista["enti_tx_nome"],"",

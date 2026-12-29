@@ -71,7 +71,8 @@
                     </td>
                     <td style="text-align: left;"><b>Período:</b>
                         <?=date("d/m/Y", strtotime($endossoCompleto['endo_tx_de']))?> -
-                        <?=date("d/m/Y", strtotime($endossoCompleto['endo_tx_ate']))?></td>
+                        <?=date("d/m/Y", strtotime($endossoCompleto['endo_tx_ate']))?>
+                        <?=(!empty($ehPrevia) ? "<span style='color:#a94442;'><b>(PRÉVIA — sem pagamentos/descontos)</b></span>" : "")?></td>
                 </tr>
 
                 <tr class="employee-info">

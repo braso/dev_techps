@@ -369,6 +369,128 @@ function runnerCoreFunctionTests(array &$summary): void
        nos exemplos da especificacao e nao na implementacao anterior. */
 }
 
+function runnerToleranciaSaldoTests(array &$summary): void
+{
+    global $appDir;
+
+    runnerRunCase('tolerancia-saldo', 'zera o saldo diario dentro do limite sem tocar nas horas extras', function (): void {
+        $motorista = ['para_tx_tolerancia' => '5'];
+
+        foreach (['00:05', '-00:05', '<b>00:04</b>', '-00:05'] as $valor) {
+            $r = aplicarToleranciaSaldoDiario($motorista, [
+                'diffSaldo' => $valor,
+                'he50' => '00:04',
+                'he100' => '00:00',
+            ]);
+            runnerAssertSame('00:00', $r['diffSaldo'], "Saldo {$valor} dentro da tolerancia deve virar 00:00.");
+            runnerAssertSame('00:04', $r['he50'], 'A tolerancia nao pode zerar a HE 50% trabalhada.');
+        }
+
+        foreach (['00:06', '-00:06'] as $valor) {
+            $r = aplicarToleranciaSaldoDiario($motorista, ['diffSaldo' => $valor]);
+            runnerAssertSame($valor, $r['diffSaldo'], "Saldo {$valor} acima da tolerancia deve ser preservado.");
+        }
+
+        $falta = aplicarToleranciaSaldoDiario($motorista, [
+            'inicioJornada' => 'Batida início de jornada não registrada!',
+            'diffSaldo' => '-00:04',
+        ]);
+        runnerAssertSame('-00:04', $falta['diffSaldo'], 'A tolerancia nao pode zerar o saldo da falta.');
+
+        $semTolerancia = aplicarToleranciaSaldoDiario(
+            ['para_tx_tolerancia' => ''],
+            ['diffSaldo' => '00:02']
+        );
+        runnerAssertSame('00:02', $semTolerancia['diffSaldo'], 'Sem tolerancia configurada nada deve ser zerado.');
+    }, $summary);
+
+    runnerRunCase('tolerancia-saldo', 'periodo do VITOR fecha em 00:20 e o pagamento cai para 00:20', function (): void {
+        $motorista = ['para_tx_tolerancia' => '5'];
+        $dias = [
+            ['<b>00:02</b>', '00:02'],
+            ['<b>00:02</b>', '00:02'],
+            ['<b>00:03</b>', '00:03'],
+            ['<b>00:04</b>', '00:04'],
+            ['<b>00:02</b>', '00:02'],
+            ['<b>00:07</b>', '00:07'],
+            ['<b>00:01</b>', '00:01'],
+            ['<b>00:03</b>', '00:03'],
+            ['<b>00:03</b>', '00:03'],
+            ['<b>00:35</b>', '00:35'],
+            ['-00:22', '00:00'],
+            ['<b>00:01</b>', '00:01'],
+            ['<b>00:03</b>', '00:03'],
+            ['<b>00:03</b>', '00:03'],
+            ['<b>00:02</b>', '00:02'],
+            ['<b>00:02</b>', '00:02'],
+        ];
+        $saldo = '00:00';
+        $he50 = '00:00';
+        foreach ($dias as [$diffSaldo, $he50Dia]) {
+            $linha = aplicarToleranciaSaldoDiario($motorista, [
+                'diffSaldo' => $diffSaldo,
+                'he50' => $he50Dia,
+            ]);
+            $saldo = operarHorarios([$saldo, strip_tags($linha['diffSaldo'])], '+');
+            $he50 = operarHorarios([$he50, $linha['he50']], '+');
+        }
+        runnerAssertSame('00:20', $saldo, 'O total do SALDO DIARIO(**) do VITOR deve ser 00:20.');
+        runnerAssertSame('01:13', $he50, 'A HE 50% trabalhada do VITOR deve continuar 01:13.');
+
+        $pagamento = endossoOrdemPagamento([
+            'saldoAnterior' => '04:29',
+            'saldoPeriodo' => $saldo,
+            'he50' => $he50,
+            'he100' => '00:00',
+            'regimeBancoHoras' => false,
+            'pagarHEComPeriodoNegativo' => true,
+        ]);
+        runnerAssertSame('00:20', $pagamento['pago50'], 'O pagamento da HE 50% deve ser limitado ao periodo de 00:20.');
+        runnerAssertSame('00:20', $pagamento['totalPago'], 'O total pago deve ser 00:20.');
+        runnerAssertSame('04:49', $pagamento['saldoBruto'], 'O bruto deve ser 04:29 + 00:20 = 04:49.');
+        runnerAssertSame('00:00', $pagamento['saldoFinal'], 'Sem banco de horas o saldo final continua 00:00.');
+
+        $pagamentoComBanco = endossoOrdemPagamento([
+            'saldoAnterior' => '04:29',
+            'saldoPeriodo' => $saldo,
+            'he50' => $he50,
+            'he100' => '00:00',
+            'regimeBancoHoras' => true,
+            'pagarHEComPeriodoNegativo' => true,
+        ]);
+        runnerAssertSame('00:00', $pagamentoComBanco['pago50'], 'Com banco de horas a HE 50% vai para o banco, nao e paga.');
+        runnerAssertSame('04:49', $pagamentoComBanco['saldoFinal'], 'Com banco de horas o saldo de 04:49 atravessa o fechamento.');
+    }, $summary);
+
+    runnerRunCase('tolerancia-saldo', 'espelho, endosso, consulta, paineis e assinatura usam a mesma regra', function () use ($appDir): void {
+        $funcoes = runnerReadFile($appDir . '/funcoes_ponto.php');
+        runnerAssertContains('function aplicarToleranciaSaldoDiario(', $funcoes,
+            'A funcao unica de tolerancia do saldo diario sumiu.');
+
+        $arquivos = [
+            'espelho_ponto.php',
+            'endosso.php',
+            'gerar_espelho_assinatura.php',
+            'nao_conformidade.php',
+            'cadastro_endosso.php',
+            'paineis/funcoes_paineis.php',
+        ];
+        foreach ($arquivos as $arquivo) {
+            $fonte = runnerReadFile($appDir . '/' . $arquivo);
+            runnerAssertContains('aplicarToleranciaSaldoDiario(', $fonte,
+                "{$arquivo} precisa usar a tolerancia unica do saldo diario.");
+        }
+
+        $cadastroEndosso = runnerReadFile($appDir . '/cadastro_endosso.php');
+        runnerAssertTrue(
+            substr_count($cadastroEndosso, 'aplicarToleranciaSaldoDiario(') >= 4,
+            'Previa, gravacao, periodo personalizado e sugestao de atrasos do endosso precisam aplicar a tolerancia.'
+        );
+        runnerAssertContains('SALDO DIÁRIO(**)', runnerReadFile($appDir . '/cadastro_parametro.php'),
+            'A legenda do parametro de tolerancia deve explicar que o SALDO DIARIO(**) zera dentro do limite.');
+    }, $summary);
+}
+
 /**
  * Ordem de pagamento das horas extras no endosso.
  *
@@ -902,7 +1024,7 @@ function runnerEspelhoRegrasTests(array &$summary): void
 
         $ini = strpos($espelho, '$ehFaltaDia = diaDetalheEhFaltaNaoJustificada($aDetalhado);');
         runnerAssertTrue($ini !== false, 'O espelho precisa identificar o dia de falta.');
-        $fim = strpos($espelho, '// INICIO', $ini);
+        $fim = strpos($espelho, 'aplicarToleranciaSaldoDiario', $ini);
         runnerAssertTrue($fim !== false && $fim > $ini, 'Nao achei o fim do trecho da falta no espelho.');
         $trechoFalta = substr($espelho, $ini, $fim - $ini);
 
@@ -910,8 +1032,11 @@ function runnerEspelhoRegrasTests(array &$summary): void
             'No espelho aberto o dia de falta deve entrar com o saldo diario negativo.');
         runnerAssertTrue(strpos($trechoFalta, '$aDetalhado["diffSaldo"] = "00:00";') === false,
             'O espelho aberto nao pode zerar o saldo do dia de falta.');
-        runnerAssertContains('if(!$ehFaltaDia && !empty($motorista["para_tx_tolerancia"])', $espelho,
-            'A tolerancia nao pode zerar o saldo da falta no espelho.');
+        runnerAssertContains('$aDetalhado = aplicarToleranciaSaldoDiario($motorista, $aDetalhado);', $espelho,
+            'O espelho tem de aplicar a tolerancia unica do saldo diario.');
+        $funcoesPontoTolerancia = runnerReadFile($appDir . '/funcoes_ponto.php');
+        runnerAssertContains('if (diaDetalheEhFaltaNaoJustificada($row)) {', $funcoesPontoTolerancia,
+            'A tolerancia unica nao pode zerar o saldo da falta.');
         runnerAssertContains('consideradas no saldo diário do período', $espelho,
             'A mensagem do espelho deve dizer que a falta ja entrou no saldo diario do periodo.');
         runnerAssertContains('o desconto efetivo será aplicado no endosso', $espelho,
@@ -4720,11 +4845,252 @@ function runnerCadastroSignatarioTests(array &$summary): void
     }, $summary);
 }
 
+function runnerPeriodoEndossoTests(array &$summary): void
+{
+    global $appDir;
+    require_once dirname($appDir) . '/contex20/periodo_endosso.php';
+
+    runnerRunCase('periodo-endosso', 'periodo personalizado 26 a 25 usa o mes de fechamento como competencia', function (): void {
+        $cfg = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25];
+        $p = periodoEndossoCalcular($cfg, '2026-01');
+        runnerAssertSame('2025-12-26', $p['inicio'], 'Competencia 01/2026 comeca em 26/12/2025.');
+        runnerAssertSame('2026-01-25', $p['fim'], 'Competencia 01/2026 termina em 25/01/2026.');
+        $nov = periodoEndossoCalcular($cfg, '2026-11');
+        runnerAssertSame('2026-10-26', $nov['inicio'], 'Competencia 11/2026 comeca em 26/10/2026.');
+        runnerAssertSame('2026-11-25', $nov['fim'], 'Competencia 11/2026 termina em 25/11/2026.');
+        runnerAssertSame([], periodoEndossoValidarConfig($cfg), '26 a 25 deve ser valido.');
+        $p2 = periodoEndossoPorData($cfg, '2026-02-10');
+        runnerAssertSame('2026-02-01', $p2['ref'] ?? null, 'Data no meio do periodo pertence a competencia do fechamento.');
+        runnerAssertSame('2026-12', periodoEndossoReferenciaPadrao($cfg, '2026-12-28'), 'Ultima competencia fechada antes de 28/12.');
+        runnerAssertSame('2026-11', periodoEndossoReferenciaPadrao($cfg, '2026-12-25'), 'No proprio dia do fim ainda nao fechou.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', '1 a 31 equivale ao mes civil com ajuste de fevereiro', function (): void {
+        $cfg = ['ativo' => true, 'dia_inicio' => 1, 'dia_fim' => 31];
+        $p = periodoEndossoCalcular($cfg, '2026-02');
+        runnerAssertSame('2026-02-01', $p['inicio'], 'Inicio do mes civil.');
+        runnerAssertSame('2026-02-28', $p['fim'], 'Fim de fevereiro comum.');
+        $bissexto = periodoEndossoCalcular($cfg, '2024-02');
+        runnerAssertSame('2024-02-29', $bissexto['fim'], 'Fim de fevereiro bissexto.');
+        runnerAssertSame([], periodoEndossoValidarConfig($cfg), '1 a 31 deve ser valido como mes civil.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', '1 a 30 e 25 a 26 sao bloqueados com alerta', function (): void {
+        $erros = periodoEndossoValidarConfig(['ativo' => true, 'dia_inicio' => 1, 'dia_fim' => 30]);
+        runnerAssertTrue(!empty($erros) && strpos($erros[0], 'dia 31') !== false,
+            '1 a 30 precisa alertar que deixa o dia 31 sem fechamento.');
+        $erros2 = periodoEndossoValidarConfig(['ativo' => true, 'dia_inicio' => 25, 'dia_fim' => 26]);
+        runnerAssertTrue(!empty($erros2) && strpos($erros2[0], 'nao pode ser maior') !== false,
+            'Dia final maior que o inicial precisa bloquear a sobreposicao.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'inicio de vigencia recorta a primeira competencia personalizada', function (): void {
+        /* Empresa fechou outubro 01-31 e comeca o ciclo 26-25 em novembro:
+           competencia 11/2026 vira 01/11 a 25/11 (transicao) e dezembro ja
+           segue o ciclo normal 26/11 a 25/12. */
+        $cfg = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25, 'inicio_vigencia' => '2026-11-01'];
+        runnerAssertSame([], periodoEndossoValidarConfig($cfg), 'Vigencia valida nao pode invalidar o ciclo.');
+        $nov = periodoEndossoCalcular($cfg, '2026-11');
+        runnerAssertSame('2026-11-01', $nov['inicio'], 'Primeira competencia comeca na vigencia.');
+        runnerAssertSame('2026-11-25', $nov['fim'], 'Primeira competencia termina no dia de fechamento.');
+        $dez = periodoEndossoCalcular($cfg, '2026-12');
+        runnerAssertSame('2026-11-26', $dez['inicio'], 'Segunda competencia volta ao ciclo normal.');
+        runnerAssertSame('2026-12-25', $dez['fim'], 'Fim da segunda competencia.');
+        $out = periodoEndossoCalcular($cfg, '2026-10');
+        runnerAssertTrue(!empty($out['erro']), 'Competencia anterior a vigencia deve ser recusada.');
+
+        $cfgDez = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25, 'inicio_vigencia' => '2026-12-01'];
+        $dezm = periodoEndossoCalcular($cfgDez, '2026-12');
+        runnerAssertSame('2026-12-01', $dezm['inicio'], 'Vigencia em 01/12 recorta dezembro em 01/12.');
+        runnerAssertSame('2026-12-25', $dezm['fim'], 'Dezembro de transicao termina em 25/12.');
+        $jan = periodoEndossoCalcular($cfgDez, '2027-01');
+        runnerAssertSame('2026-12-26', $jan['inicio'], 'Janeiro seguinte ja e ciclo normal.');
+        runnerAssertSame('2026-11', periodoEndossoPrimeiraCompetenciaFechavel($cfg, '2026-12-28'), 'Primeira competencia fechavel deve ser a transicao 11/2026.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'classificacao distingue parcial, final e antecipado', function (): void {
+        $cfg = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25];
+        $p = periodoEndossoCalcular($cfg, '2026-02');
+        $parcial = periodoEndossoClassificar([
+            ['endo_tx_tipo' => 'parcial', 'endo_tx_status' => 'ativo', 'endo_tx_de' => '2026-01-26', 'endo_tx_ate' => '2026-02-10', 'endo_nb_id' => 1],
+        ], $p);
+        runnerAssertSame('EP', $parcial['status'], 'So parcial = EP.');
+        $final = periodoEndossoClassificar([
+            ['endo_tx_tipo' => 'final', 'endo_tx_status' => 'ativo', 'endo_tx_de' => '2026-01-26', 'endo_tx_ate' => '2026-02-15', 'endo_tx_periodoFim' => '2026-02-25', 'endo_nb_id' => 2],
+            ['endo_tx_tipo' => 'parcial', 'endo_tx_status' => 'ativo', 'endo_tx_de' => '2026-01-26', 'endo_tx_ate' => '2026-02-10', 'endo_nb_id' => 1, 'endo_nb_consolidadoEm' => 2],
+        ], $p);
+        runnerAssertSame('E', $final['status'], 'Final = E.');
+        runnerAssertTrue($final['antecipado'], 'Final antes do fim configurado e antecipado.');
+        runnerAssertSame('2026-02-01', periodoEndossoInicioEfetivo($p, '2026-02-01'), 'Admissao limita inicio efetivo.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'previa soma horas sem tocar em saldoAnterior', function (): void {
+        $r = periodoEndossoSomarPrevia(
+            ['saldoAnterior' => '10:00', 'diffSaldo' => '01:00', 'he50' => '02:00', 'he50APagar' => '00:00'],
+            ['saldoAnterior' => '10:00', 'diffSaldo' => '02:00', 'he50' => '03:00', 'he50APagar' => '00:00']
+        );
+        runnerAssertSame('10:00', $r['saldoAnterior'], 'Saldo anterior nao pode ser somado.');
+        runnerAssertSame('03:00', $r['diffSaldo'], 'Saldo do periodo soma.');
+        runnerAssertSame('05:00', $r['he50'], 'Horas 50 somam.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'legenda do relatorio do painel segue o periodo personalizado', function () use ($appDir): void {
+        $cfg = [
+            'empr_tx_periodoAtivo' => 'sim',
+            'empr_nb_periodoDiaInicio' => 26,
+            'empr_nb_periodoDiaFim' => 25,
+            'empr_dt_inicioPeriodoPersonalizado' => '2026-09-01',
+        ];
+        $dez = periodoEndossoIntervaloRelatorio($cfg, '2026-12');
+        runnerAssertSame('2026-11-26', $dez['inicio'], 'Competencia 12/2026 personalizada comeca em 26/11/2026.');
+        runnerAssertSame('2026-12-25', $dez['fim'], 'Competencia 12/2026 personalizada termina em 25/12/2026.');
+        runnerAssertTrue($dez['ativo'], 'Periodo personalizado deve ser sinalizado como ativo.');
+
+        $jan = periodoEndossoIntervaloRelatorio($cfg, '2027-01');
+        runnerAssertSame('2026-12-26', $jan['inicio'], 'Competencia 01/2027 personalizada comeca em 26/12/2026.');
+        runnerAssertSame('2027-01-25', $jan['fim'], 'Competencia 01/2027 personalizada termina em 25/01/2027.');
+
+        $default = periodoEndossoIntervaloRelatorio(['ativo' => false], '2026-12');
+        runnerAssertSame('2026-12-01', $default['inicio'], 'Sem periodo personalizado a legenda usa o mes civil.');
+        runnerAssertSame('2026-12-31', $default['fim'], 'Sem periodo personalizado o fim e o ultimo dia do mes.');
+        runnerAssertTrue(!$default['ativo'], 'Mes civil nao pode ser marcado como personalizado.');
+
+        $funcoesPaineis = runnerReadFile($appDir . '/paineis/funcoes_paineis.php');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $funcoesPaineis,
+            'O relatorio do painel de endosso deve gravar o periodo personalizado da empresa.');
+        $painelEndosso = runnerReadFile($appDir . '/paineis/endosso.php');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $painelEndosso,
+            'O painel de endosso deve exibir o periodo personalizado da empresa.');
+        $exportPaineis = runnerReadFile($appDir . '/paineis/export_paineis.php');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $exportPaineis,
+            'A exportacao do painel de endosso deve usar o periodo personalizado da empresa.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'nao conformidade juridica segue o periodo personalizado e limita a ontem', function () use ($appDir): void {
+        require_once $appDir . '/paineis/funcoes_paineis.php';
+
+        $passado = periodoRelatorioNaoConformidade(0, '2020-02');
+        runnerAssertSame('2020-02-01', $passado['inicio']->format('Y-m-d'), 'Sem personalizacao o inicio e o dia 01 do mes.');
+        runnerAssertSame('2020-02-29', $passado['fim']->format('Y-m-d'), 'Mes passado vai ate o ultimo dia do mes.');
+        runnerAssertTrue(empty($passado['ativo']), 'Mes civil nao e periodo personalizado.');
+
+        $hoje = new DateTime();
+        $ontem = (clone $hoje)->modify('-1 day')->format('Y-m-d');
+        $mesAtual = $hoje->format('Y-m');
+        $atual = periodoRelatorioNaoConformidade(0, $mesAtual);
+        runnerAssertSame($ontem, $atual['fim']->format('Y-m-d'), 'O mes atual nao pode apurar o dia de hoje.');
+
+        runnerAssertSame(30, contarDiasPeriodoRelatorio('26/11/2026', '25/12/2026'), 'Periodo 26/11 a 25/12 tem 30 dias.');
+        runnerAssertSame(8, contarDiasPeriodoRelatorio('01/12/2026', '08/12/2026'), 'Periodo 01/12 a 08/12 tem 8 dias.');
+        runnerAssertSame(28, contarDiasPeriodoRelatorio('', '', '2026-02'), 'Sem datas, usa os dias do mes civil.');
+
+        $gerador = runnerReadFile($appDir . '/paineis/funcoes_paineis.php');
+        runnerAssertContains('periodoRelatorioNaoConformidade($idEmpresa, $_POST["busca_dataMes"])', $gerador,
+            'O gerador da NC juridica deve usar o periodo personalizado da empresa.');
+        runnerAssertContains('contarDiasPeriodoRelatorio(', $gerador,
+            'Os calculos percentuais da NC juridica devem usar os dias do periodo do relatorio.');
+        $painelNc = runnerReadFile($appDir . '/paineis/nc_juridica.php');
+        runnerAssertContains('periodoRelatorioNaoConformidade(', $painelNc,
+            'A legenda do painel de NC juridica deve usar o periodo personalizado da empresa.');
+        runnerAssertContains('contarDiasPeriodoRelatorio(', $painelNc,
+            'O painel de NC juridica deve calcular os denominadores pelos dias do periodo.');
+        $exportNc = runnerReadFile($appDir . '/paineis/export_paineis.php');
+        runnerAssertContains('periodoRelatorioNaoConformidade(', $exportNc,
+            'A exportacao da NC juridica deve exibir o periodo personalizado da empresa.');
+        runnerAssertContains('contarDiasPeriodoRelatorio(', $exportNc,
+            'A exportacao da NC juridica deve usar os dias do periodo do relatorio.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'espelho tem filtro de competencia sem perder o periodo manual', function () use ($appDir): void {
+        $espelho = runnerReadFile($appDir . '/espelho_ponto.php');
+        runnerAssertContains('function espelhoPeriodoCompetencia(', $espelho,
+            'O espelho deve resolver o periodo da competencia pela forma de fechamento da empresa.');
+        runnerAssertContains('"busca_competencia"', $espelho,
+            'O espelho deve oferecer o campo de competencia.');
+        runnerAssertContains('echo campo_hidden("periodo_manual", "");', $espelho,
+            'O espelho deve manter o periodo manual separado da competencia.');
+        runnerAssertContains('MASCARA_PERIODO_MES_ATUAL', $espelho,
+            'O campo de periodo especifico deve continuar disponivel no espelho.');
+        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', runnerReadFile(dirname($appDir) . '/contex20/periodo_endosso.php'),
+            'A resolucao do periodo por competencia deve considerar como o mes foi fechado.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'intervalo antes da vigencia permanece no mes civil', function (): void {
+        $cfg = [
+            'ativo' => true,
+            'dia_inicio' => 26,
+            'dia_fim' => 25,
+            'inicio_vigencia' => '2026-09-01',
+        ];
+        $ago = periodoEndossoIntervaloRelatorio($cfg, '2026-08');
+        runnerAssertSame('2026-08-01', $ago['inicio'], 'Competencia anterior a vigencia deve usar o dia 01.');
+        runnerAssertSame('2026-08-31', $ago['fim'], 'Competencia anterior a vigencia deve terminar no fim do mes civil.');
+        runnerAssertTrue(empty($ago['ativo']), 'Antes da vigencia o periodo nao e personalizado.');
+
+        $set = periodoEndossoIntervaloRelatorio($cfg, '2026-09');
+        runnerAssertSame('2026-09-01', $set['inicio'], 'A primeira competencia personalizada comeca na vigencia.');
+        runnerAssertSame('2026-09-25', $set['fim'], 'A primeira competencia personalizada termina no dia de fechamento.');
+        runnerAssertTrue(!empty($set['ativo']), 'A competencia da vigencia ja usa o periodo personalizado.');
+
+        $dez = periodoEndossoIntervaloRelatorio($cfg, '2026-12');
+        runnerAssertSame('2026-11-26', $dez['inicio'], 'Competencia 12/2026 segue o ciclo personalizado.');
+        runnerAssertSame('2026-12-25', $dez['fim'], 'Fim do ciclo personalizado de 12/2026.');
+    }, $summary);
+
+    runnerRunCase('espelho-proprio', 'saldo usa o periodo completo mesmo com janela de 48 horas', function () use ($appDir): void {
+        $espelho = runnerReadFile($appDir . '/espelho_ponto.php');
+        runnerAssertContains('function espelhoPeriodoSaldoProprio(', $espelho,
+            'O saldo do proprio espelho deve resolver o periodo efetivo da empresa.');
+        runnerAssertContains('periodoEndossoPorData($cfgPeriodo, $hoje)', $espelho,
+            'O periodo do saldo deve localizar o ciclo que contem o dia de hoje.');
+        runnerAssertContains('$periodo = espelhoPeriodoSaldoProprio($motorista);', $espelho,
+            'O modo mes competencia tambem deve usar o periodo efetivo da empresa.');
+        runnerAssertContains('function espelhoCalcularLinhasMotorista(', $espelho,
+            'O calculo das linhas deve poder ser reutilizado para o periodo do saldo.');
+        runnerAssertContains('espelhoCalcularLinhasMotorista($motorista, $rotulosMotorista, $periodoSaldoInicio, $periodoSaldoFim, $modoProprio)', $espelho,
+            'No modo proprio o saldo deve ser calculado no periodo efetivo, nao apenas na janela visivel.');
+        runnerAssertContains('$totalResumoSaldo', $espelho,
+            'O painel de saldos deve usar o total do periodo.');
+        runnerAssertContains('" AND endo_tx_ate < \'".$periodoSaldoInicio->format("Y-m-d")."\'"', $espelho,
+            'O saldo anterior deve ser buscado antes do inicio do periodo do saldo.');
+        runnerAssertContains('Saldos do per', $espelho,
+            'O espelho deve informar o periodo usado no saldo quando a janela visivel for menor.');
+    }, $summary);
+
+    runnerRunCase('gamificacao-periodo', 'fontes usam o periodo personalizado da empresa quando vigente', function () use ($appDir): void {
+        require_once $appDir . '/gamificacao/lib/helpers.php';
+        require_once $appDir . '/gamificacao/lib/fontes.php';
+
+        $civil = gam_fonte_intervalo('2026-12');
+        runnerAssertSame('2026-12-01 00:00:00', $civil['inicio'], 'Sem empresa, o intervalo fica no mes civil.');
+        runnerAssertSame('2026-12-31 23:59:59', $civil['fim'], 'Fim do mes civil sem empresa.');
+
+        $periodo = gam_fonte_intervalo_empresa(0, '2026-12');
+        runnerAssertSame('2026-12-01', $periodo['inicio'], 'Empresa 0 usa o mes civil.');
+        runnerAssertSame('2026-12-31', $periodo['fim'], 'Fim do mes civil para empresa 0.');
+        runnerAssertSame('civil', $periodo['origem'], 'Origem civil.');
+
+        $fontes = runnerReadFile($appDir . '/gamificacao/lib/fontes.php');
+        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', $fontes,
+            'As fontes devem respeitar como a competencia foi fechada.');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $fontes,
+            'As fontes devem usar o periodo configurado da empresa.');
+        runnerAssertContains('gam_fonte_intervalo($competencia, $empresaPeriodo)', $fontes,
+            'Ajustes e assinatura devem passar a empresa para o intervalo.');
+        runnerAssertContains('gam_fonte_intervalo_empresa(', runnerReadFile($appDir . '/gamificacao/lib/motor.php'),
+            'O motor deve usar o periodo da empresa para os participantes.');
+        runnerAssertContains('gam_fonte_intervalo_empresa(', runnerReadFile($appDir . '/gamificacao/lib/nc.php'),
+            'A geracao da NC deve usar o periodo da empresa.');
+    }, $summary);
+}
+
 runnerPrintLine('Executando testes de funcoes puras...');
 runnerCoreFunctionTests($summary);
+runnerToleranciaSaldoTests($summary);
 runnerOrdemPagamentoTests($summary);
 runnerEspelhoRegrasTests($summary);
 runnerParametrosTests($summary);
+runnerPeriodoEndossoTests($summary);
 runnerLegendaTests($summary);
 runnerSaqueBancoTests($summary);
 runnerSessaoEndossoTests($summary);
