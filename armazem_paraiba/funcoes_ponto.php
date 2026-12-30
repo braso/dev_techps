@@ -112,6 +112,26 @@ if (!function_exists('tabelaExiste')) {
 		}
 	}
 
+	if (!function_exists("contarDiasFaltasNaoJustificadas")) {
+		/**
+		 * Quantidade de dias de falta nao justificada apurados nos pontos de um
+		 * endosso (cada dia entra uma vez, desde que tenha horas de falta).
+		 */
+		function contarDiasFaltasNaoJustificadas(array $pontos): int {
+			$qtd = 0;
+			foreach ($pontos as $dia) {
+				if (!is_array($dia)) {
+					continue;
+				}
+				if (diaDetalheEhFaltaNaoJustificada($dia)
+					&& diaDetalheHorasFaltaNaoJustificada($dia) !== "00:00") {
+					$qtd++;
+				}
+			}
+			return $qtd;
+		}
+	}
+
 	if (!function_exists("aplicarToleranciaSaldoDiario")) {
 		/**
 		 * Aplica a tolerancia do parametro ao saldo diario da linha, igual ao
@@ -403,7 +423,7 @@ if (!function_exists('tabelaExiste')) {
 			foreach ($motoristas as $motorista) {
 				if (substr($motorista["enti_tx_admissao"],0,7) <= $mes->format("Y-m")) {
 					$cfgPeriodoEmpresaRel = periodoEndossoConfigEmpresa(intval($empresa["empr_nb_id"]));
-					if(!empty($cfgPeriodoEmpresaRel["ativo"])){
+					{
 						$periodoRel = periodoEndossoCalcular($cfgPeriodoEmpresaRel, $mes->format("Y-m"));
 						$linhasPeriodoRel = empty($periodoRel["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoRel["ref"]) : [];
 						if(!empty($linhasPeriodoRel)){

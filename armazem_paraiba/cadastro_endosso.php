@@ -79,6 +79,24 @@
 		return ["erro" => "Não foi possível determinar o período de referência."];
 	}
 
+	function endossoPeriodoPeriodoPost(array $config): array{
+		if(!empty($config["ativo"])){
+			return endossoPeriodoCustomPeriodoPost($config);
+		}
+		$dataAte = trim(strval($_POST["data_ate"] ?? ""));
+		if(!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataAte)){
+			return ["erro" => "Data final inválida."];
+		}
+		$periodo = periodoEndossoCalcular($config, substr($dataAte, 0, 7));
+		if(!empty($periodo["erro"])){
+			return $periodo;
+		}
+		if($dataAte < $periodo["inicio"] || $dataAte > $periodo["fim"]){
+			return ["erro" => "A data final não pertence ao período."];
+		}
+		return $periodo;
+	}
+
 	function endossoPeriodoCustomLinhasDoPeriodo(array $motorista, array $periodo): array{
 		$rowsDb = periodoEndossoLinhasAtivas($motorista, $periodo["ref"]);
 		$linhas = [];
@@ -529,88 +547,52 @@
 					}
 				}
 				$configPeriodoPost = periodoEndossoConfigEmpresa(intval($_POST["empresa"] ?? 0));
-				if(!empty($configPeriodoPost["ativo"])){
-					$errosPeriodoPost = periodoEndossoValidarConfig($configPeriodoPost);
-					if(!empty($errosPeriodoPost)){
-						return "ERRO: ".$errosPeriodoPost[0];
-					}
-					$periodoPost = endossoPeriodoCustomPeriodoPost($configPeriodoPost);
-					if(!empty($periodoPost["erro"])){
-						$_POST["errorFields"][] = "periodo_ref";
-						return "ERRO: ".$periodoPost["erro"];
-					}
-					if(empty($_POST["data_de"]) || !preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_de"])){
-						$_POST["data_de"] = $periodoPost["inicio"];
-					}
-					if(empty($_POST["data_ate"]) || !preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_ate"])){
-						$_POST["errorFields"][] = "data_ate";
-						return "ERRO: Data final inválida.";
-					}
-					if($_POST["data_ate"] < $periodoPost["inicio"] || $_POST["data_ate"] > $periodoPost["fim"]){
-						$_POST["errorFields"][] = "data_ate";
-						$sugestaoPeriodo = "";
-						$periodoDataAte = periodoEndossoPorData($configPeriodoPost, strval($_POST["data_ate"]));
-						if(!empty($periodoDataAte) && $periodoDataAte["ref"] !== $periodoPost["ref"]){
-							$sugestaoPeriodo = " Para fechar o período ".endossoPeriodoDataBr($periodoDataAte["inicio"])." a ".endossoPeriodoDataBr($periodoDataAte["fim"]).", selecione a competência ".substr($periodoDataAte["ref"], 0, 7).".";
-						}
-						return "ERRO: A data final ".endossoPeriodoDataBr($_POST["data_ate"])." não pertence ao período ".endossoPeriodoDataBr($periodoPost["inicio"])." a ".endossoPeriodoDataBr($periodoPost["fim"])." (competência ".substr($periodoPost["ref"], 0, 7).").".$sugestaoPeriodo;
-					}
-					if($_POST["data_ate"] >= date("Y-m-d")){
-						$_POST["errorFields"][] = "data_ate";
-						return "ERRO: Não é possível cadastrar um endosso que inclua a data atual ou datas futuras.";
-					}
-					if(!empty($_POST["extraPago"]) && !preg_match("/^\d{2,4}:\d{2}$/", $_POST["extraPago"])){
-						$_POST["errorFields"][] = "extraPago";
-						return "ERRO: Máximo de horas preenchido incorretamente.";
-					}
-					if(!empty($_POST["horas_a_descontar"]) && !preg_match("/^\d{2,4}:\d{2}$/", $_POST["horas_a_descontar"])){
-						$_POST["errorFields"][] = "horas_a_descontar";
-						return "ERRO: Horas a descontar preenchido incorretamente.";
-					}
-					return "";
+				$errosPeriodoPost = periodoEndossoValidarConfig($configPeriodoPost);
+				if(!empty($errosPeriodoPost)){
+					return "ERRO: ".$errosPeriodoPost[0];
 				}
-				if(empty($_POST["data_de"]) || empty($_POST["data_ate"]) || !preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_de"]) || !preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_ate"])){
-					$errorMsg .= "Data, ";
+				$periodoPost = endossoPeriodoPeriodoPost($configPeriodoPost);
+				if(!empty($periodoPost["erro"])){
+					$_POST["errorFields"][] = !empty($configPeriodoPost["ativo"]) ? "periodo_ref" : "data_ate";
+					return "ERRO: ".$periodoPost["erro"];
+				}
+				if(empty($configPeriodoPost["ativo"])
+					&& !empty($_POST["data_de"]) && preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_de"])
+					&& substr($_POST["data_de"], 0, 7) !== substr(strval($_POST["data_ate"]), 0, 7)){
 					$_POST["errorFields"][] = "data_de";
 					$_POST["errorFields"][] = "data_ate";
+					return "ERRO: Não é possível cadastrar um endosso com mais de um mês.";
 				}
-				if($errorMsg != $baseErrMsg){
-					return "ERRO: ".substr($errorMsg, 0, strlen($errorMsg)-2);
+				if(empty($_POST["data_de"]) || !preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_de"])
+					|| $_POST["data_de"] < $periodoPost["inicio"] || $_POST["data_de"] > $periodoPost["fim"]){
+					$_POST["data_de"] = $periodoPost["inicio"];
 				}
-	
+				if(empty($_POST["data_ate"]) || !preg_match("/^\d{4}-\d{2}-\d{2}$/", $_POST["data_ate"])){
+					$_POST["errorFields"][] = "data_ate";
+					return "ERRO: Data final inválida.";
+				}
+				if($_POST["data_ate"] < $periodoPost["inicio"] || $_POST["data_ate"] > $periodoPost["fim"]){
+					$_POST["errorFields"][] = "data_ate";
+					$sugestaoPeriodo = "";
+					$periodoDataAte = periodoEndossoPorData($configPeriodoPost, strval($_POST["data_ate"]));
+					if(!empty($periodoDataAte) && $periodoDataAte["ref"] !== $periodoPost["ref"]){
+						$sugestaoPeriodo = " Para fechar o período ".endossoPeriodoDataBr($periodoDataAte["inicio"])." a ".endossoPeriodoDataBr($periodoDataAte["fim"]).", selecione a competência ".substr($periodoDataAte["ref"], 0, 7).".";
+					}
+					return "ERRO: A data final ".endossoPeriodoDataBr($_POST["data_ate"])." não pertence ao período ".endossoPeriodoDataBr($periodoPost["inicio"])." a ".endossoPeriodoDataBr($periodoPost["fim"])." (competência ".substr($periodoPost["ref"], 0, 7).").".$sugestaoPeriodo;
+				}
+				if($_POST["data_ate"] >= date("Y-m-d")){
+					$_POST["errorFields"][] = "data_ate";
+					return "ERRO: Não é possível cadastrar um endosso que inclua a data atual ou datas futuras.";
+				}
 				if(!empty($_POST["extraPago"]) && !preg_match("/^\d{2,4}:\d{2}$/", $_POST["extraPago"])){
-					$errorMsg = "Máximo de horas preenchido incorretamente. ";
 					$_POST["errorFields"][] = "extraPago";
+					return "ERRO: Máximo de horas preenchido incorretamente.";
 				}
 				if(!empty($_POST["horas_a_descontar"]) && !preg_match("/^\d{2,4}:\d{2}$/", $_POST["horas_a_descontar"])){
-					$errorMsg = "Horas a descontar preenchido incorretamente. ";
 					$_POST["errorFields"][] = "horas_a_descontar";
+					return "ERRO: Horas a descontar preenchido incorretamente.";
 				}
-				if($errorMsg != $baseErrMsg){
-					return "ERRO: ".substr($errorMsg, 0, strlen($errorMsg)-2);
-				}
-			//}
-	
-			//Conferir se o endosso tem mais de um mês{
-				$difference = strtotime($_POST["data_ate"]) - strtotime($_POST["data_de"]);
-				$dateDiff = date_diff(DateTime::createFromFormat("Y-m-d", $_POST["data_ate"]), DateTime::createFromFormat("Y-m-d", $_POST["data_de"]));
-				if($dateDiff->m > 0){
-					$errorMsg = "Não é possível cadastrar um endosso com mais de um mês.";
-				}
-				unset($difference);
-			//}
-
-			//Conferir se o endosso passa da data atual{
-				if($_POST["data_de"] >= date("Y-m-d") || $_POST["data_ate"] >= date("Y-m-d")){
-					$errorMsg = "Não é possível cadastrar um endosso que inclua a data atual ou datas futuras.";
-					$_POST["errorFields"][] = "data_de";
-					$_POST["errorFields"][] = "data_ate";
-				}
-			//}
-
-			if($errorMsg != $baseErrMsg){
-				return "ERRO: ".$errorMsg;
-			}
+				return "";
 		}elseif($modo == 1){
 			if(empty($idMotorista)){
 				return "ERRO: parâmetros de conferirErros() incorretos.  ";
@@ -635,108 +617,11 @@
 			}
 
 			$configPeriodoMot = periodoEndossoConfigMotorista($motorista);
-			if(!empty($configPeriodoMot["ativo"])){
-				$periodoMot = endossoPeriodoCustomPeriodoPost($configPeriodoMot);
-				if(!empty($periodoMot["erro"])){
-					return "ERRO: ".$periodoMot["erro"];
-				}
-				return endossoPeriodoCustomValidarMotorista($motorista, $periodoMot);
+			$periodoMot = endossoPeriodoPeriodoPost($configPeriodoMot);
+			if(!empty($periodoMot["erro"])){
+				return "ERRO: ".$periodoMot["erro"];
 			}
-
-			$motErrMsg = "";
-
-			//Conferir se está tentando endossar meses anteriores ao cadastro do motorista{
-				$dataCadastro = new DateTime($motorista["enti_tx_admissao"]." 00:00:00");
-				if($_POST["data_de"] < $dataCadastro->format("Y-m-01")){
-					$motErrMsg = "Não é possível cadastrar um endosso antes do mês de admissão (".$dataCadastro->format("m/Y")."). ";
-					$_POST["errorFields"][] = "data_de";
-				}
-			//}
-
-			if(empty($motErrMsg)){
-				//Conferir se está entrelaçado com outro endosso{
-					$endossosMotorista = mysqli_fetch_assoc(query(
-						"SELECT endo_tx_de, endo_tx_ate FROM endosso"
-							." WHERE endo_nb_entidade = ".$motorista["enti_nb_id"].""
-								." AND ("
-									." (endo_tx_ate >= '".$_POST["data_de"]."')"
-									." AND ('".$_POST["data_ate"]."' >= endo_tx_de)"
-								." )"
-								." AND endo_tx_status = 'ativo'"
-							." LIMIT 1;"
-					));
-					if(!empty($endossosMotorista)){
-						$endossosMotorista["endo_tx_de"]  = vsprintf("%02d/%02d/%04d", array_reverse(explode("-", $endossosMotorista["endo_tx_de"])));
-						$endossosMotorista["endo_tx_ate"] = vsprintf("%02d/%02d/%04d", array_reverse(explode("-", $endossosMotorista["endo_tx_ate"])));
-						$motErrMsg = "Já endossado de ".$endossosMotorista["endo_tx_de"]." até ".$endossosMotorista["endo_tx_ate"].".  ";
-						$_POST["errorFields"][] = "data_de";
-						$_POST["errorFields"][] = "data_ate";
-					}
-					unset($endossosMotorista);
-				//}
-
-				$possuiEndoPosterior = false;
-			
-				//Conferir se está tentando endossar antes de outro endosso{
-					$possuiEndoPosterior = mysqli_fetch_all(query(
-							"SELECT endo_tx_de FROM endosso"
-								." WHERE endo_nb_entidade = '".$motorista["enti_nb_id"]."'"
-									." AND endo_tx_status = 'ativo'"
-								." ORDER BY endo_tx_de DESC"
-								." LIMIT 1;"
-					),MYSQLI_ASSOC);
-					if((count($possuiEndoPosterior) > 0)){
-						//Conferir se o endosso que está sendo feito vem antes do primeiro{
-							if($_POST["data_ate"] < $possuiEndoPosterior[0]["endo_tx_de"]){
-								$motErrMsg = "Já existe um endosso depois de ".vsprintf("%02d/%02d/%04d", array_reverse(explode("-", $_POST["data_ate"]))).".  ";
-								$_POST["errorFields"][] = "data_ate";
-							}
-						//}
-					}
-					$possuiEndoPosterior = (count($possuiEndoPosterior) == 0);
-				//}
-			}
-
-			
-
-			if(empty($motErrMsg)){
-				//Conferir se tem espaço entre o último endosso e o endosso atual{
-					$ultimoEndosso = mysqli_fetch_all(
-						query(
-							"SELECT * FROM endosso
-								WHERE endo_nb_entidade = '".$motorista["enti_nb_id"]."'
-									AND endo_tx_ate < '".$_POST["data_de"]."'
-									AND endo_tx_status = 'ativo'
-									AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')
-									AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
-								ORDER BY endo_tx_ate DESC
-								LIMIT 1;"
-						),
-						MYSQLI_ASSOC
-					);
-
-					if(is_array($ultimoEndosso) && count($ultimoEndosso) > 0 && !$possuiEndoPosterior){ //Se possui um último Endosso
-						$ultimoEndosso = $ultimoEndosso[0];
-						$ultimoEndosso["endo_tx_ate"] = DateTime::createFromFormat("Y-m-d", $ultimoEndosso["endo_tx_ate"]);
-						$dataDe = DateTime::createFromFormat("Y-m-d", $_POST["data_de"]);
-						$qtdDias = date_diff($ultimoEndosso["endo_tx_ate"], $dataDe);
-						if($qtdDias->days > 1){
-							$motErrMsg = "Há um tempo não endossado entre ".$ultimoEndosso["endo_tx_ate"]->format("d/m/Y")." e ".$dataDe->format("d/m/Y").".  ";
-							$_POST["errorFields"][] = "data_de";
-						}
-					}else{ //Se é o primeiro endosso sendo feito para este motorista
-						if(isset($motorista["enti_tx_banco"])){
-							$ultimoEndosso["endo_tx_saldo"] = $motorista["enti_tx_banco"];
-						}else{
-							$ultimoEndosso["endo_tx_saldo"] = "00:00";
-						}
-					}
-				//}
-			}
-
-			if(!empty($motErrMsg)){
-				return $motErrMsg;
-			}
+			return endossoPeriodoCustomValidarMotorista($motorista, $periodoMot);
 		}else{
 			return "Modo incorreto em conferirErros.";
 		}
@@ -875,8 +760,8 @@
 		$rows = [];
 		$configPreviaPeriodo = periodoEndossoConfigMotorista($motorista);
 		$storedMapPrevia = [];
-		if(!empty($configPreviaPeriodo["ativo"])){
-			$periodoPrevia = endossoPeriodoCustomPeriodoPost($configPreviaPeriodo);
+		if(!empty($configPreviaPeriodo["ativo"]) || periodoEndossoExisteLinhaPersonalizada($motorista)){
+			$periodoPrevia = endossoPeriodoPeriodoPost($configPreviaPeriodo);
 			if(empty($periodoPrevia["erro"])){
 				$inicioEfetivoPrevia = periodoEndossoInicioEfetivo($periodoPrevia, substr(strval($motorista["enti_tx_admissao"] ?? ""), 0, 10));
 				if($dataDe < new DateTime($inicioEfetivoPrevia)){
@@ -1126,203 +1011,29 @@ function cadastrar(){
 			}
 
 			$configPeriodo = periodoEndossoConfigMotorista($motorista);
-			if(!empty($configPeriodo["ativo"])){
-				$periodo = endossoPeriodoCustomPeriodoPost($configPeriodo);
-				if(!empty($periodo["erro"])){
-					$novosEndossos[] = [
-						"endo_nb_entidade" 	=> $motorista["enti_nb_id"],
-						"endo_tx_matricula" => $motorista["enti_tx_matricula"],
-						"error" 			=> True,
-						"errorMsg" 			=> "[".$motorista["enti_tx_matricula"]."] ".$motorista["enti_tx_nome"].": ".$periodo["erro"]
-					];
-					continue;
-				}
-				$novoEndosso = endossoPeriodoCustomCadastrarMotorista($motorista, $periodo);
-				if(!empty($novoEndosso["error"])){
-					$novosEndossos[] = [
-						"endo_nb_entidade" 	=> $motorista["enti_nb_id"],
-						"endo_tx_matricula" => $motorista["enti_tx_matricula"],
-						"error" 			=> True,
-						"errorMsg" 			=> "[".$motorista["enti_tx_matricula"]."] ".$motorista["enti_tx_nome"].": ".$novoEndosso["errorMsg"]
-					];
-					continue;
-				}
-				$novosEndossos[] = $novoEndosso;
+			$periodo = endossoPeriodoPeriodoPost($configPeriodo);
+			if(!empty($periodo["erro"])){
+				$novosEndossos[] = [
+					"endo_nb_entidade" 	=> $motorista["enti_nb_id"],
+					"endo_tx_matricula" => $motorista["enti_tx_matricula"],
+					"error" 			=> True,
+					"errorMsg" 			=> "[".$motorista["enti_tx_matricula"]."] ".$motorista["enti_tx_nome"].": ".$periodo["erro"]
+				];
 				continue;
 			}
-
-			$configFalta = parametroFaltaConfig($motorista);
-			$descFaltasNaoJustificadas = "00:00";
-			//Pegar dados dos dias{
-				$rows = [];
-				$dateDiff = date_diff(DateTime::createFromFormat("Y-m-d", $_POST["data_ate"]), DateTime::createFromFormat("Y-m-d", $_POST["data_de"]));
-				for ($i = 0; $i <= $dateDiff->d; $i++) {
-					$dataVez = strtotime($_POST["data_de"]);
-					$dataVez = date("Y-m-d", $dataVez+($i*60*60*24));
-					$aDetalhado = diaDetalhePonto($motorista, $dataVez);
-
-					
-					$row = array_merge([verificaTolerancia($aDetalhado["diffSaldo"], $dataVez, $motorista["enti_nb_id"])], $aDetalhado);
-
-					// Remove colunas de escala que não têm cabeçalho na tabela de endosso
-					if(isset($row["inicioEscala"])) unset($row["inicioEscala"]);
-					if(isset($row["fimEscala"])) unset($row["fimEscala"]);
-
-					if(diaDetalheEhFaltaNaoJustificada($row)){
-						$descFaltasNaoJustificadas = operarHorarios([$descFaltasNaoJustificadas, diaDetalheHorasFaltaNaoJustificada($row)], "+");
-						/* O dia de falta nao entra no saldo do periodo: com a regra
-						   geral ligada o desconto e aplicado pelo nucleo; desligada,
-						   a falta e perdoada (nao desconta de nada). */
-						$row["diffSaldo"] = "00:00";
-					}
-					$row = aplicarToleranciaSaldoDiario($motorista, $row);
-					if(is_int(strpos($row[0], "Ajuste de Ponto"))){
-						$row[0] = str_replace("Ajuste de Ponto", "Ajuste de Ponto(endossado)", $row[0]);
-						$row[0] = str_replace("glyphicon glyphicon-pencil'>", "glyphicon glyphicon-pencil'>(E)", $row[0]);
-					}
-
-					foreach($row as $key => &$value){
-						if ($value == "00:00" && $key != "diffSaldo"){
-							$value = "";
-						}
-					}
-					$rows[] = $row;
-				}
-				$totalResumo = setTotalResumo(array_slice(array_keys($rows[0]), 7));
-				somarTotais($totalResumo, $rows);
-			//}
-			
-
-			$ultimoEndosso = mysqli_fetch_assoc(query(
-				"SELECT * FROM endosso
-					WHERE endo_tx_status = 'ativo'
-						AND endo_nb_entidade = '{$motorista["enti_nb_id"]}'
-						AND endo_tx_ate < '{$_POST["data_de"]}'
-						AND (endo_tx_tipo IS NULL OR endo_tx_tipo = 'final')
-						AND (endo_nb_consolidadoEm IS NULL OR endo_nb_consolidadoEm = 0)
-					ORDER BY endo_tx_ate DESC
-					LIMIT 1;"
-			));
-
-			if(empty($ultimoEndosso)){
-				if(!empty($motorista["enti_tx_banco"])){
-					$ultimoEndosso["endo_tx_saldo"] = $motorista["enti_tx_banco"];
-				}else{
-					$ultimoEndosso["endo_tx_saldo"] = "00:00";
-				}
+			$novoEndosso = endossoPeriodoCustomCadastrarMotorista($motorista, $periodo);
+			if(!empty($novoEndosso["error"])){
+				$novosEndossos[] = [
+					"endo_nb_entidade" 	=> $motorista["enti_nb_id"],
+					"endo_tx_matricula" => $motorista["enti_tx_matricula"],
+					"error" 			=> True,
+					"errorMsg" 			=> "[".$motorista["enti_tx_matricula"]."] ".$motorista["enti_tx_nome"].": ".$novoEndosso["errorMsg"]
+				];
+				continue;
 			}
-			$saldoAnterior = $ultimoEndosso["endo_tx_saldo"];
-			if(!empty($ultimoEndosso["endo_tx_filename"]) && file_exists($_SERVER["DOCUMENT_ROOT"].$_ENV["APP_PATH"].$_ENV["CONTEX_PATH"]."/arquivos/endosso/".$ultimoEndosso["endo_tx_filename"].".csv")){
-				$ultimoEndossoCSV = lerEndossoCSV($ultimoEndosso["endo_tx_filename"]);
-				$saldoAnterior = $ultimoEndossoCSV["totalResumo"]["saldoFinal"];
-			}
-				
-			//Calculando datas de início e fim do ciclo{
-				$aEndosso = mysqli_fetch_array(query(
-					"SELECT endo_tx_dataCadastro, endo_tx_ate, endo_tx_max50APagar FROM endosso 
-						WHERE endo_nb_entidade = '".$motorista["enti_nb_id"]."'"
-				), MYSQLI_BOTH);
-				
-				if(!empty($motorista["para_nb_qDias"]) && !empty($aEndosso)){
-					$dataCicloProx = strtotime($motorista["para_tx_inicioAcordo"]);
-					while($dataCicloProx < strtotime($aEndosso["endo_tx_ate"])){
-						$dataCicloProx += intval($motorista["para_nb_qDias"])*60*60*24;
-					}
-					$dataCicloAnt = $dataCicloProx - intval($motorista["para_nb_qDias"])*60*60*24;
-	
-					$dataCicloProx = date("Y-m-d", $dataCicloProx);
-					$dataCicloAnt  = date("Y-m-d", $dataCicloAnt);
-				}else{
-					$dataCicloProx = "--/--/----";
-					$dataCicloAnt  = "--/--/----";
-				}
-			//}
-
-			/* ── Ordem de pagamento das horas extras ──────────────────────
-			   Toda a decisao de quanto pagar esta em
-			   contex20/calculo_endosso.php, que e puro e compartilhado pelos
-			   dois clientes. Esta tela apenas coleta o que o usuario pediu e
-			   o que o parametro manda, e grava o resultado.
-
-			   Nao acrescente regra de pagamento aqui. Se a regra mudar, ela
-			   muda no nucleo, com teste, e vale para os dois clientes de uma
-			   vez. Foi a ausencia dessa fronteira que produziu as regras
-			   automaticas invisiveis que existiam nesta funcao. */
-			$pagarExtras = (!empty($_POST["pagar_horas"]) && $_POST["pagar_horas"] == "sim");
-			$descontarAtrasos = (!empty($_POST["descontar_horas"]) && $_POST["descontar_horas"] == "sim");
-
-			$pagamento = endossoOrdemPagamento([
-				"saldoAnterior"             => $saldoAnterior,
-				"saldoPeriodo"              => $totalResumo["diffSaldo"],
-				"he50"                      => $totalResumo["he50"],
-				"he100"                     => $totalResumo["he100"],
-				"regimeBancoHoras"          => (($motorista["para_tx_banco"] ?? "") === "sim"),
-				"pagarHEComPeriodoNegativo" => (($motorista["para_tx_pagarHEExComPerNeg"] ?? "nao") === "sim"),
-				"pagamentoSolicitado"       => $pagarExtras ? ($_POST["extraPago"] ?? "") : "",
-				"descontoSolicitado"        => $descontarAtrasos ? ($_POST["horas_a_descontar"] ?? "") : "",
-				"zerarSaldoNegativo"        => (($_POST["zerarSaldoNegativo"] ?? "nao") === "sim"),
-				"descontoFaltas"            => $descFaltasNaoJustificadas,
-				"faltaNegativa"             => $configFalta["negativa"],
-				"faltaDescontaSaldo"        => $configFalta["descontaSaldo"],
-				"perdoarFaltas"             => !$configFalta["ativa"],
-				"limiteBancoHoras"          => ($motorista["para_tx_horasLimite"] ?? ""),
-			]);
-
-			$totalResumo["desconto_manual"] = $pagamento["descontoManual"];
-			$totalResumo["desconto_faltas_nao_justificadas"] = $pagamento["descontoFaltas"];
-			$totalResumo["faltas_apuradas"] = $pagamento["faltasApuradas"];
-			$totalResumo["faltas_abatidas_he50"] = $pagamento["faltasAbatidasHe50"];
-			$totalResumo["faltas_abatidas_saldo"] = $pagamento["faltasAbatidasSaldo"];
-			$totalResumo["faltas_saldo_negativo"] = $pagamento["faltasSaldoNegativo"];
-			$totalResumo["faltas_absorvidas"] = $pagamento["faltasAbsorvidas"];
-			$totalResumo["faltas_perdoadas"] = $pagamento["faltasPerdoadas"];
-			$totalResumo["saldoAnterior"]   = $pagamento["saldoAnterior"];
-			/* O periodo gravado e o periodo real do funcionario. Antes aqui se
-			   gravava o que sobrava depois do pagamento, e o campo chamado
-			   "saldo do periodo" nao continha o saldo do periodo: era por isso
-			   que conferir um endosso dava numero que nunca existiu. */
-			$totalResumo["diffSaldo"]       = $pagamento["saldoPeriodo"];
-			$totalResumo["saldoBruto"]      = $pagamento["saldoBruto"];
-			$totalResumo["saldoFinal"]      = $pagamento["saldoFinal"];
-			$totalResumo["he50APagar"]      = $pagamento["pago50"];
-			$totalResumo["he100APagar"]     = $pagamento["pago100"];
-			$totalResumo["pago_banco"]      = $pagamento["pagoBanco"];
-			$totalResumo["HESemanalAPagar"] = $pagamento["pago50"];
-			$totalResumo["HEExAPagar"]      = $pagamento["pago100"];
-			/* Campos novos: sem eles o fechamento nao e auditavel depois.
-			   saldo_perdoado e quanto o "Zerar saldos negativos" absorveu, que
-			   antes nao ficava registrado em lugar nenhum. regra_pagamento
-			   congela qual versao da regra gerou este endosso, para que uma
-			   correcao futura nao reinterprete o passado. */
-			$totalResumo["saldo_perdoado"]  = $pagamento["perdoado"];
-			$totalResumo["regra_pagamento"] = $pagamento["regra"];
-		/* O teto do banco de horas nao corta nada: fica gravado para a conferencia
-		   e aparece em aviso na tela. */
-		$totalResumo["limite_banco"]        = $pagamento["limiteBanco"];
-		$totalResumo["excedeu_limite_banco"] = $pagamento["excedeuLimiteBanco"]? "sim": "nao";
-
-			$limitToApply = $pagamento["tetoAplicado"];
-
-			$novoEndosso = [
-				"endo_nb_entidade" 		  => $motorista["enti_nb_id"],
-				"endo_nb_empresa" 		  => $motorista["enti_nb_empresa"],
-				"endo_tx_nome" 			  => $motorista["enti_tx_nome"],
-				"endo_tx_matricula" 	  => $motorista["enti_tx_matricula"],
-				"endo_tx_mes" 			  => substr($_POST["data_de"], 0, 8)."01",
-				"endo_tx_de" 			  => $_POST["data_de"],
-				"endo_tx_ate" 			  => $_POST["data_ate"],
-				"endo_tx_dataCadastro" 	  => date("Y-m-d H:i:s"),
-				"endo_nb_userCadastro" 	  => $_SESSION["user_nb_id"],
-				"endo_tx_status" 		  => "ativo",
-				"endo_tx_max50APagar" 	  => $limitToApply,
-				"endo_tx_pontos"		  => $rows,
-				"totalResumo"			  => $totalResumo
-			];
-
-			$novoEndosso["endo_tx_pontos"] = json_encode($novoEndosso["endo_tx_pontos"]);
-			$novoEndosso["endo_tx_pontos"] = str_replace("<\/", "</", $novoEndosso["endo_tx_pontos"]);
-
 			$novosEndossos[] = $novoEndosso;
+			continue;
+
 		}
 
 		$baseErrMsg = "<br><br>ERRO(S):<br>";
@@ -1808,7 +1519,7 @@ function legendaEndosso(): string{
 		["Setor / Subsetor / Cargo", "Restringem a lista de funcionarios. O Subsetor so habilita depois que um Setor e escolhido, e <u>nao aparece</u> quando a empresa nao tem nenhum subsetor cadastrado."],
 		["Funcionario", "Deixe <b>vazio</b> para endossar todos os que passaram pelos filtros acima. Preencha para endossar um so. Os dois links de \"inserir saldo\" exigem um funcionario escolhido."],
 		["De / Ate", "Periodo que esta sendo fechado. Obrigatorio e no maximo <b>um mes</b>. Nao pode <u>incluir o dia de hoje nem data futura</u>: a tela recusa o fechamento, porque o dia corrente ainda pode receber batida. Quando a empresa usa <b>periodo personalizado</b>, escolha o periodo de referencia: o sistema calcula os dias conforme o parametro da empresa."],
-		["Periodo personalizado / Parcial", "Se a empresa tiver marcado o parametro de periodo no cadastro da empresa (ex.: <b>26 a 25</b>), escolha a <b>competencia</b>, que e o <b>mes de fechamento</b> (ex.: competencia 11/2026 = 26/10/2026 a 25/11/2026). O endosso que nao cobrir o periodo inteiro e gravado como <b>parcial (previa)</b>: nao paga horas extras, nao desconta atrasos/faltas e nao altera o saldo oficial. O fechamento efetivo ocorre ao completar o periodo ou pelo botao <b>Finalizar periodo</b> na lista de endossos."],
+		["Periodo / Parcial", "Escolha a <b>competencia</b>, que e o <b>mes de fechamento</b>. Com o periodo personalizado ativado na empresa (ex.: <b>26 a 25</b>), a competencia 11/2026 equivale a 26/10/2026 a 25/11/2026; com o parametro desativado, vale o mes civil (ex.: 01/12/2026 a 31/12/2026). O endosso que nao cobrir o periodo inteiro (data Ate antes do fim do periodo) e gravado como <b>parcial (previa)</b>: nao paga horas extras, nao desconta atrasos/faltas e nao altera o saldo oficial. O fechamento efetivo ocorre ao completar o periodo ou pelo botao <b>Finalizar periodo</b> na lista de endossos."],
 		["Inicio do periodo personalizado", "Data de inicio do novo ciclo na empresa. Serve para a transicao de quem ja fechou o mes anterior no regime antigo (ex.: outubro de 01 a 31) e vai comecar em novembro: informe 01/11/2026 e a competencia 11/2026 fica de 01/11/2026 a 25/11/2026; a competencia 12/2026 ja segue o ciclo normal 26/11/2026 a 25/12/2026."],
 		["Status", "Filtra a <b>lista de endossos ja gravados</b> (a tabela abaixo) entre ativos e excluidos. Nao tem efeito nenhum sobre o endosso novo."],
 		["Pagar Horas Extras", "<b>Nao</b> (padrao) deixa valer a <b>ordem automatica</b>: periodo negativo nao paga nada; periodo positivo paga a HE 100% ate o limite do saldo do periodo, e a HE 50% so quando o parametro <u>nao</u> usa regime de banco de horas. <b>Sim</b> libera o campo ao lado para definir <u>quanto</u> pagar de <b>HE 50% + banco</b>. A <b>HE 100% nao entra nesse valor</b>: ela e paga sempre pela ordem automatica, antes e por fora do pedido. Com pedido, a HE 50% do periodo e consumida primeiro e a diferenca sai do banco, limitada ao saldo positivo. Isso vale <u>so</u> com pedido na tela: na ordem automatica, com banco de horas, a HE 50% continua indo para o banco."],
@@ -1894,6 +1605,8 @@ function index(){
 					}else{
 						$refPadrao = periodoEndossoReferenciaPadrao($cfgNorm, $hojePeriodo);
 					}
+				}else{
+					$refPadrao = periodoEndossoReferenciaPadrao($cfgNorm, $hojePeriodo);
 				}
 				$empresasPeriodoConfig[$idEmpresaCfg] = [
 					"ativo" => !empty($cfgNorm["ativo"]),
@@ -1906,29 +1619,25 @@ function index(){
 		}
 		$configPeriodoSelecionada = $empresasPeriodoConfig[intval($_POST["empresa"] ?? 0)] ?? ["ativo" => false, "dia_inicio" => null, "dia_fim" => null, "inicio_vigencia" => null, "ref_padrao" => ""];
 		$periodoRefValor = trim(strval($_POST["periodo_ref"] ?? ""));
-		if($periodoRefValor === "" && !empty($configPeriodoSelecionada["ativo"])){
+		if($periodoRefValor === ""){
 			$periodoRefValor = strval($configPeriodoSelecionada["ref_padrao"] ?? "");
 		}
 		$periodoResumoInicial = "";
-		if(!empty($configPeriodoSelecionada["ativo"])){
-			$refInicial = $periodoRefValor;
-			if($refInicial === ""){ $refInicial = periodoEndossoReferenciaPadrao([
-				"ativo" => true,
-				"dia_inicio" => $configPeriodoSelecionada["dia_inicio"],
-				"dia_fim" => $configPeriodoSelecionada["dia_fim"],
-				"inicio_vigencia" => $configPeriodoSelecionada["inicio_vigencia"] ?? null,
-			], $hojePeriodo); }
-			$periodoInicialPreview = periodoEndossoCalcular([
-				"ativo" => true,
-				"dia_inicio" => $configPeriodoSelecionada["dia_inicio"],
-				"dia_fim" => $configPeriodoSelecionada["dia_fim"],
-				"inicio_vigencia" => $configPeriodoSelecionada["inicio_vigencia"] ?? null,
-			], $refInicial);
-			if(empty($periodoInicialPreview["erro"])){
-				$periodoResumoInicial = "Competência " . date("m/Y", strtotime($periodoInicialPreview["ref"])) . ": "
-					. endossoPeriodoDataBr($periodoInicialPreview["inicio"]) . " a "
-					. endossoPeriodoDataBr($periodoInicialPreview["fim"]) . ".";
-			}
+		$cfgPreviewInicial = [
+			"ativo" => !empty($configPeriodoSelecionada["ativo"]),
+			"dia_inicio" => $configPeriodoSelecionada["dia_inicio"],
+			"dia_fim" => $configPeriodoSelecionada["dia_fim"],
+			"inicio_vigencia" => $configPeriodoSelecionada["inicio_vigencia"] ?? null,
+		];
+		$refInicial = $periodoRefValor;
+		if($refInicial === ""){
+			$refInicial = periodoEndossoReferenciaPadrao($cfgPreviewInicial, $hojePeriodo);
+		}
+		$periodoInicialPreview = periodoEndossoCalcular($cfgPreviewInicial, $refInicial);
+		if(empty($periodoInicialPreview["erro"])){
+			$periodoResumoInicial = "Competência " . date("m/Y", strtotime($periodoInicialPreview["ref"])) . ": "
+				. endossoPeriodoDataBr($periodoInicialPreview["inicio"]) . " a "
+				. endossoPeriodoDataBr($periodoInicialPreview["fim"]) . ".";
 		}
 
 		$condSubSetor = " ORDER BY sbgr_tx_nome ASC";

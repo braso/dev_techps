@@ -10,6 +10,12 @@
     }
 
     $nomeArquivoCaminho = $_SERVER["DOCUMENT_ROOT"].$CONTEX["path"]."/arquivos/endosso_csv/".$aEmpresa["empr_nb_id"]."/".$motorista["enti_nb_id"]."/espelho-de-ponto.csv";
+    if(!isset($textoQtdDiasFaltas)){
+        $qtdDiasFaltasNaoJustificadas = function_exists("contarDiasFaltasNaoJustificadas")
+            ? contarDiasFaltasNaoJustificadas($endossoCompleto["endo_tx_pontos"] ?? [])
+            : 0;
+        $textoQtdDiasFaltas = $qtdDiasFaltasNaoJustificadas . ($qtdDiasFaltasNaoJustificadas === 1 ? " dia" : " dias");
+    }
 
     // Cabeçalhos
     $cabecalhos = [
@@ -65,7 +71,7 @@
         ["Horas Extras (50%) - a pagar:","$totalResumo[he50APagar]","","*","Registros excluídos manualmente","","","","","","","","","","","",""],
         ["Horas descontadas manualmente:",$totalResumo["desconto_manual"],"","D+1","Jornada terminada nos dias seguintes","","","","","","","","","","","","","Impressão Doc.:",date("d/m/Y \T H:i:s")."(UTC-3)"],
         ["Horas descontadas por faltas N.J.:",$totalResumo["desconto_faltas_nao_justificadas"],"","","","","","","","","","","","","","","","",""],
-        ["Horas de faltas N.J. apuradas:",$totalResumo["faltas_apuradas"],"","","","","","","","","","","","","","","","",""],
+        ["Dias de faltas N.J. apuradas:",$textoQtdDiasFaltas,"","","","","","","","","","","","","","","","",""],
         ["... abatidas das horas 50% a receber:",$totalResumo["faltas_abatidas_he50"],"","","","","","","","","","","","","","","","",""],
         ["... abatidas do saldo de horas:",$totalResumo["faltas_abatidas_saldo"],"","","","","","","","","","","","","","","","",""],
         ["... convertidas em saldo negativo:",$totalResumo["faltas_saldo_negativo"],"","","","","","","","","","","","","","","","",""],

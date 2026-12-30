@@ -214,10 +214,7 @@ function empresaConfigPeriodoAtual(){
 }
 
 function periodoPersonalizadoJS(config, ref){
-    if(!config || !config.ativo){ return null; }
-    const diaInicio = parseInt(config.dia_inicio, 10);
-    const diaFim = parseInt(config.dia_fim, 10);
-    if(!diaInicio || !diaFim){ return null; }
+    if(!config){ return null; }
     let partes = String(ref || '').split('-');
     if(partes.length < 2 || !/^\d{4}$/.test(partes[0]) || !/^\d{2}$/.test(partes[1])){ return null; }
     const anoRef = parseInt(partes[0], 10);
@@ -225,6 +222,17 @@ function periodoPersonalizadoJS(config, ref){
     if(mesRef < 1 || mesRef > 12){ return null; }
     const ultimoDia = (y, m) => new Date(y, m, 0).getDate();
     const pad = v => String(v).padStart(2, '0');
+    // No periodo padrao (personalizado desativado), a competencia e o mes civil.
+    if(!config.ativo){
+        return {
+            inicio: `${anoRef}-${pad(mesRef)}-01`,
+            fim: `${anoRef}-${pad(mesRef)}-${pad(ultimoDia(anoRef, mesRef))}`,
+            ref: `${anoRef}-${pad(mesRef)}`
+        };
+    }
+    const diaInicio = parseInt(config.dia_inicio, 10);
+    const diaFim = parseInt(config.dia_fim, 10);
+    if(!diaInicio || !diaFim){ return null; }
     // Competencia = mes de fechamento (fim do periodo).
     const fimDia = Math.min(diaFim, ultimoDia(anoRef, mesRef));
     const fim = `${anoRef}-${pad(mesRef)}-${pad(fimDia)}`;
@@ -245,7 +253,7 @@ function periodoPersonalizadoJS(config, ref){
 }
 
 function periodoPorDataJS(config, iso){
-    if(!config || !config.ativo){ return null; }
+    if(!config){ return null; }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))){ return null; }
     const partes = iso.split('-').map(Number);
     const y = partes[0], m = partes[1];
@@ -260,7 +268,7 @@ function periodoPorDataJS(config, iso){
 }
 
 function referenciaPadraoJS(config){
-    if(!config || !config.ativo){ return ''; }
+    if(!config){ return ''; }
     if(config.ref_padrao){ return String(config.ref_padrao); }
     const pad = v => String(v).padStart(2, '0');
     let hoje = (typeof hojeServidor === 'string' && hojeServidor) ? hojeServidor : '';
@@ -296,7 +304,7 @@ function atualizarModoEndossoPersonalizado(){
     let parcial = false;
     let foraDoPeriodo = false;
     let periodoAtual = null;
-    if(config.ativo && refEl && refEl.value){
+    if(config && refEl && refEl.value){
         periodoAtual = periodoPersonalizadoJS(config, refEl.value);
     }
     if(periodoAtual && ateEl && ateEl.value){
@@ -317,7 +325,7 @@ function atualizarModoEndossoPersonalizado(){
     });
     atualizarDependentesFechamento();
     const resumo = document.getElementById('periodoResumoCustom');
-    if(resumo && config.ativo && refEl && refEl.value){
+    if(resumo && config && refEl && refEl.value){
         if(!periodoAtual){
             if(config.inicio_vigencia){
                 resumo.innerHTML = '<strong style="color:#a94442;">Competência anterior ao início do período personalizado ('
@@ -340,23 +348,12 @@ function atualizarResumoPeriodoCustom(){
     const config = empresaConfigPeriodoAtual();
     const wrapRef = document.getElementById('periodo_ref');
     const resumo = document.getElementById('periodoResumoCustom');
-    const ativo = !!(config && config.ativo);
     if(wrapRef){
         const field = wrapRef.closest('.campo-fit-content');
-        if(field){ field.style.display = ativo ? '' : 'none'; }
+        if(field){ field.style.display = ''; }
     }
-    if(resumo){ resumo.style.display = ativo ? '' : 'none'; }
-    if(!ativo){
-        const wrapEfetivo = document.getElementById('fechamentoEfetivoWrap');
-        if(wrapEfetivo){
-            wrapEfetivo.querySelectorAll('.campo-fit-content').forEach(function(el){
-                if(el.dataset.origDisplay === undefined){ el.dataset.origDisplay = el.style.display || ''; }
-                el.style.display = el.dataset.origDisplay;
-            });
-            wrapEfetivo.querySelectorAll('input, select, textarea').forEach(function(el){ el.disabled = false; });
-        }
-        return;
-    }
+    if(resumo){ resumo.style.display = ''; }
+    if(!config){ return; }
     if(wrapRef && !wrapRef.value){
         wrapRef.value = referenciaPadraoJS(config);
     }
@@ -368,7 +365,7 @@ function preencherDatasDoPeriodoPersonalizado(){
     const refEl = document.getElementById('periodo_ref');
     const deEl = document.getElementById('data_de');
     const ateEl = document.getElementById('data_ate');
-    if(!config || !config.ativo){ atualizarModoEndossoPersonalizado(); return; }
+    if(!config){ atualizarModoEndossoPersonalizado(); return; }
     if(!refEl || !refEl.value){
         if(refEl){ refEl.value = referenciaPadraoJS(config); }
     }
@@ -383,7 +380,7 @@ function preencherDatasDoPeriodoPersonalizado(){
 function aplicarEmpresaPeriodoPersonalizado(){
     const config = empresaConfigPeriodoAtual();
     const refEl = document.getElementById('periodo_ref');
-    if(config && config.ativo){
+    if(config){
         if(refEl){ refEl.value = referenciaPadraoJS(config); }
         preencherDatasDoPeriodoPersonalizado();
     }
@@ -395,13 +392,16 @@ function sincronizarCompetenciaPelaDataDe(){
     const refEl = document.getElementById('periodo_ref');
     const deEl = document.getElementById('data_de');
     const ateEl = document.getElementById('data_ate');
-    if(!config || !config.ativo || !refEl || !deEl || !deEl.value){ return; }
+    if(!config || !refEl || !deEl || !deEl.value){ return; }
     const porData = periodoPorDataJS(config, deEl.value);
     if(!porData){ return; }
     if(refEl.value !== porData.ref){
         refEl.value = porData.ref;
         deEl.value = porData.inicio;
         if(ateEl){ ateEl.value = porData.fim; }
+    }else if(!config.ativo){
+        // No mes civil o periodo comeca sempre no dia 1 (ou admissao no backend).
+        deEl.value = porData.inicio;
     }
 }
 
@@ -410,7 +410,7 @@ function sincronizarCompetenciaPelaDataAte(){
     const refEl = document.getElementById('periodo_ref');
     const deEl = document.getElementById('data_de');
     const ateEl = document.getElementById('data_ate');
-    if(!config || !config.ativo || !refEl || !ateEl){ return; }
+    if(!config || !refEl || !ateEl){ return; }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(ateEl.value)){ return; }
     const periodoAtual = refEl.value ? periodoPersonalizadoJS(config, refEl.value) : null;
     if(periodoAtual && ateEl.value >= periodoAtual.inicio && ateEl.value <= periodoAtual.fim){
@@ -455,7 +455,7 @@ function attachPeriodoPersonalizadoEventos(){
         ateEl.addEventListener('input', function(){ atualizarModoEndossoPersonalizado(); });
     }
     const config = empresaConfigPeriodoAtual();
-    if(config && config.ativo){
+    if(config){
         if(refEl && !refEl.value){
             refEl.value = referenciaPadraoJS(config);
         }

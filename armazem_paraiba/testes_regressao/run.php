@@ -483,8 +483,8 @@ function runnerToleranciaSaldoTests(array &$summary): void
 
         $cadastroEndosso = runnerReadFile($appDir . '/cadastro_endosso.php');
         runnerAssertTrue(
-            substr_count($cadastroEndosso, 'aplicarToleranciaSaldoDiario(') >= 4,
-            'Previa, gravacao, periodo personalizado e sugestao de atrasos do endosso precisam aplicar a tolerancia.'
+            substr_count($cadastroEndosso, 'aplicarToleranciaSaldoDiario(') >= 3,
+            'Previa, gravacao/periodo e sugestao de atrasos do endosso precisam aplicar a tolerancia.'
         );
         runnerAssertContains('SALDO DIÁRIO(**)', runnerReadFile($appDir . '/cadastro_parametro.php'),
             'A legenda do parametro de tolerancia deve explicar que o SALDO DIARIO(**) zera dentro do limite.');
@@ -1088,6 +1088,27 @@ function runnerEspelhoRegrasTests(array &$summary): void
             'A hora trabalhada nao pode se perder: ela ganha linha propria.');
     }, $summary);
 
+    runnerRunCase('relatorio-endosso', 'faltas apuradas mostram horas com H e dias de falta', function () use ($appDir): void {
+        $qtdDias = contarDiasFaltasNaoJustificadas([
+            ['inicioJornada' => 'Batida início de jornada não registrada!', 'jornadaPrevista' => '09:00'],
+            ['inicioJornada' => '07:00', 'jornadaPrevista' => '09:00'],
+            ['inicioJornada' => '<i title="Batida início de jornada não registrada!"></i>', 'jornadaPrevista' => '09:00'],
+            ['inicioJornada' => 'Batida início de jornada não registrada!', 'jornadaPrevista' => '00:00'],
+            ['inicioJornada' => 'Batida início de jornada não registrada!', 'jornadaPrevista' => '08:48'],
+        ]);
+        runnerAssertSame(3, $qtdDias, 'Cada dia de falta nao justificada com horas deve contar uma vez.');
+
+        $relatorio = runnerReadFile($appDir . '/relatorio_espelho.php');
+        runnerAssertContains('<?=$totalResumo["desconto_faltas_nao_justificadas"]?> H', $relatorio,
+            'O desconto por falta nao justificada precisa indicar que o valor esta em horas.');
+        runnerAssertContains('<center><?=$textoQtdDiasFaltas?></center>', $relatorio,
+            'As faltas nao justificadas apuradas devem mostrar a quantidade de dias.');
+
+        $csv = runnerReadFile($appDir . '/csv_relatorio_espelho.php');
+        runnerAssertContains('["Dias de faltas N.J. apuradas:",$textoQtdDiasFaltas', $csv,
+            'O CSV do espelho deve mostrar dias, nao horas, nas faltas apuradas.');
+    }, $summary);
+
     /* ── Cache dos paineis ─────────────────────────────────────────────── */
 
     runnerRunCase('painel-cache', 'o limpador cobre toda raiz de cache que os paineis gravam', function () use ($appDir): void {
@@ -1652,6 +1673,15 @@ function runnerOptionalEndossoRuntimeTests(array &$summary): void
         runnerAssertTrue(is_array($ids), 'endosso_ids_mes deve retornar array.');
         runnerAssertTrue(in_array((int)$registro['endo_nb_entidade'], $ids, true), 'endosso_ids_mes deve conter a entidade do registro selecionado.');
         runnerAssertSame(array_values(array_unique($ids)), $ids, 'endosso_ids_mes deve retornar ids unicos e reindexados.');
+    }, $summary);
+
+    runnerRunCase('endosso-runtime', 'filtro de admissao usa o fim da competencia', function (): void {
+        $cond = endosso_cond_admissao(0, '2026-11');
+        runnerAssertContains("entidade.enti_tx_admissao IS NULL OR entidade.enti_tx_admissao <= '2026-11-30'", $cond,
+            'Funcionario admitido depois do fim da competencia nao pode entrar na lista.');
+        $condFev = endosso_cond_admissao(0, '2026-02');
+        runnerAssertContains("entidade.enti_tx_admissao <= '2026-02-28'", $condFev,
+            'O limite de admissao deve respeitar o ultimo dia do mes.');
     }, $summary);
 }
 
@@ -4908,6 +4938,29 @@ function runnerPeriodoEndossoTests(array &$summary): void
         runnerAssertSame('2026-11', periodoEndossoPrimeiraCompetenciaFechavel($cfg, '2026-12-28'), 'Primeira competencia fechavel deve ser a transicao 11/2026.');
     }, $summary);
 
+    runnerRunCase('periodo-endosso', 'periodo padrao usa mes civil e tambem aceita parcial', function () use ($appDir): void {
+        $cfg = ['ativo' => false];
+        $p = periodoEndossoCalcular($cfg, '2026-02');
+        runnerAssertSame('2026-02-01', $p['inicio'], 'No periodo padrao o inicio e o dia 01.');
+        runnerAssertSame('2026-02-28', $p['fim'], 'No periodo padrao o fim e o ultimo dia do mes.');
+        runnerAssertTrue(empty($p['ativo']), 'Periodo padrao nao e personalizado.');
+        runnerAssertSame([], periodoEndossoValidarConfig($cfg), 'Configuracao padrao e valida.');
+        runnerAssertSame('2026-11', periodoEndossoReferenciaPadrao($cfg, '2026-12-29'),
+            'No mes civil a ultima competencia fechavel antes de 29/12 e 11/2026.');
+        runnerAssertSame('2026-12', periodoEndossoReferenciaPadrao($cfg, '2027-01-01'),
+            'Em 01/01/2027 a ultima competencia fechavel e 12/2026.');
+        $parcial = periodoEndossoClassificar([
+            ['endo_tx_tipo' => 'parcial', 'endo_tx_status' => 'ativo', 'endo_tx_de' => '2026-12-01', 'endo_tx_ate' => '2026-12-10', 'endo_nb_id' => 1],
+        ], $p);
+        runnerAssertSame('EP', $parcial['status'], 'Parcial no mes civil e previa (EP).');
+
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        runnerAssertContains('function endossoPeriodoPeriodoPost(', $fonte,
+            'O cadastro precisa resolver tanto o periodo personalizado quanto o mes civil.');
+        runnerAssertContains('$periodo = endossoPeriodoPeriodoPost($configPeriodo);', $fonte,
+            'O fluxo padrao deve usar o mesmo cadastro/parcial do periodo personalizado.');
+    }, $summary);
+
     runnerRunCase('periodo-endosso', 'classificacao distingue parcial, final e antecipado', function (): void {
         $cfg = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25];
         $p = periodoEndossoCalcular($cfg, '2026-02');
@@ -5035,6 +5088,19 @@ function runnerPeriodoEndossoTests(array &$summary): void
         $dez = periodoEndossoIntervaloRelatorio($cfg, '2026-12');
         runnerAssertSame('2026-11-26', $dez['inicio'], 'Competencia 12/2026 segue o ciclo personalizado.');
         runnerAssertSame('2026-12-25', $dez['fim'], 'Fim do ciclo personalizado de 12/2026.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'consulta de endosso so lista funcionario a partir da admissao', function () use ($appDir): void {
+        $endosso = runnerReadFile($appDir . '/endosso.php');
+        runnerAssertContains('function endosso_cond_admissao(', $endosso,
+            'Falta a condicao de admissao da consulta de endosso.');
+        runnerAssertContains('$condAdmissao = endosso_cond_admissao($empresaId, strval($_POST["busca_data"]));', $endosso,
+            'A lista de funcionarios da busca deve aplicar o filtro de admissao.');
+        runnerAssertContains('$condAdmissaoCombo = endosso_cond_admissao(', $endosso,
+            'O combo de funcionarios deve aplicar o filtro de admissao.');
+        $html = runnerReadFile($appDir . '/html/endosso_html.php');
+        runnerAssertContains('enti_tx_admissao IS NULL OR enti_tx_admissao <= "', $html,
+            'O combo recriado via JS deve aplicar o filtro de admissao.');
     }, $summary);
 
     runnerRunCase('espelho-proprio', 'saldo usa o periodo completo mesmo com janela de 48 horas', function () use ($appDir): void {

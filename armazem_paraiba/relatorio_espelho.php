@@ -4,6 +4,10 @@
         include_once "./conecta.php";
     }
 	include_once $_SERVER['DOCUMENT_ROOT'].($CONTEX['path'])."/conecta.php";
+    $qtdDiasFaltasNaoJustificadas = function_exists("contarDiasFaltasNaoJustificadas")
+        ? contarDiasFaltasNaoJustificadas($endossoCompleto["endo_tx_pontos"] ?? [])
+        : 0;
+    $textoQtdDiasFaltas = $qtdDiasFaltasNaoJustificadas . ($qtdDiasFaltasNaoJustificadas === 1 ? " dia" : " dias");
 	include $_SERVER['DOCUMENT_ROOT'].($CONTEX['path'])."/csv_relatorio_espelho.php";
 ?>
 <!DOCTYPE html>
@@ -340,7 +344,7 @@
                         Descontos por falta não justificada:
                     </td>
                     <td class="bordered">
-                        <center><?=$totalResumo["desconto_faltas_nao_justificadas"]?></center>
+                        <center><?=$totalResumo["desconto_faltas_nao_justificadas"]?> H</center>
                     </td>
                     <td></td>
                     <td></td>
@@ -358,7 +362,7 @@
                         Faltas não justificadas apuradas:
                     </td>
                     <td class="bordered">
-                        <center><?=$totalResumo["faltas_apuradas"]?></center>
+                        <center><?=$textoQtdDiasFaltas?></center>
                     </td>
                     <td></td>
                     <td></td>
