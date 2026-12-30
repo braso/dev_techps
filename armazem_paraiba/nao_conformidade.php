@@ -140,7 +140,7 @@
 			//Pegando e formatando registros dos dias{
 				$rows = [];
 				$cfgPeriodoNc = periodoEndossoConfigMotorista($motorista);
-				$usarPeriodoCustomNc = !empty($cfgPeriodoNc["ativo"]);
+				$usarPeriodoCustomNc = !empty($cfgPeriodoNc["ativo"]) || periodoEndossoExisteLinhaPersonalizada($motorista);
 				$pontosCustomNc = [];
 				if($usarPeriodoCustomNc){
 					$pontosCustomNc = periodoEndossoPontosArmazenados($motorista, $monthDate->format("Y-m-01"), $monthDate->format("Y-m-t"));

@@ -274,7 +274,17 @@ if (!function_exists("periodoEndossoReferenciaPadrao")) {
         }
         $tsBase = strtotime(date("Y-m-01", strtotime($hoje)));
         if (empty($cfg["ativo"])) {
-            return date("Y-m", $tsBase);
+            // No mes civil, a ultima competencia fechavel e o ultimo mes cujo
+            // ultimo dia ja passou (ex.: em 29/12/2026 -> 11/2026, pois 12/2026
+            // ainda inclui o dia atual).
+            for ($i = 0; $i < 24; $i++) {
+                $refYm = date("Y-m", strtotime(date("Y-m-01", $tsBase) . " -{$i} month"));
+                $p = periodoEndossoCalcular($cfg, $refYm);
+                if (empty($p["erro"]) && $p["fim"] < $hoje) {
+                    return $refYm;
+                }
+            }
+            return date("Y-m", strtotime(date("Y-m-01", $tsBase) . " -1 month"));
         }
         for ($i = 0; $i < 24; $i++) {
             $refYm = date("Y-m", strtotime(date("Y-m-01", $tsBase) . " -{$i} month"));
@@ -894,18 +904,22 @@ if (!function_exists("periodoFechamentoEmpresaCompetencia")) {
         $temPersonalizado = false;
         $inicioPersonalizado = "";
         $fimPersonalizado = "";
+        $civilInicio = $mesRef . "-01";
+        $civilFim = date("Y-m-t", strtotime($civilInicio));
         while ($row = mysqli_fetch_assoc($rs)) {
             if (!is_array($row)) {
                 continue;
             }
-            $ehPersonalizado = !empty($row["endo_tx_periodoRef"]) || !empty($row["endo_tx_periodoInicio"]);
+            $inicio = substr(strval($row["endo_tx_periodoInicio"] ?? ""), 0, 10);
+            $fim = substr(strval($row["endo_tx_periodoFim"] ?? ""), 0, 10);
+            $temSnapshot = !empty($row["endo_tx_periodoRef"]) || $inicio !== "" || $fim !== "";
+            $ehCivilSnapshot = ($inicio === $civilInicio && $fim === $civilFim);
+            $ehPersonalizado = $temSnapshot && !$ehCivilSnapshot;
             if (!$ehPersonalizado) {
                 $temCivil = true;
                 continue;
             }
             $temPersonalizado = true;
-            $inicio = substr(strval($row["endo_tx_periodoInicio"] ?? ""), 0, 10);
-            $fim = substr(strval($row["endo_tx_periodoFim"] ?? ""), 0, 10);
             if ($inicioPersonalizado === ""
                 && preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio)
                 && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim)) {
@@ -914,11 +928,12 @@ if (!function_exists("periodoFechamentoEmpresaCompetencia")) {
             }
         }
         // Um mes com fechamento civil ativo continua civil (meses antigos
-        // fechados antes de a empresa adotar o periodo personalizado).
+        // fechados antes de a empresa adotar o periodo personalizado, ou
+        // fechamentos feitos no proprio mes civil com snapshot).
         if ($temCivil) {
             return [
-                "inicio" => $mesRef . "-01",
-                "fim" => date("Y-m-t", strtotime($mesRef . "-01")),
+                "inicio" => $civilInicio,
+                "fim" => $civilFim,
                 "origem" => "civil",
             ];
         }

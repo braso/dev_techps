@@ -89,6 +89,28 @@
 		return array_values(array_unique(array_filter($ids, function($v){ return $v > 0; })));
 	}
 
+	function endosso_fim_competencia(int $empresaId, string $buscaData): string{
+		$mesRef = substr(endosso_mes_sql($buscaData), 0, 7);
+		$fechamento = periodoFechamentoEmpresaCompetencia($empresaId, $mesRef);
+		$fim = substr(strval($fechamento["fim"] ?? ""), 0, 10);
+		if(!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim)){
+			$periodo = periodoEndossoPeriodoRelatorio($empresaId, $mesRef);
+			$fim = substr(strval($periodo["fim"] ?? ""), 0, 10);
+		}
+		if(!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim)){
+			$fim = date("Y-m-t", strtotime($mesRef."-01"));
+		}
+		return $fim;
+	}
+
+	function endosso_cond_admissao(int $empresaId, string $buscaData, string $alias = "entidade"): string{
+		$alias = preg_replace('/[^A-Za-z0-9_]/', '', $alias);
+		$fim = endosso_fim_competencia($empresaId, $buscaData);
+		// Só lista o funcionário a partir da admissão: quem foi admitido depois
+		// do fim da competência consultada não aparece nas listas.
+		return " AND ({$alias}.enti_tx_admissao IS NULL OR {$alias}.enti_tx_admissao <= '{$fim}')";
+	}
+
 	function imprimir_relatorio(){
 		if (empty($_POST["busca_data"]) || empty($_POST["busca_empresa"])){
 			$_POST["errorFields"][] = "busca_data";
@@ -130,6 +152,7 @@
 		$mesSql = endosso_mes_sql(strval($_POST["busca_data"]));
 		$condEmpresa = endosso_empresa_cond($empresaId, "endosso");
 		$condMotorista = (!empty($_POST["busca_motorista"])) ? " AND entidade.enti_nb_id = ".intval($_POST["busca_motorista"]) : "";
+		$condAdmissao = endosso_cond_admissao($empresaId, strval($_POST["busca_data"]), "entidade");
 		
 		$motoristas = mysqli_fetch_all(query(
 			"SELECT DISTINCT entidade.enti_nb_id, entidade.*, parametro.*
@@ -140,6 +163,7 @@
 			   AND endosso.endo_tx_status = 'ativo'
 			   AND endosso.endo_tx_mes = '{$mesSql}'"
 			   .$condEmpresa
+			   .$condAdmissao
 			   .$condMotorista
 			   ." AND entidade.enti_tx_ocupacao IN ('Motorista', 'Ajudante','Funcionário')
 			   {$condCargoSetor}
@@ -344,6 +368,7 @@
 		
 		$empresaId = intval($_POST["busca_empresa"]);
 		$idsEndossados = endosso_ids_mes($empresaId, strval($_POST["busca_data"]));
+		$condAdmissao = endosso_cond_admissao($empresaId, strval($_POST["busca_data"]));
 		$_POST["extraMotorista"] = "";
 
 		$motNaoEndossados = "FUNCIONÁRIO(S) NÃO ENDOSSADO(S): <br><br>";
@@ -363,7 +388,8 @@
 				." LEFT JOIN parametro ON enti_nb_parametro = para_nb_id"
 				." WHERE enti_tx_status = 'ativo'"
 					." AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')"
-					.$condCargoSetor;
+					.$condCargoSetor
+					.$condAdmissao;
 		
 		if(!empty($_POST["busca_motorista"])){
 			$sqlMotorista .= " AND enti_nb_id = ".intval($_POST["busca_motorista"]);
@@ -737,6 +763,7 @@
 				$fields[] = combo_bd("!Subsetor", "busca_subsetor", (!empty($_POST["busca_subsetor"]) ? $_POST["busca_subsetor"] : ""), 2, "sbgrupos_documentos", "onchange='this.form.submit()'", (!empty($_POST["busca_setor"]) ? " AND sbgr_nb_idgrup = ".intval($_POST["busca_setor"])." ORDER BY sbgr_tx_nome ASC" : " AND 1 = 0 ORDER BY sbgr_tx_nome ASC"));
 			}
 
+			$condAdmissaoCombo = endosso_cond_admissao(intval($_POST["busca_empresa"] ?? 0), strval($_POST["busca_data"] ?? date("Y-m")));
 			$fields[] = combo_net(
 				"Funcionário", 
 				"busca_motorista", 
@@ -747,6 +774,7 @@
 				(!empty($_POST["busca_empresa"]) ? " AND (enti_nb_empresa = ".intval($_POST["busca_empresa"])." OR enti_nb_id IN (SELECT endo_nb_entidade FROM endosso WHERE endo_tx_status = 'ativo' AND endo_tx_mes = '".endosso_mes_sql(strval($_POST["busca_data"] ?? date('Y-m')))."'".endosso_empresa_cond(intval($_POST["busca_empresa"]))."))" : "")
 				." AND enti_tx_status = 'ativo' AND enti_tx_ocupacao IN ('Motorista', 'Ajudante', 'Funcionário')"
 				.$condCargoSetor
+				.$condAdmissaoCombo
 				.($_POST["extraMotorista"]?? "").($extraEmpresaMotorista?? ""), 
 				"enti_tx_matricula"
 			);
@@ -788,6 +816,27 @@
 			."&colunas=enti_tx_matricula"
 			."&limite=15"
 		; // Utilizado dentro de endosso_html.php
+
+		// Configuracao de periodo das empresas para o filtro de admissao no combo
+		// de funcionarios (o combo e recriado via JS ao trocar a empresa).
+		$empresasPeriodo = [];
+		$resEmpresasPeriodo = query("SELECT empr_nb_id FROM empresa WHERE empr_tx_status = 'ativo'".($extraEmpresa ?? ""));
+		if(!is_string($resEmpresasPeriodo) && $resEmpresasPeriodo){
+			foreach(mysqli_fetch_all($resEmpresasPeriodo, MYSQLI_ASSOC) as $empresaPeriodo){
+				$idEmpresaPeriodo = intval($empresaPeriodo["empr_nb_id"] ?? 0);
+				if($idEmpresaPeriodo <= 0){
+					continue;
+				}
+				$cfgPeriodo = periodoEndossoConfigEmpresa($idEmpresaPeriodo);
+				$empresasPeriodo[$idEmpresaPeriodo] = [
+					"ativo" => !empty($cfgPeriodo["ativo"]),
+					"dia_inicio" => intval($cfgPeriodo["dia_inicio"] ?? 0),
+					"dia_fim" => intval($cfgPeriodo["dia_fim"] ?? 0),
+					"inicio_vigencia" => strval($cfgPeriodo["inicio_vigencia"] ?? ""),
+				];
+			}
+		}
+		echo "<script>window.endossoPeriodoEmpresas = ".json_encode((object)$empresasPeriodo).";</script>";
 
 		include_once "html/endosso_html.php";
 		echo 

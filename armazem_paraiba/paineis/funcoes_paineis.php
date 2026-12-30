@@ -287,7 +287,7 @@ function criar_relatorio_saldo() {
 
 		foreach ($motoristas as $motorista) {
 			$cfgPeriodoSaldo = periodoEndossoConfigEmpresa(intval($empresa["empr_nb_id"]));
-			if(!empty($cfgPeriodoSaldo["ativo"])){
+			{
 				$mesRefSaldo = $dataMes->format("Y-m");
 				$periodoSaldo = periodoEndossoCalcular($cfgPeriodoSaldo, $mesRefSaldo);
 				$linhasPeriodoSaldo = empty($periodoSaldo["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoSaldo["ref"]) : [];
@@ -662,7 +662,7 @@ function criar_relatorio_endosso() {
 		foreach ($motoristas as $motorista) {
 			if (substr($motorista["enti_tx_admissao"], 0, 7) <= $mes->format("Y-m")) {
 				$cfgPeriodoEndosso = periodoEndossoConfigEmpresa(intval($empresa["empr_nb_id"]));
-				if(!empty($cfgPeriodoEndosso["ativo"])){
+				{
 					$mesRefEndosso = $mes->format("Y-m");
 					$periodoEndosso = periodoEndossoCalcular($cfgPeriodoEndosso, $mesRefEndosso);
 					$linhasPeriodoEndosso = empty($periodoEndosso["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoEndosso["ref"]) : [];
