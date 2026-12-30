@@ -192,6 +192,8 @@ function criar_relatorio_saldo() {
 
 	$dataMes = DateTime::createFromFormat("Y-m-d H:i:s", $_POST["busca_dataMes"]."-01 00:00:00");
 	$dataFim = DateTime::createFromFormat("Y-m-d H:i:s", (date("Y-m-d") < $dataMes->format("Y-m-t") ? date("Y-m-d") : $dataMes->format("Y-m-t"))." 00:00:00");
+	$periodoGeralSaldo = null;
+	$periodoGeralSaldoMisto = false;
 
 	$empresaIdsFiltro = [];
 	if (!empty($_POST["empresa"])) {
@@ -222,6 +224,21 @@ function criar_relatorio_saldo() {
 	];
 
 	foreach ($empresas as $empresa) {
+		$fechamentoSaldoEmpresa = periodoFechamentoEmpresaCompetencia(intval($empresa["empr_nb_id"]), $dataMes->format("Y-m"));
+		if (!empty($fechamentoSaldoEmpresa["inicio"]) && !empty($fechamentoSaldoEmpresa["fim"])) {
+			$dataInicioSaldoEmpresa = $fechamentoSaldoEmpresa["inicio"];
+			$dataFimSaldoEmpresa = $fechamentoSaldoEmpresa["fim"];
+		} else {
+			$periodoSaldoEmpresa = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $dataMes->format("Y-m"));
+			$dataInicioSaldoEmpresa = $periodoSaldoEmpresa["inicio"];
+			$dataFimSaldoEmpresa = $periodoSaldoEmpresa["fim"];
+		}
+		if ($periodoGeralSaldo === null) {
+			$periodoGeralSaldo = [$dataInicioSaldoEmpresa, $dataFimSaldoEmpresa];
+		} elseif ($periodoGeralSaldo !== [$dataInicioSaldoEmpresa, $dataFimSaldoEmpresa]) {
+			$periodoGeralSaldoMisto = true;
+		}
+
 		$path = "./arquivos/saldos"."/".$dataMes->format("Y-m")."/".$empresa["empr_nb_id"];
 		if (!is_dir($path)) {
 			mkdir($path, 0755, true);
@@ -515,8 +532,8 @@ function criar_relatorio_saldo() {
 
 		$empresa["totais"] = $totaisEmpr;
 		$empresa["qtdMotoristas"] = count($motoristas);
-		$empresa["dataInicio"] = $dataMes->format("Y-m-d");
-		$empresa["dataFim"] = $dataFim->format("Y-m-d");
+		$empresa["dataInicio"] = $dataInicioSaldoEmpresa;
+		$empresa["dataFim"] = $dataFimSaldoEmpresa;
 		if (array_sum(array_values($statusEndossos)) != 0) {
 			$empresa["percEndossado"] = ($statusEndossos["E"]) / array_sum(array_values($statusEndossos));
 		} else {
@@ -526,16 +543,22 @@ function criar_relatorio_saldo() {
 		file_put_contents($path."/empresa_".$empresa["empr_nb_id"].".json", json_encode($empresa));
 	}
 
+	$dataInicioSaldoGeral = ($periodoGeralSaldo !== null && !$periodoGeralSaldoMisto)
+		? $periodoGeralSaldo[0]
+		: $dataMes->format("Y-m-d");
+	$dataFimSaldoGeral = ($periodoGeralSaldo !== null && !$periodoGeralSaldoMisto)
+		? $periodoGeralSaldo[1]
+		: $dataFim->format("Y-m-d");
 	$pathGeral = "./arquivos/saldos"."/".$dataMes->format("Y-m");
 	if (empty($_POST["empresa"])) {
-		$totaisEmpresas["dataInicio"] = $dataMes->format("Y-m-d");
-		$totaisEmpresas["dataFim"] = $dataFim->format("Y-m-d");
+		$totaisEmpresas["dataInicio"] = $dataInicioSaldoGeral;
+		$totaisEmpresas["dataFim"] = $dataFimSaldoGeral;
 		file_put_contents($pathGeral."/empresas.json", json_encode($totaisEmpresas));
 	} else {
 		if (!file_exists($pathGeral."/empresas.json")) {
 			$totaisEmpresas = [
-				"dataInicio" => $dataMes->format("Y-m-d"),
-				"dataFim" => $dataFim->format("Y-m-d"),
+				"dataInicio" => $dataInicioSaldoGeral,
+				"dataFim" => $dataFimSaldoGeral,
 				"jornadaPrevista" => "00:00",
 				"jornadaEfetiva" => "00:00",
 				"HESemanal" => "00:00",

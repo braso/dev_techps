@@ -344,7 +344,7 @@
                         Descontos por falta não justificada:
                     </td>
                     <td class="bordered">
-                        <center><?=$totalResumo["desconto_faltas_nao_justificadas"]?> H</center>
+                        <center><?=$totalResumo["desconto_faltas_nao_justificadas"]?></center>
                     </td>
                     <td></td>
                     <td></td>

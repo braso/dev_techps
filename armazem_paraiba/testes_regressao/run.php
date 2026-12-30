@@ -1088,7 +1088,7 @@ function runnerEspelhoRegrasTests(array &$summary): void
             'A hora trabalhada nao pode se perder: ela ganha linha propria.');
     }, $summary);
 
-    runnerRunCase('relatorio-endosso', 'faltas apuradas mostram horas com H e dias de falta', function () use ($appDir): void {
+    runnerRunCase('relatorio-endosso', 'faltas apuradas mostram horas e dias de falta', function () use ($appDir): void {
         $qtdDias = contarDiasFaltasNaoJustificadas([
             ['inicioJornada' => 'Batida início de jornada não registrada!', 'jornadaPrevista' => '09:00'],
             ['inicioJornada' => '07:00', 'jornadaPrevista' => '09:00'],
@@ -1099,8 +1099,8 @@ function runnerEspelhoRegrasTests(array &$summary): void
         runnerAssertSame(3, $qtdDias, 'Cada dia de falta nao justificada com horas deve contar uma vez.');
 
         $relatorio = runnerReadFile($appDir . '/relatorio_espelho.php');
-        runnerAssertContains('<?=$totalResumo["desconto_faltas_nao_justificadas"]?> H', $relatorio,
-            'O desconto por falta nao justificada precisa indicar que o valor esta em horas.');
+        runnerAssertContains('<center><?=$totalResumo["desconto_faltas_nao_justificadas"]?></center>', $relatorio,
+            'O desconto por falta nao justificada deve exibir o valor sem o sufixo H.');
         runnerAssertContains('<center><?=$textoQtdDiasFaltas?></center>', $relatorio,
             'As faltas nao justificadas apuradas devem mostrar a quantidade de dias.');
 
@@ -5017,6 +5017,33 @@ function runnerPeriodoEndossoTests(array &$summary): void
         $exportPaineis = runnerReadFile($appDir . '/paineis/export_paineis.php');
         runnerAssertContains('periodoEndossoPeriodoRelatorio(', $exportPaineis,
             'A exportacao do painel de endosso deve usar o periodo personalizado da empresa.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'legenda do painel de saldo segue o periodo personalizado', function () use ($appDir): void {
+        $painelSaldo = runnerReadFile($appDir . '/paineis/saldo.php');
+        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', $painelSaldo,
+            'O painel de saldo deve respeitar como a competencia foi fechada.');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $painelSaldo,
+            'O painel de saldo deve exibir o periodo personalizado da empresa.');
+        runnerAssertContains('$periodoRelatorioCfgFallback', $painelSaldo,
+            'A legenda do painel de saldo deve aplicar o periodo da empresa no filtro.');
+        runnerAssertContains('$periodoRelatorioCfg', $painelSaldo,
+            'A legenda do modo detalhe deve aplicar o periodo da empresa.');
+
+        $funcoesPaineis = runnerReadFile($appDir . '/paineis/funcoes_paineis.php');
+        $inicioSaldo = strpos($funcoesPaineis, 'function criar_relatorio_saldo()');
+        $fimSaldo = strpos($funcoesPaineis, 'function criar_relatorio_endosso()');
+        runnerAssertTrue($inicioSaldo !== false && $fimSaldo !== false && $fimSaldo > $inicioSaldo,
+            'Nao foi possivel localizar o gerador do relatorio de saldo.');
+        $geradorSaldo = substr($funcoesPaineis, $inicioSaldo, $fimSaldo - $inicioSaldo);
+        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', $geradorSaldo,
+            'O relatorio de saldo deve gravar o periodo conforme o fechamento da competencia.');
+        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $geradorSaldo,
+            'O relatorio de saldo deve gravar o periodo personalizado da empresa.');
+
+        $exportSaldo = runnerReadFile($appDir . '/paineis/export_paineis.php');
+        runnerAssertContains('$fechamentoSaldoRel', $exportSaldo,
+            'A exportacao do painel de saldo deve usar o mesmo periodo do painel.');
     }, $summary);
 
     runnerRunCase('periodo-endosso', 'nao conformidade juridica segue o periodo personalizado e limita a ontem', function () use ($appDir): void {
