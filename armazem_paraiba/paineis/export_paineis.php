@@ -587,6 +587,7 @@ function gerarPainelSaldo() {
         "dataInicio" => "1900-01-01",
         "dataFim" => "1900-01-01"
     ];
+    $fechamentoSaldoRel = [];
     if (!empty($_POST["busca_data"])) {
         $dataMes = DateTime::createFromFormat("Y-m-d H:i:s", $_POST["busca_data"]."-01 00:00:00");
         if ($dataMes) {
@@ -594,6 +595,25 @@ function gerarPainelSaldo() {
             $periodoRelatorio = [
                 "dataInicio" => $dataMes->format("d/m"),
                 "dataFim" => $dataFim->format("d/m")
+            ];
+        }
+    }
+    if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
+        $empresaIdRel = intval($_POST["empresa"]);
+        $fechamentoSaldoRel = periodoFechamentoEmpresaCompetencia($empresaIdRel, $_POST["busca_data"]);
+        if (empty($fechamentoSaldoRel["inicio"]) || empty($fechamentoSaldoRel["fim"])) {
+            $periodoRelSaldo = periodoEndossoPeriodoRelatorio($empresaIdRel, $_POST["busca_data"]);
+            if (!empty($periodoRelSaldo["ativo"])) {
+                $fechamentoSaldoRel = [
+                    "inicio" => $periodoRelSaldo["inicio"],
+                    "fim" => $periodoRelSaldo["fim"]
+                ];
+            }
+        }
+        if (!empty($fechamentoSaldoRel["inicio"]) && !empty($fechamentoSaldoRel["fim"])) {
+            $periodoRelatorio = [
+                "dataInicio" => date("d/m", strtotime($fechamentoSaldoRel["inicio"])),
+                "dataFim" => date("d/m", strtotime($fechamentoSaldoRel["fim"]))
             ];
         }
     }
@@ -631,6 +651,12 @@ function gerarPainelSaldo() {
             ];
             $periodoRelatorio["dataInicio"] = DateTime::createFromFormat("Y-m-d", $periodoRelatorio["dataInicio"])->format("d/m");
             $periodoRelatorio["dataFim"] = DateTime::createFromFormat("Y-m-d", $periodoRelatorio["dataFim"])->format("d/m");
+            if (!empty($fechamentoSaldoRel["inicio"]) && !empty($fechamentoSaldoRel["fim"])) {
+                $periodoRelatorio = [
+                    "dataInicio" => date("d/m", strtotime($fechamentoSaldoRel["inicio"])),
+                    "dataFim" => date("d/m", strtotime($fechamentoSaldoRel["fim"]))
+                ];
+            }
 
             $motoristas = [];
             foreach ($arquivos as $arquivo) {

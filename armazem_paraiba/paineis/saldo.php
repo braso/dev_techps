@@ -910,6 +910,7 @@ HTML;
             "dataInicio" => "1900-01-01",
             "dataFim" => "1900-01-01"
         ];
+        $periodoRelatorioCfgFallback = null;
         if(!empty($_POST["busca_dataMes"])){
             $dataMes = DateTime::createFromFormat("Y-m-d H:i:s", $_POST["busca_dataMes"]."-01 00:00:00");
             if ($dataMes) {
@@ -918,6 +919,28 @@ HTML;
                     "dataInicio" => $dataMes->format("d/m"),
                     "dataFim" => $dataFim->format("d/m")
                 ];
+                $empresaFallbackId = (!empty($empresaSelecionadas) && count($empresaSelecionadas) === 1)
+                    ? intval($empresaSelecionadas[0])
+                    : 0;
+                if($empresaFallbackId > 0){
+                    $fechamentoEmpresa = periodoFechamentoEmpresaCompetencia($empresaFallbackId, $_POST["busca_dataMes"]);
+                    if(empty($fechamentoEmpresa["inicio"]) || empty($fechamentoEmpresa["fim"])){
+                        $periodoRelEmpresa = periodoEndossoPeriodoRelatorio($empresaFallbackId, $_POST["busca_dataMes"]);
+                        if(!empty($periodoRelEmpresa["ativo"])){
+                            $fechamentoEmpresa = [
+                                "inicio" => $periodoRelEmpresa["inicio"],
+                                "fim" => $periodoRelEmpresa["fim"]
+                            ];
+                        }
+                    }
+                    if(!empty($fechamentoEmpresa["inicio"]) && !empty($fechamentoEmpresa["fim"])){
+                        $periodoRelatorioCfgFallback = $fechamentoEmpresa;
+                        $periodoRelatorio = [
+                            "dataInicio" => date("d/m", strtotime($fechamentoEmpresa["inicio"])),
+                            "dataFim" => date("d/m", strtotime($fechamentoEmpresa["fim"]))
+                        ];
+                    }
+                }
             }
         }
         $modoDetalhe = false;
@@ -961,6 +984,22 @@ HTML;
                 $empresaNomes = [];
                 $latestMTime = 0;
                 $periodoRelatorioBruto = null;
+                $periodoRelatorioCfg = null;
+                if (count($empresaIds) === 1) {
+                    $empresaIdCfg = intval($empresaIds[0]);
+                    $fechamentoCfg = periodoFechamentoEmpresaCompetencia($empresaIdCfg, $_POST["busca_dataMes"]);
+                    if (!empty($fechamentoCfg["inicio"]) && !empty($fechamentoCfg["fim"])) {
+                        $periodoRelatorioCfg = $fechamentoCfg;
+                    } else {
+                        $periodoRelEmpresaCfg = periodoEndossoPeriodoRelatorio($empresaIdCfg, $_POST["busca_dataMes"]);
+                        if (!empty($periodoRelEmpresaCfg["ativo"])) {
+                            $periodoRelatorioCfg = [
+                                "inicio" => $periodoRelEmpresaCfg["inicio"],
+                                "fim" => $periodoRelEmpresaCfg["fim"]
+                            ];
+                        }
+                    }
+                }
 
                 foreach($empresaIds as $empresaId){
                     $aEmpresa = mysqli_fetch_assoc(query(
@@ -1021,6 +1060,12 @@ HTML;
                     if($periodoRelatorioBruto !== null){
                         $periodoRelatorio["dataInicio"] = DateTime::createFromFormat("Y-m-d", $periodoRelatorioBruto["dataInicio"])->format("d/m");
                         $periodoRelatorio["dataFim"] = DateTime::createFromFormat("Y-m-d", $periodoRelatorioBruto["dataFim"])->format("d/m");
+                    }
+                    if($periodoRelatorioCfg !== null && !empty($periodoRelatorioCfg["inicio"]) && !empty($periodoRelatorioCfg["fim"])){
+                        $periodoRelatorio = [
+                            "dataInicio" => date("d/m", strtotime($periodoRelatorioCfg["inicio"])),
+                            "dataFim" => date("d/m", strtotime($periodoRelatorioCfg["fim"]))
+                        ];
                     }
 
                     foreach($arquivos as $arquivo){
@@ -1169,6 +1214,12 @@ HTML;
                     }
                     $periodoRelatorio["dataInicio"] = DateTime::createFromFormat("Y-m-d", $periodoRelatorio["dataInicio"])->format("d/m");
                     $periodoRelatorio["dataFim"] = DateTime::createFromFormat("Y-m-d", $periodoRelatorio["dataFim"])->format("d/m");
+                    if($periodoRelatorioCfgFallback !== null && !empty($periodoRelatorioCfgFallback["inicio"]) && !empty($periodoRelatorioCfgFallback["fim"])){
+                        $periodoRelatorio = [
+                            "dataInicio" => date("d/m", strtotime($periodoRelatorioCfgFallback["inicio"])),
+                            "dataFim" => date("d/m", strtotime($periodoRelatorioCfgFallback["fim"]))
+                        ];
+                    }
 
                     // Lê os JSONs das empresas da pasta do mês
                     $pastaSaldos = dir($path);
