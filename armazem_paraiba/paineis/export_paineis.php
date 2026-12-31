@@ -600,17 +600,12 @@ function gerarPainelSaldo() {
     }
     if (!empty($_POST["empresa"]) && !empty($_POST["busca_data"])) {
         $empresaIdRel = intval($_POST["empresa"]);
-        $fechamentoSaldoRel = periodoFechamentoEmpresaCompetencia($empresaIdRel, $_POST["busca_data"]);
-        if (empty($fechamentoSaldoRel["inicio"]) || empty($fechamentoSaldoRel["fim"])) {
-            $periodoRelSaldo = periodoEndossoPeriodoRelatorio($empresaIdRel, $_POST["busca_data"]);
-            if (!empty($periodoRelSaldo["ativo"])) {
-                $fechamentoSaldoRel = [
-                    "inicio" => $periodoRelSaldo["inicio"],
-                    "fim" => $periodoRelSaldo["fim"]
-                ];
-            }
-        }
-        if (!empty($fechamentoSaldoRel["inicio"]) && !empty($fechamentoSaldoRel["fim"])) {
+        $periodoRelSaldo = periodoLegendaSaldoEmpresa($empresaIdRel, $_POST["busca_data"]);
+        if (!empty($periodoRelSaldo["personalizado"]) && !empty($periodoRelSaldo["inicio"]) && !empty($periodoRelSaldo["fim"])) {
+            $fechamentoSaldoRel = [
+                "inicio" => $periodoRelSaldo["inicio"],
+                "fim" => $periodoRelSaldo["fim"]
+            ];
             $periodoRelatorio = [
                 "dataInicio" => date("d/m", strtotime($fechamentoSaldoRel["inicio"])),
                 "dataFim" => date("d/m", strtotime($fechamentoSaldoRel["fim"]))

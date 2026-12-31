@@ -1073,22 +1073,12 @@ function cadastrar(){
 			unset($novoEndosso["_consolidar_parciais"]);
 			$ehParcial = (($novoEndosso["endo_tx_tipo"] ?? "final") === "parcial");
 			$tipoMsg = $ehParcial ? "Prévia (parcial)" : "Final";
-			$successMsg[1] .= 
-				"<tr>
-					<td>{$novoEndosso["endo_tx_matricula"]}</td>
-					<td>{$novoEndosso["endo_tx_nome"]}</td>
-					<td>{$novoEndosso["totalResumo"]["saldoAnterior"]}</td>
-					<td>{$novoEndosso["totalResumo"]["diffSaldo"]}</td>
-					<td>{$novoEndosso["totalResumo"]["saldoBruto"]}</td>
-					<td>{$novoEndosso["totalResumo"]["he50APagar"]}</td>
-					<td>{$novoEndosso["totalResumo"]["he100APagar"]}</td>
-					<td>{$novoEndosso["totalResumo"]["pago_banco"]}</td>
-					<td>".operarHorarios([$novoEndosso["totalResumo"]["he50APagar"], $novoEndosso["totalResumo"]["he100APagar"], $novoEndosso["totalResumo"]["pago_banco"]], "+")."</td>
-					<td>".operarHorarios([$novoEndosso["totalResumo"]["desconto_manual"], $novoEndosso["totalResumo"]["desconto_faltas_nao_justificadas"]], "+")."</td>
-					<td>{$novoEndosso["totalResumo"]["saldoFinal"]}</td>
-					<td>{$tipoMsg}</td>
-				</tr>"
-			;
+			$successMsg[1] .= endossoResumoLinhaHtml(
+				$novoEndosso["endo_tx_matricula"],
+				$novoEndosso["endo_tx_nome"],
+				$novoEndosso["totalResumo"],
+				$tipoMsg
+			);
 
 			//* Salvando arquivo e cadastrando no banco de dados
 
@@ -1468,11 +1458,158 @@ function excluirEndosso(){
     exit;
 }
 
+/**
+ * Exclui de uma vez os endossos parciais (prévia) ativos da competência
+ * selecionada, respeitando empresa e os demais filtros da lista.
+ * Parciais já consolidados em um fechamento final são preservados.
+ */
+function excluirParciaisCompetencia(){
+    global $conn;
+    $just = trim(strval($_POST["justificativaExclusao"] ?? ""));
+    $competencia = trim(strval($_POST["periodo_ref"] ?? ""));
+    $empresaId = intval($_POST["empresa"] ?? 0);
+    $podeTrocarEmpresa = (strval($_SESSION["user_tx_nivel"] ?? "") === "Super Administrador")
+        || (function_exists('temPermissaoMenu') && temPermissaoMenu('/cadastro_empresa.php'));
+    if(!$podeTrocarEmpresa){
+        $empresaId = intval($_SESSION["user_nb_empresa"] ?? 0);
+    }
+    if($empresaId <= 0){
+        set_status("ERRO: Selecione a empresa para excluir os endossos parciais.");
+        index();
+        exit;
+    }
+    if(!preg_match('/^\d{4}-\d{2}$/', $competencia)){
+        set_status("ERRO: Informe a competência (mês/ano) para excluir os endossos parciais.");
+        index();
+        exit;
+    }
+    if($just === ""){
+        set_status("ERRO: Justificativa de exclusão é obrigatória.");
+        index();
+        exit;
+    }
+    if(strval($_POST["busca_status"] ?? "ativo") === "inativo"){
+        set_status("ERRO: O filtro de Status está em Inativo. Altere para Ativo ou Todos para excluir os parciais.");
+        index();
+        exit;
+    }
+    if(isset($conn) && $conn instanceof mysqli){
+        bancoGarantirColuna($conn, "endosso", "endo_tx_dataExclusao", "DATETIME NULL");
+        bancoGarantirColuna($conn, "endosso", "endo_tx_justificativaExclusao", "TEXT NULL");
+        bancoGarantirColuna($conn, "endosso", "endo_nb_userExclusao", "INT NULL");
+    }
+
+    $filtrosSql = "";
+    if(!empty($_POST["busca_motorista"])){ $filtrosSql .= " AND endosso.endo_nb_entidade = ".intval($_POST["busca_motorista"]); }
+    if(!empty($_POST["busca_setor"])){ $filtrosSql .= " AND entidade.enti_setor_id = ".intval($_POST["busca_setor"]); }
+    if(!empty($_POST["busca_subsetor"])){ $filtrosSql .= " AND entidade.enti_subSetor_id = ".intval($_POST["busca_subsetor"]); }
+    if(!empty($_POST["busca_operacao"])){ $filtrosSql .= " AND entidade.enti_tx_tipoOperacao = ".intval($_POST["busca_operacao"]); }
+
+    $rsParciais = query(
+        "SELECT endosso.endo_nb_id, endosso.endo_nb_consolidadoEm
+           FROM endosso
+           JOIN entidade ON endosso.endo_nb_entidade = entidade.enti_nb_id
+          WHERE endosso.endo_tx_status = 'ativo'
+            AND endosso.endo_tx_tipo = 'parcial'
+            AND DATE_FORMAT(endosso.endo_tx_mes, '%Y-%m') = ?
+            AND entidade.enti_nb_empresa = ?"
+            .$filtrosSql."
+          ORDER BY endosso.endo_nb_id ASC",
+        "si",
+        [$competencia, $empresaId]
+    );
+    if(!($rsParciais instanceof mysqli_result)){
+        set_status("ERRO: Não foi possível consultar os endossos parciais.");
+        index();
+        exit;
+    }
+
+    $idsExcluir = [];
+    $qtdConsolidados = 0;
+    while($rowParcial = mysqli_fetch_assoc($rsParciais)){
+        if(!empty($rowParcial["endo_nb_consolidadoEm"])){
+            $qtdConsolidados++;
+            continue;
+        }
+        $idsExcluir[] = intval($rowParcial["endo_nb_id"]);
+    }
+
+    $qtdExcluidos = 0;
+    if(!empty($idsExcluir) && isset($conn) && $conn instanceof mysqli){
+        $userExclusao = intval($_SESSION["user_nb_id"] ?? 0);
+        $dataExclusao = date("Y-m-d H:i:s");
+        try{
+            mysqli_begin_transaction($conn);
+            $stmt = mysqli_prepare(
+                $conn,
+                "UPDATE endosso
+                    SET endo_tx_status = 'inativo',
+                        endo_tx_dataExclusao = ?,
+                        endo_tx_justificativaExclusao = ?,
+                        endo_nb_userExclusao = ?
+                  WHERE endo_nb_id = ?
+                    AND endo_tx_status = 'ativo'
+                  LIMIT 1"
+            );
+            foreach($idsExcluir as $idParcial){
+                mysqli_stmt_bind_param($stmt, "ssii", $dataExclusao, $just, $userExclusao, $idParcial);
+                mysqli_stmt_execute($stmt);
+                $qtdExcluidos += mysqli_stmt_affected_rows($stmt);
+            }
+            mysqli_stmt_close($stmt);
+            mysqli_commit($conn);
+        }catch(Throwable $e){
+            @mysqli_rollback($conn);
+            error_log("[endosso][exclusao-parciais] competencia={$competencia} erro=".$e->getMessage());
+            set_status("ERRO: Não foi possível excluir os endossos parciais.");
+            index();
+            exit;
+        }
+    }
+
+    if($qtdExcluidos > 0){
+        $msg = $qtdExcluidos." endosso(s) parcial(is) da competência ".substr($competencia, 5, 2)."/".substr($competencia, 0, 4)." excluído(s) com sucesso.";
+    }else{
+        $msg = "Nenhum endosso parcial ativo encontrado para a competência informada.";
+    }
+    if($qtdConsolidados > 0){
+        $msg .= " ".$qtdConsolidados." parcial(is) consolidado(s) não foram excluídos; exclua o endosso final do período.";
+    }
+    set_status($msg);
+    index();
+    exit;
+}
+
 function modificarEndosso(){
     global $a_mod;
     $a_mod = carregar("endosso", $_POST["id"]);
     visualizarEndosso();
     exit;
+}
+
+/**
+ * Linha da tabela de resumo do endosso (mesmas colunas exibidas ao cadastrar).
+ */
+function endossoResumoLinhaHtml($matricula, $nome, array $totalResumo, string $tipoMsg): string{
+    $he50 = strval($totalResumo["he50APagar"] ?? "00:00");
+    $he100 = strval($totalResumo["he100APagar"] ?? "00:00");
+    $pagoBanco = strval($totalResumo["pago_banco"] ?? "00:00");
+    $descManual = strval($totalResumo["desconto_manual"] ?? "00:00");
+    $descFaltas = strval($totalResumo["desconto_faltas_nao_justificadas"] ?? "00:00");
+    return "<tr>"
+        ."<td>".htmlspecialchars(strval($matricula ?? ""), ENT_QUOTES, "UTF-8")."</td>"
+        ."<td>".htmlspecialchars(strval($nome ?? ""), ENT_QUOTES, "UTF-8")."</td>"
+        ."<td>".strval($totalResumo["saldoAnterior"] ?? "")."</td>"
+        ."<td>".strval($totalResumo["diffSaldo"] ?? "")."</td>"
+        ."<td>".strval($totalResumo["saldoBruto"] ?? "")."</td>"
+        ."<td>".$he50."</td>"
+        ."<td>".$he100."</td>"
+        ."<td>".$pagoBanco."</td>"
+        ."<td>".operarHorarios([$he50, $he100, $pagoBanco], "+")."</td>"
+        ."<td>".operarHorarios([$descManual, $descFaltas], "+")."</td>"
+        ."<td>".strval($totalResumo["saldoFinal"] ?? "")."</td>"
+        ."<td>".htmlspecialchars($tipoMsg, ENT_QUOTES, "UTF-8")."</td>"
+    ."</tr>";
 }
 
 function visualizarEndosso(){
@@ -1494,11 +1631,84 @@ function visualizarEndosso(){
         texto("Data de Endosso", date("d/m/Y H:i", strtotime($a_mod["endo_tx_dataCadastro"])), 3),
         texto("Status", ucfirst($a_mod["endo_tx_status"]), 2)
     ];
+
+    $tabelaResumo = "";
+    $csvEndosso = periodoEndossoLinhaComCsv($a_mod);
+    $resumoEndosso = $csvEndosso["totalResumo"] ?? [];
+    // Parcial antigo sem as colunas de horas no totalResumo: refaz a soma pelos
+    // pontos gravados no proprio arquivo do endosso.
+    if(is_array($resumoEndosso)
+        && (($a_mod["endo_tx_tipo"] ?? "final") === "parcial")
+        && !isset($resumoEndosso["jornadaPrevista"]) && !isset($resumoEndosso["diffJornadaEfetiva"])
+        && !empty($csvEndosso["endo_tx_pontos"]) && is_array($csvEndosso["endo_tx_pontos"])){
+        $pontosEndosso = array_values(array_filter($csvEndosso["endo_tx_pontos"], 'is_array'));
+        if(!empty($pontosEndosso) && is_array($pontosEndosso[0]) && count($pontosEndosso[0]) > 7){
+            $resumoPontos = setTotalResumo(array_slice(array_keys($pontosEndosso[0]), 7));
+            somarTotais($resumoPontos, $pontosEndosso);
+            $inicioPeriodoResumo = !empty($a_mod["endo_tx_periodoInicio"]) ? $a_mod["endo_tx_periodoInicio"] : $a_mod["endo_tx_de"];
+            $motoristaResumo = mysqli_fetch_assoc(query(
+                "SELECT * FROM entidade WHERE enti_nb_id = ".intval($a_mod["endo_nb_entidade"])." LIMIT 1;"
+            ));
+            $saldoAnteriorResumo = !empty($resumoEndosso["saldoAnterior"])
+                ? strval($resumoEndosso["saldoAnterior"])
+                : periodoEndossoSaldoAnteriorOficial(is_array($motoristaResumo) ? $motoristaResumo : [], strval($inicioPeriodoResumo));
+            $diffResumo = strip_tags(strval($resumoPontos["diffSaldo"] ?? "00:00"));
+            $resumoEndosso = array_merge($resumoEndosso, [
+                "jornadaPrevista" => $resumoPontos["jornadaPrevista"] ?? "00:00",
+                "diffJornadaEfetiva" => $resumoPontos["diffJornadaEfetiva"] ?? "00:00",
+                "he50" => $resumoPontos["he50"] ?? "00:00",
+                "he100" => $resumoPontos["he100"] ?? "00:00",
+                "adicionalNoturno" => $resumoPontos["adicionalNoturno"] ?? "00:00",
+                "esperaIndenizada" => $resumoPontos["esperaIndenizada"] ?? "00:00",
+                "saldoAnterior" => $saldoAnteriorResumo,
+                "diffSaldo" => $diffResumo,
+                "saldoBruto" => operarHorarios([$saldoAnteriorResumo, $diffResumo], "+"),
+                "saldoFinal" => operarHorarios([$saldoAnteriorResumo, $diffResumo], "+"),
+                "he50APagar" => "00:00",
+                "he100APagar" => "00:00",
+                "pago_banco" => "00:00",
+                "desconto_manual" => "00:00",
+                "desconto_faltas_nao_justificadas" => "00:00",
+            ]);
+        }
+    }
+    if(!empty($resumoEndosso) && is_array($resumoEndosso)){
+        $tipoResumo = (($a_mod["endo_tx_tipo"] ?? "final") === "parcial") ? "Prévia (parcial)" : "Final";
+        $tabelaResumo =
+            "<div class='row'><div class='col-md-12'>"
+                ."<div class='table-responsive' style='justify-items: center'>"
+                    ."<table class='table w-auto text-xsmall bold table-bordered table-striped table-condensed flip-content table-hover compact' style='width: fit-content;'>"
+                        ."<thead><tr>
+                            <th>Matrícula</th>
+                            <th>Nome</th>
+                            <th>Anterior</th>
+                            <th>Período</th>
+                            <th>Bruto</th>
+                            <th>Pago 50%</th>
+                            <th>Pago 100%</th>
+                            <th>Pago Banco</th>
+                            <th>Total Pago</th>
+                            <th>Descontado</th>
+                            <th>Final</th>
+                            <th>Tipo</th>
+                        </tr></thead>"
+                        ."<tbody>".endossoResumoLinhaHtml($ent["enti_tx_matricula"] ?? "", $ent["enti_tx_nome"] ?? "", $resumoEndosso, $tipoResumo)."</tbody>"
+                    ."</table>"
+                ."</div>"
+            ."</div></div>";
+    }else{
+        $tabelaResumo =
+            "<div class='row'><div class='col-md-12'>"
+                ."<div class='alert alert-warning' style='margin:10px 0 0;'>Não foi possível carregar a tabela de resumo deste endosso (arquivo do endosso não encontrado).</div>"
+            ."</div></div>";
+    }
+
     $botao = [
         criarBotaoVoltar("cadastro_endosso.php")
     ];
     echo abre_form("Detalhes do Endosso");
     echo linha_form($c);
+    echo $tabelaResumo;
     echo fecha_form($botao);
     rodape();
 }
@@ -1769,7 +1979,8 @@ function index(){
 			array_unshift($fields, campo_hidden("empresa", $_SESSION["user_nb_empresa"]));
 		}
 		$buttons = [
-			botao("Cadastrar Endosso", "cadastrar", "", "", "", "", "btn btn-success")
+			botao("Cadastrar Endosso", "cadastrar", "", "", "", "", "btn btn-success"),
+			"<button type='button' class='btn btn-danger' id='btnExcluirParciaisCompetencia' onclick='abrirExclusaoParciaisCompetencia()' title='Exclui os endossos parciais (prévia) ativos da competência selecionada, respeitando os filtros da lista'>Excluir parciais da competência</button>"
 		];
 
 		echo abre_form();
@@ -1796,7 +2007,8 @@ function index(){
 			"busca_setor" => "entidade.enti_setor_id",
 			"busca_subsetor" => "entidade.enti_subSetor_id",
 			"busca_operacao" => "entidade.enti_tx_tipoOperacao",
-			"busca_status" => "endosso.endo_tx_status"
+			"busca_status" => "endosso.endo_tx_status",
+			"periodo_ref" => "DATE_FORMAT(endosso.endo_tx_mes, '%Y-%m')"
 		];
         $queryBase = (
             "SELECT ".implode(", ", array_values($gridFields)).
@@ -1895,6 +2107,67 @@ function index(){
 				$('select[name=\"busca_setor\"]').on('change', toggleSubsetor);
 			});
 		</script>";
+
+		echo <<<'HTML'
+		<script>
+		async function abrirExclusaoParciaisCompetencia(){
+			var campoCompetencia = document.querySelector('form[name="contex_form"] [name="periodo_ref"]');
+			var competencia = campoCompetencia ? String(campoCompetencia.value || '').trim() : '';
+			if(!competencia){
+				alert('Informe a competência (mês do fechamento) para excluir os endossos parciais.');
+				return;
+			}
+			var campoEmpresa = document.querySelector('form[name="contex_form"] [name="empresa"]');
+			var empresa = campoEmpresa ? String(campoEmpresa.value || '').trim() : '';
+			if(!empresa){
+				alert('Selecione a empresa.');
+				return;
+			}
+			var competenciaBr = competencia.split('-').reverse().join('/');
+			var resultado = await Swal.fire({
+				icon: 'warning',
+				title: 'Excluir parciais da competência',
+				html: '<p>Serão excluídos todos os endossos <b>parciais (prévia)</b> ativos da competência <b>' + competenciaBr + '</b> para os filtros atuais (empresa, funcionário, setor, subsetor e cargo).</p>' +
+					'<p>Parciais já consolidados em um fechamento final não são excluídos.</p>' +
+					'<label style="display:block;text-align:left;margin-top:10px;">Justificativa</label>' +
+					'<textarea id="swal-justificativa-parciais" class="swal2-textarea" placeholder="Descreva o motivo"></textarea>',
+				showCancelButton: true,
+				confirmButtonText: 'Excluir parciais',
+				cancelButtonText: 'Cancelar',
+				focusConfirm: false,
+				preConfirm: function(){
+					var campo = document.getElementById('swal-justificativa-parciais');
+					var v = campo ? campo.value.trim() : '';
+					if(!v){ Swal.showValidationMessage('Informe a justificativa'); return false; }
+					return v;
+				}
+			});
+			var justificativa = resultado ? resultado.value : '';
+			if(!justificativa){ return; }
+			var form = document.createElement('form');
+			form.setAttribute('method', 'post');
+			form.setAttribute('action', window.location.pathname);
+			var add = function(name, value){
+				var input = document.createElement('input');
+				input.type = 'hidden'; input.name = name; input.value = value;
+				form.appendChild(input);
+			};
+			add('acao', 'excluirParciaisCompetencia()');
+			add('justificativaExclusao', justificativa);
+			var baseForm = document.querySelector('form[name="contex_form"]');
+			if(baseForm){
+				var fd = new FormData(baseForm);
+				fd.forEach(function(value, key){
+					if(key === 'acao' || key === 'id' || key === 'justificativaExclusao'){ return; }
+					if(typeof value !== 'string' || value === ''){ return; }
+					add(key, value);
+				});
+			}
+			document.body.appendChild(form);
+			form.submit();
+		}
+		</script>
+HTML;
 		
         rodape();
 

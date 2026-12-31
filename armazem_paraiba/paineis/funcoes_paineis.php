@@ -81,6 +81,60 @@ if (!function_exists("contarDiasPeriodoRelatorio")) {
     }
 }
 
+if (!function_exists("periodoLegendaSaldoComConfig")) {
+    /**
+     * Resolve o periodo exibido na legenda do painel de saldo a partir da
+     * configuracao de periodo da empresa:
+     *   - periodo personalizado ativo e vigente na competencia: usa as datas dele;
+     *   - caso contrario (desativado ou competencia anterior a vigencia): mes civil
+     *     padrao, com o fim limitado a hoje quando a competencia e o mes atual.
+     *
+     * @return array{inicio:string,fim:string,personalizado:bool}
+     */
+    function periodoLegendaSaldoComConfig(array $config, string $mesRef, ?string $hoje = null): array
+    {
+        $mesRef = substr(trim($mesRef), 0, 7);
+        $intervalo = periodoEndossoIntervaloRelatorio($config, $mesRef);
+        if (!empty($intervalo["ativo"]) && !empty($intervalo["inicio"]) && !empty($intervalo["fim"])) {
+            return [
+                "inicio" => $intervalo["inicio"],
+                "fim" => $intervalo["fim"],
+                "personalizado" => true,
+            ];
+        }
+        $dataMes = DateTime::createFromFormat("Y-m-d", $mesRef . "-01");
+        if (!$dataMes) {
+            return ["inicio" => "", "fim" => "", "personalizado" => false];
+        }
+        $hoje = ($hoje !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $hoje)) ? $hoje : date("Y-m-d");
+        $fim = ($hoje < $dataMes->format("Y-m-t")) ? $hoje : $dataMes->format("Y-m-t");
+        if ($fim < $dataMes->format("Y-m-01")) {
+            $fim = $dataMes->format("Y-m-t");
+        }
+        return [
+            "inicio" => $dataMes->format("Y-m-01"),
+            "fim" => $fim,
+            "personalizado" => false,
+        ];
+    }
+}
+
+if (!function_exists("periodoLegendaSaldoEmpresa")) {
+    /**
+     * Legenda do painel de saldo para a empresa/competencia: segue o periodo
+     * configurado na empresa, independentemente de a competencia ja ter endosso.
+     *
+     * @return array{inicio:string,fim:string,personalizado:bool}
+     */
+    function periodoLegendaSaldoEmpresa(int $empresaId, string $mesRef): array
+    {
+        $config = $empresaId > 0
+            ? periodoEndossoConfigEmpresa($empresaId)
+            : periodoEndossoConfigNormalizar([]);
+        return periodoLegendaSaldoComConfig($config, $mesRef);
+    }
+}
+
 /* Modo debug{
 		ini_set("display_errors", 1);
 		error_reporting(E_ALL);
@@ -224,15 +278,9 @@ function criar_relatorio_saldo() {
 	];
 
 	foreach ($empresas as $empresa) {
-		$fechamentoSaldoEmpresa = periodoFechamentoEmpresaCompetencia(intval($empresa["empr_nb_id"]), $dataMes->format("Y-m"));
-		if (!empty($fechamentoSaldoEmpresa["inicio"]) && !empty($fechamentoSaldoEmpresa["fim"])) {
-			$dataInicioSaldoEmpresa = $fechamentoSaldoEmpresa["inicio"];
-			$dataFimSaldoEmpresa = $fechamentoSaldoEmpresa["fim"];
-		} else {
-			$periodoSaldoEmpresa = periodoEndossoPeriodoRelatorio(intval($empresa["empr_nb_id"]), $dataMes->format("Y-m"));
-			$dataInicioSaldoEmpresa = $periodoSaldoEmpresa["inicio"];
-			$dataFimSaldoEmpresa = $periodoSaldoEmpresa["fim"];
-		}
+		$periodoLegendaSaldo = periodoLegendaSaldoEmpresa(intval($empresa["empr_nb_id"]), $dataMes->format("Y-m"));
+		$dataInicioSaldoEmpresa = $periodoLegendaSaldo["inicio"];
+		$dataFimSaldoEmpresa = $periodoLegendaSaldo["fim"];
 		if ($periodoGeralSaldo === null) {
 			$periodoGeralSaldo = [$dataInicioSaldoEmpresa, $dataFimSaldoEmpresa];
 		} elseif ($periodoGeralSaldo !== [$dataInicioSaldoEmpresa, $dataFimSaldoEmpresa]) {
@@ -308,8 +356,10 @@ function criar_relatorio_saldo() {
 				$mesRefSaldo = $dataMes->format("Y-m");
 				$periodoSaldo = periodoEndossoCalcular($cfgPeriodoSaldo, $mesRefSaldo);
 				$linhasPeriodoSaldo = empty($periodoSaldo["erro"]) ? periodoEndossoLinhasAtivas($motorista, $periodoSaldo["ref"]) : [];
-				if(!empty($linhasPeriodoSaldo)){
-					$montadoSaldo = periodoEndossoMontar($motorista, $mesRefSaldo);
+				$montadoSaldo = !empty($linhasPeriodoSaldo) ? periodoEndossoMontar($motorista, $mesRefSaldo) : [];
+				// Sem totalResumo (ex.: CSV do endosso indisponivel) cai no calculo
+				// em aberto abaixo, em vez de gravar um EP zerado no painel.
+				if(!empty($linhasPeriodoSaldo) && !empty($montadoSaldo) && !empty($montadoSaldo["totalResumo"])){
 					$statusEndosso = strval($montadoSaldo["_status"] ?? "EP");
 					$statusEndossos[$statusEndosso]++;
 					$zerosSaldo = [
@@ -322,8 +372,31 @@ function criar_relatorio_saldo() {
 						? periodoEndossoSaldoAnteriorOficial($motorista, $periodoSaldo["inicio"]) : "00:00";
 					$saldoFinal = $saldoAnterior;
 					$totaisSaldo = $zerosSaldo;
-					if($statusEndosso === "E" && !empty($montadoSaldo["totalResumo"])){
+					// E (endosso final) e EP (previa dos parciais) trazem o totalResumo
+					// do periodo fechado: no parcial sao os totais do trecho ja endossado.
+					if(!empty($montadoSaldo["totalResumo"])){
 						$trS = $montadoSaldo["totalResumo"];
+						// Previa de parcial sem as colunas de horas no totalResumo (CSV
+						// antigo/incompleto): soma os pontos gravados no proprio endosso
+						// para o painel nao exibir o parcial zerado.
+						if(!isset($trS["jornadaPrevista"]) && !isset($trS["diffJornadaEfetiva"])
+							&& !empty($montadoSaldo["endo_tx_pontos"]) && is_array($montadoSaldo["endo_tx_pontos"])){
+							$pontosPrevia = array_values(array_filter($montadoSaldo["endo_tx_pontos"], 'is_array'));
+							if(!empty($pontosPrevia) && count($pontosPrevia[0]) > 7){
+								$resumoPontos = setTotalResumo(array_slice(array_keys($pontosPrevia[0]), 7));
+								somarTotais($resumoPontos, $pontosPrevia);
+								$trS["jornadaPrevista"] = $resumoPontos["jornadaPrevista"] ?? "00:00";
+								$trS["diffJornadaEfetiva"] = $resumoPontos["diffJornadaEfetiva"] ?? "00:00";
+								$trS["he50"] = $resumoPontos["he50"] ?? "00:00";
+								$trS["he100"] = $resumoPontos["he100"] ?? "00:00";
+								$trS["adicionalNoturno"] = $resumoPontos["adicionalNoturno"] ?? "00:00";
+								$trS["esperaIndenizada"] = $resumoPontos["esperaIndenizada"] ?? "00:00";
+								$trS["diffSaldo"] = strip_tags(strval($resumoPontos["diffSaldo"] ?? "00:00"));
+								$saldoAnteriorBase = !empty($trS["saldoAnterior"]) ? strval($trS["saldoAnterior"]) : $saldoAnterior;
+								$trS["saldoAnterior"] = $saldoAnteriorBase;
+								$trS["saldoFinal"] = operarHorarios([$saldoAnteriorBase, $trS["diffSaldo"]], "+");
+							}
+						}
 						$saldoAnterior = strval($trS["saldoAnterior"] ?? $saldoAnterior);
 						$totaisSaldo = [
 							"jornadaPrevista" => strval($trS["jornadaPrevista"] ?? "00:00"),
