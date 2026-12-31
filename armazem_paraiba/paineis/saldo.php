@@ -923,21 +923,15 @@ HTML;
                     ? intval($empresaSelecionadas[0])
                     : 0;
                 if($empresaFallbackId > 0){
-                    $fechamentoEmpresa = periodoFechamentoEmpresaCompetencia($empresaFallbackId, $_POST["busca_dataMes"]);
-                    if(empty($fechamentoEmpresa["inicio"]) || empty($fechamentoEmpresa["fim"])){
-                        $periodoRelEmpresa = periodoEndossoPeriodoRelatorio($empresaFallbackId, $_POST["busca_dataMes"]);
-                        if(!empty($periodoRelEmpresa["ativo"])){
-                            $fechamentoEmpresa = [
-                                "inicio" => $periodoRelEmpresa["inicio"],
-                                "fim" => $periodoRelEmpresa["fim"]
-                            ];
-                        }
-                    }
-                    if(!empty($fechamentoEmpresa["inicio"]) && !empty($fechamentoEmpresa["fim"])){
-                        $periodoRelatorioCfgFallback = $fechamentoEmpresa;
+                    $periodoRelEmpresa = periodoLegendaSaldoEmpresa($empresaFallbackId, $_POST["busca_dataMes"]);
+                    if(!empty($periodoRelEmpresa["personalizado"]) && !empty($periodoRelEmpresa["inicio"]) && !empty($periodoRelEmpresa["fim"])){
+                        $periodoRelatorioCfgFallback = [
+                            "inicio" => $periodoRelEmpresa["inicio"],
+                            "fim" => $periodoRelEmpresa["fim"]
+                        ];
                         $periodoRelatorio = [
-                            "dataInicio" => date("d/m", strtotime($fechamentoEmpresa["inicio"])),
-                            "dataFim" => date("d/m", strtotime($fechamentoEmpresa["fim"]))
+                            "dataInicio" => date("d/m", strtotime($periodoRelEmpresa["inicio"])),
+                            "dataFim" => date("d/m", strtotime($periodoRelEmpresa["fim"]))
                         ];
                     }
                 }
@@ -987,17 +981,12 @@ HTML;
                 $periodoRelatorioCfg = null;
                 if (count($empresaIds) === 1) {
                     $empresaIdCfg = intval($empresaIds[0]);
-                    $fechamentoCfg = periodoFechamentoEmpresaCompetencia($empresaIdCfg, $_POST["busca_dataMes"]);
-                    if (!empty($fechamentoCfg["inicio"]) && !empty($fechamentoCfg["fim"])) {
-                        $periodoRelatorioCfg = $fechamentoCfg;
-                    } else {
-                        $periodoRelEmpresaCfg = periodoEndossoPeriodoRelatorio($empresaIdCfg, $_POST["busca_dataMes"]);
-                        if (!empty($periodoRelEmpresaCfg["ativo"])) {
-                            $periodoRelatorioCfg = [
-                                "inicio" => $periodoRelEmpresaCfg["inicio"],
-                                "fim" => $periodoRelEmpresaCfg["fim"]
-                            ];
-                        }
+                    $periodoRelEmpresaCfg = periodoLegendaSaldoEmpresa($empresaIdCfg, $_POST["busca_dataMes"]);
+                    if (!empty($periodoRelEmpresaCfg["personalizado"]) && !empty($periodoRelEmpresaCfg["inicio"]) && !empty($periodoRelEmpresaCfg["fim"])) {
+                        $periodoRelatorioCfg = [
+                            "inicio" => $periodoRelEmpresaCfg["inicio"],
+                            "fim" => $periodoRelEmpresaCfg["fim"]
+                        ];
                     }
                 }
 

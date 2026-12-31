@@ -5019,12 +5019,12 @@ function runnerPeriodoEndossoTests(array &$summary): void
             'A exportacao do painel de endosso deve usar o periodo personalizado da empresa.');
     }, $summary);
 
-    runnerRunCase('periodo-endosso', 'legenda do painel de saldo segue o periodo personalizado', function () use ($appDir): void {
+    runnerRunCase('periodo-endosso', 'legenda do painel de saldo segue o periodo configurado da empresa', function () use ($appDir): void {
         $painelSaldo = runnerReadFile($appDir . '/paineis/saldo.php');
-        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', $painelSaldo,
-            'O painel de saldo deve respeitar como a competencia foi fechada.');
-        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $painelSaldo,
-            'O painel de saldo deve exibir o periodo personalizado da empresa.');
+        runnerAssertContains('periodoLegendaSaldoEmpresa(', $painelSaldo,
+            'O painel de saldo deve exibir o periodo conforme a configuracao da empresa.');
+        runnerAssertTrue(strpos($painelSaldo, 'periodoFechamentoEmpresaCompetencia(') === false,
+            'A legenda do painel de saldo nao pode depender de como a competencia foi endossada.');
         runnerAssertContains('$periodoRelatorioCfgFallback', $painelSaldo,
             'A legenda do painel de saldo deve aplicar o periodo da empresa no filtro.');
         runnerAssertContains('$periodoRelatorioCfg', $painelSaldo,
@@ -5036,14 +5036,70 @@ function runnerPeriodoEndossoTests(array &$summary): void
         runnerAssertTrue($inicioSaldo !== false && $fimSaldo !== false && $fimSaldo > $inicioSaldo,
             'Nao foi possivel localizar o gerador do relatorio de saldo.');
         $geradorSaldo = substr($funcoesPaineis, $inicioSaldo, $fimSaldo - $inicioSaldo);
-        runnerAssertContains('periodoFechamentoEmpresaCompetencia(', $geradorSaldo,
-            'O relatorio de saldo deve gravar o periodo conforme o fechamento da competencia.');
-        runnerAssertContains('periodoEndossoPeriodoRelatorio(', $geradorSaldo,
-            'O relatorio de saldo deve gravar o periodo personalizado da empresa.');
+        runnerAssertContains('periodoLegendaSaldoEmpresa(', $geradorSaldo,
+            'O relatorio de saldo deve gravar o periodo conforme a configuracao da empresa.');
+        runnerAssertTrue(strpos($geradorSaldo, 'periodoFechamentoEmpresaCompetencia(') === false,
+            'O periodo gravado no relatorio de saldo nao pode depender do endosso.');
 
         $exportSaldo = runnerReadFile($appDir . '/paineis/export_paineis.php');
-        runnerAssertContains('$fechamentoSaldoRel', $exportSaldo,
+        runnerAssertContains('periodoLegendaSaldoEmpresa(', $exportSaldo,
             'A exportacao do painel de saldo deve usar o mesmo periodo do painel.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'legenda do painel de saldo escolhe personalizado ou mes civil padrao', function () use ($appDir): void {
+        require_once $appDir . '/paineis/funcoes_paineis.php';
+
+        $cfg = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25];
+        $dez = periodoLegendaSaldoComConfig($cfg, '2026-12', '2026-12-30');
+        runnerAssertSame('2026-11-26', $dez['inicio'], 'Periodo personalizado ativo comeca em 26/11.');
+        runnerAssertSame('2026-12-25', $dez['fim'], 'Periodo personalizado ativo termina em 25/12.');
+        runnerAssertTrue(!empty($dez['personalizado']), 'Periodo personalizado deve ser sinalizado.');
+
+        $cfgVig = ['ativo' => true, 'dia_inicio' => 26, 'dia_fim' => 25, 'inicio_vigencia' => '2026-09-01'];
+        $ago = periodoLegendaSaldoComConfig($cfgVig, '2026-08', '2026-12-30');
+        runnerAssertSame('2026-08-01', $ago['inicio'], 'Antes da vigencia a legenda usa o mes civil.');
+        runnerAssertSame('2026-08-31', $ago['fim'], 'Antes da vigencia o fim e o ultimo dia do mes civil.');
+        runnerAssertTrue(empty($ago['personalizado']), 'Antes da vigencia nao e personalizado.');
+
+        $padrao = periodoLegendaSaldoComConfig(['ativo' => false], '2026-12', '2026-12-30');
+        runnerAssertSame('2026-12-01', $padrao['inicio'], 'Sem periodo personalizado a legenda usa o dia 01.');
+        runnerAssertSame('2026-12-30', $padrao['fim'], 'No mes atual o padrao civil limita o fim a hoje.');
+        runnerAssertTrue(empty($padrao['personalizado']), 'Mes civil padrao nao e personalizado.');
+
+        $passado = periodoLegendaSaldoComConfig(['ativo' => false], '2026-11', '2026-12-30');
+        runnerAssertSame('2026-11-30', $passado['fim'], 'Mes civil passado vai ate o ultimo dia.');
+
+        $viaEmpresa = periodoLegendaSaldoEmpresa(0, '2026-12');
+        runnerAssertSame('2026-12-01', $viaEmpresa['inicio'], 'Sem empresa valida a legenda cai no mes civil padrao.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'painel de saldo mostra os totais da previa no endosso parcial', function () use ($appDir): void {
+        $funcoesPaineis = runnerReadFile($appDir . '/paineis/funcoes_paineis.php');
+        $inicioSaldo = strpos($funcoesPaineis, 'function criar_relatorio_saldo()');
+        $fimSaldo = strpos($funcoesPaineis, 'function criar_relatorio_endosso()');
+        runnerAssertTrue($inicioSaldo !== false && $fimSaldo !== false && $fimSaldo > $inicioSaldo,
+            'Nao foi possivel localizar o gerador do relatorio de saldo.');
+        $geradorSaldo = substr($funcoesPaineis, $inicioSaldo, $fimSaldo - $inicioSaldo);
+        runnerAssertTrue(strpos($geradorSaldo, '$statusEndosso === "E" && !empty($montadoSaldo["totalResumo"])') === false,
+            'O endosso parcial (EP) tambem deve usar o totalResumo da previa no painel de saldo.');
+        runnerAssertContains('if(!empty($montadoSaldo["totalResumo"])){', $geradorSaldo,
+            'O painel de saldo deve preencher os totais para endosso final e parcial.');
+    }, $summary);
+
+    runnerRunCase('periodo-endosso', 'detalhes do endosso mostram a tabela de resumo e parciais podem ser excluidos em lote', function () use ($appDir): void {
+        $fonte = runnerReadFile($appDir . '/cadastro_endosso.php');
+        runnerAssertContains('function endossoResumoLinhaHtml(', $fonte,
+            'A linha da tabela de resumo do endosso deve ser compartilhada entre cadastro e detalhes.');
+        runnerAssertContains('periodoEndossoLinhaComCsv($a_mod)', $fonte,
+            'A pagina de detalhes deve ler o totalResumo salvo no arquivo do endosso.');
+        runnerAssertContains('function excluirParciaisCompetencia(', $fonte,
+            'O cadastro de endosso deve permitir excluir os parciais da competencia em lote.');
+        runnerAssertContains('abrirExclusaoParciaisCompetencia()', $fonte,
+            'A tela deve oferecer a acao de excluir parciais da competencia.');
+        runnerAssertContains('"periodo_ref" => "DATE_FORMAT(endosso.endo_tx_mes, \'%Y-%m\')"', $fonte,
+            'A competencia selecionada na tela deve filtrar a lista de endossos.');
+        runnerAssertContains("endo_tx_tipo = 'parcial'", $fonte,
+            'A exclusao em lote deve atingir somente endossos parciais.');
     }, $summary);
 
     runnerRunCase('periodo-endosso', 'nao conformidade juridica segue o periodo personalizado e limita a ontem', function () use ($appDir): void {
